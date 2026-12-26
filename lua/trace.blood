@@ -1012,7 +1012,15 @@ pub fn Vm.record(mut vm: Vm, fi: u64) needs { Native } {
             }
             if v.is_nil() && vm.tr.new_table(r) { vm.tr.stop("store of nil"); return }
             if n != NONE && vm.t.v[t.bits].nodes[n].vt.to_u32() != NIL { ref = vm.rec_node(r, t.bits, n, key); let _ = vm.tr.emit(IR_THERE, 0, ref, 0, 0) }
-            else if vm.tr.new_table(r) { ref = vm.tr.emit(IR_NEWKEY, STR, r, 0, key) }
+            else if vm.tr.new_table(r) {
+                let m = vm.t.v[t.bits].meta
+                if m != 0 {
+                    if vm.t.v[m].get_str(vm.mm[M_NEWINDEX].to_u64()).tag != NIL { vm.tr.stop("new key"); return }
+                    let mk = vm.tr.k(Value.obj(TAB, m))
+                    let _ = vm.tr.emit(IR_LACKS, 0, mk, 0, vm.mm[M_NEWINDEX].to_u64())
+                }
+                ref = vm.tr.emit(IR_NEWKEY, STR, r, 0, key)
+            }
             else { let kr = vm.tr.k(vm.k[kb + i_b(i)]); vm.rec_key(t, r, vm.k[kb + i_b(i)], kr, v, x); return }
             if !vm.tr.new_table(r) { x = vm.rec_made(x) }
             let _ = vm.tr.emit(IR_STORE, 0, ref, x, 0)

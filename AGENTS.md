@@ -522,6 +522,9 @@ The slowest of those 20, looked at then (2026-12-26, untuned builds, `j0` to `j5
   path of its own, up to `MAX_SIDE`. Now it checks that the step is below 0, as it did for steps above 0. And one that counts down and runs once stopped the recording ("long loop").
 Left: liluat's generated code gets a new `_ENV` for each page, so its loops are recorded again.
 
+A wrong result, in 0.4 and older (with `C[1][k]` through an `__index` function from `8060c0e` on, in small loops in 0.3 too): a new field of an object that only a loop makes (`IR_NEWKEY`) did not look
+at `__newindex` of its metatable. `rec_key` did, for tables that exist. `tests/fuzz/classes.py` found it, once in all the programs run before the release and after.
+
 `tests/fuzz.sh` gives each random program 2 GB: one of `mixed` adds to the list that it goes over, for ever. Without `LUAJIT` set, O++ is its own reference there, and three crashes count as "same".
 
 The loss had two causes: `Vm.in_place` was tried for every call of a built-in

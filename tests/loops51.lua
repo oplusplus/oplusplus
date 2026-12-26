@@ -2129,3 +2129,29 @@ end
 -- Numbers are floats: no error for 0.
 do local function f(a, b) local ok, r = pcall(math.fmod, a, b) return ok and r ~= r end
   print(f(2, 0), f(-7, 0), f(0, 0), f(2.5, 0)) local n = 0 for i = 1, 200 do local r = math.fmod(i, i % 2) if r ~= r then n = n + 1 end end print(n) end
+
+do -- a metatable that gets `__newindex` while loops make objects with it, or has it from the start
+  local function run(name, how, store, early, keep)
+    local seen, M, last = 0, {}, {} M.__index = M
+    local function told(t, k, v) seen = seen + v end
+    if early then M.__newindex = how == "table" and setmetatable({}, { __newindex = told }) or told end
+    local s = 0
+    for i = 1, 300 do
+      s = s + store(setmetatable({ d = 7 }, M), i, keep and last)
+      if i == 150 then M.__newindex = how == "table" and setmetatable({}, { __newindex = told }) or told end
+      if i == 250 then M.__newindex = nil end
+    end
+    print(name, how, early, keep, s, seen)
+  end
+  local stores = {
+    field = function(o, i, l) o.b = i if l then l[i % 4] = o end return o.b or 0 end,
+    two = function(o, i, l) o.b = i o.c = 1 if l then l[i % 4] = o end return (o.b or 0) + (o.c or 0) + o.d end,
+    there = function(o, i, l) o.d = i if l then l[i % 4] = o end return o.d end,
+    list = function(o, i, l) o[1] = i if l then l[i % 4] = o end return rawget(o, 1) or 0 end,
+    number = function(o, i, l) o[i] = i if l then l[i % 4] = o end return rawget(o, i) or 0 end,
+    text = function(o, i, l) local k = i % 2 == 0 and "x" or "y" o[k] = i if l then l[i % 4] = o end return o[k] or 0 end,
+  }
+  for _, n in ipairs { "field", "two", "there", "list", "number", "text" } do
+    for _, how in ipairs { "table", "function" } do for _, early in ipairs { false, true } do for _, keep in ipairs { false, true } do run(n, how, stores[n], early, keep) end end end
+  end
+end
