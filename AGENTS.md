@@ -522,6 +522,11 @@ The slowest of those 20, looked at then (2026-12-26, untuned builds, `j0` to `j5
   path of its own, up to `MAX_SIDE`. Now it checks that the step is below 0, as it did for steps above 0. And one that counts down and runs once stopped the recording ("long loop").
 Left: liluat's generated code gets a new `_ENV` for each page, so its loops are recorded again.
 
+Pointers (2026-12-26, after 0.4, untuned builds): `p - q`, `p < q`, `1 + p` and `p + 1LL` went through the FFI's Lua code and stopped every loop, so `while p < e do ... p = p + 1 end`
+took about 700 times LuaJIT's time (1,154 to about 3 ms for 3 million steps). Now the engine and loops do them (`Vm.pointer_math`, `Vm.same_pointers`, `Vm.rec_distance`), and compare addresses and
+`uint64_t` without a sign by turning the highest bit round. Walking is at 0.6 to 0.7x of LuaJIT's speed, distances and sums are ahead. Left: `if p + i % 9 == q` (6 times LuaJIT's time), as the way out has
+to make the C data of the sum, and such ways out get no code of their own.
+
 A wrong result, in 0.4 and older (with `C[1][k]` through an `__index` function from `8060c0e` on, in small loops in 0.3 too): a new field of an object that only a loop makes (`IR_NEWKEY`) did not look
 at `__newindex` of its metatable. `rec_key` did, for tables that exist. `tests/fuzz/classes.py` found it, once in all the programs run before the release and after.
 

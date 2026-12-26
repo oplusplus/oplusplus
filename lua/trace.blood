@@ -1335,7 +1335,7 @@ pub fn Vm.record(mut vm: Vm, fi: u64) needs { Native } {
             let (x, y) = (vm.at(abs + a), vm.at(abs + b))
             let rx = vm.tr.get(o + a, x); let ry = vm.tr.get(o + b, y)
             let less = i_op(i) == OP_LT
-            if (x.tag == TAB || y.tag == TAB || ((x.tag == UDATA || y.tag == UDATA) && vm.wide_of(x, y) == 0)) && vm.rec_event(if less { M_LT } else { M_LE }, f, o, x, rx, y, ry, C_TEST, if i_k(i) { 1 } else { 0 }) { return }
+            if (x.tag == TAB || y.tag == TAB || ((x.tag == UDATA || y.tag == UDATA) && vm.c_compare(0, x, y) is .None)) && vm.rec_event(if less { M_LT } else { M_LE }, f, o, x, rx, y, ry, C_TEST, if i_k(i) { 1 } else { 0 }) { return }
             if x.tag == UDATA || y.tag == UDATA { vm.rec_wide_cmp(if less { 0 } else { 1 }, if less { IR_LT } else { IR_LE }, x, rx, y, ry); return }
             if !x.is_num() || !y.is_num() { vm.tr.stop("comparison of something else"); return }
             let yes = vm.num_less(x, y, less)
@@ -1794,7 +1794,7 @@ fn Vm.rec_operator(mut vm: Vm, i: u64, f: Frame, o: u64, abs: u64) -> bool needs
         vm.tr.set(o + i_a(i).to_u64(), r)
         return true
     }
-    if wide && vm.wide_of(x, y) == 0 && (vm.steps(x) == 0 || !y.is_num()) {
+    if wide && vm.wide_of(x, y) == 0 && !vm.pointer_math(how, x, y) {
         if !vm.rec_event(M_ARITH + how.to_u64(), f, o, x, rx, y, ry, C_STORE, (o + i_a(i).to_u64()).to_u32()) { vm.tr.stop("operator on C data") }
         return true
     }
@@ -2123,19 +2123,42 @@ fn Vm.rec_whole(mut vm: Vm, v: Value, r: u32) -> u32 {
     if vm.wide_type(v) == 0 && (!vm.is_cdata(v) || vm.small_type(vm.uds[v.bits].meta) == 0) { vm.tr.stop("operator on userdata"); return 0 }
     vm.rec_data(v, r)
 }
+/// How many elements pointer `x` is after `y`.
+@overflow(wrap)
+fn Vm.rec_distance(mut vm: Vm, x: Value, rx: u32, y: Value, ry: u32) -> u32 {
+    let step = vm.steps(x)
+    let d = (vm.uds[x.bits].data - vm.uds[y.bits].data).to_i64()
+    if d >= 1 << 46 || d <= 0 - (1 << 46) || d % step != 0 { vm.tr.stop("odd distance"); return 0 }
+    let a = vm.rec_data(x, rx)
+    let b = vm.rec_data(y, ry)
+    if !vm.tr.on { return 0 }
+    let r = vm.tr.emit(IR_SUB, INT, a, b, 0)
+    // Two addresses can be further apart than whole numbers go in the old modes.
+    let _ = vm.tr.emit(IR_FITS, 0, r, 0, 0)
+    if step == 1 { return r }
+    let size = vm.tr.k(Value.int(step))
+    let n = vm.tr.emit(IR_IDIV, INT, r, size, 0)
+    // `//` rounds down and this towards 0: only without a rest it is the same.
+    let back = vm.tr.emit(IR_MUL, INT, n, size, 0)
+    vm.rec_cmp(IR_EQ, back, r, true)
+    n
+}
 /// Arithmetic with C data.
 fn Vm.rec_wide(mut vm: Vm, op: u8, x: Value, rx: u32, y: Value, ry: u32) -> u32 {
     let ty = vm.wide_of(x, y)
     let how = match op { ADD => IR_ADD, SUB => IR_SUB, MUL => IR_MUL, UNM => IR_SUB, _ => IR_NONE }
-    if how == IR_NONE { vm.tr.stop("operator on C data"); return 0 }
+    let sum = vm.pointer_math(op, x, y)
+    if how == IR_NONE || (ty == 0 && !sum) { vm.tr.stop("operator on C data"); return 0 }
     let a: u32 = 0
     let b: u32 = 0
-    if ty == 0 {
+    if sum {
         let step = vm.steps(x)
-        if step == 0 || !y.is_num() || how == IR_MUL || op == UNM { vm.tr.stop("operator on C data"); return 0 }
+        if step == 0 { return vm.rec_wide(op, y, ry, x, rx) }
+        if vm.steps(y) != 0 { return vm.rec_distance(x, rx, y, ry) }
         ty = vm.stepped(x)
         a = vm.rec_data(x, rx)
-        let n = vm.rec_trunc(ry)
+        let n = vm.rec_whole(y, ry)
+        if !vm.tr.on { return 0 }
         let size = vm.tr.k(Value.int(step))
         b = if step == 1 { n } else { vm.tr.emit(IR_MUL, INT, n, size, 0) }
     } else {
@@ -2186,16 +2209,24 @@ fn Vm.rec_copy(mut vm: Vm, at: u64, args: Vec<u32>) needs { Native } {
 /// A comparison of C data, `how` as in `c_compare`.
 fn Vm.rec_wide_cmp(mut vm: Vm, how: u32, op: u8, x: Value, rx: u32, y: Value, ry: u32) {
     let yes = match vm.c_compare(how, x, y) { .Some(q) => q, .None => { vm.tr.stop("comparison of C data"); return } }
-    if how != 2 && vm.is_unsigned(vm.wide_of(x, y)) { vm.tr.stop("unsigned comparison"); return }
-    if vm.wide_of(x, y) == 0 {
-        let p = if x.tag == NIL { vm.tr.k(Value.int(0)) } else { vm.rec_data(x, rx) }
-        let q = if y.tag == NIL { vm.tr.k(Value.int(0)) } else { vm.rec_data(y, ry) }
-        if vm.tr.on { vm.rec_cmp(op, p, q, yes) }
-        return
+    let ty = vm.wide_of(x, y)
+    let a: u32 = 0
+    let b: u32 = 0
+    if ty == 0 {
+        a = if x.tag == NIL { vm.tr.k(Value.int(0)) } else { vm.rec_data(x, rx) }
+        b = if y.tag == NIL { vm.tr.k(Value.int(0)) } else { vm.rec_data(y, ry) }
+    } else {
+        a = vm.rec_whole(x, rx)
+        b = vm.rec_whole(y, ry)
     }
-    let a = vm.rec_whole(x, rx)
-    let b = vm.rec_whole(y, ry)
-    if vm.tr.on { vm.rec_cmp(op, a, b, yes) }
+    if !vm.tr.on { return }
+    if how != 2 && (ty == 0 || vm.is_unsigned(ty)) {
+        // Without a sign: as with one, once the highest bit is the other way round.
+        let high = vm.tr.k(Value { tag: INT, bits: 1 << 63 })
+        a = vm.tr.emit(IR_XOR, INT, a, high, 0)
+        b = vm.tr.emit(IR_XOR, INT, b, high, 0)
+    }
+    vm.rec_cmp(op, a, b, yes)
 }
 /// A call of a C function with numbers and C data. The arguments are in the stack from `at` on.
 fn Vm.rec_c_call(mut vm: Vm, fun: Value, r: u32, at: u64, args: Vec<u32>, want: i32) -> u32 needs { Native } {

@@ -358,3 +358,46 @@ do
   local const = ffi.new("const struct { int x; }[2]")
   print(pcall(function() const[0] = const[1] end) == false)
 end
+
+do -- the distance between pointers and their order, in the interpreter and in loops
+  ffi.cdef [[ typedef struct { char c[12]; } Twelve; ]]
+  local a, d, t = ffi.new("uint8_t[100]"), ffi.new("int[100]"), ffi.new("Twelve[100]")
+  local function all(p, q, n, c)
+    local r = {}
+    for i = 1, n do
+      local x, y = p + i % 9, q + i % 5
+      r[1], r[2] = (r[1] or 0) + (x - y), (r[2] or 0) + (y - x) * i % 7
+      if x < y then r[3] = (r[3] or 0) + 1 end
+      if x <= y then r[4] = (r[4] or 0) + 1 end
+      if x > y then r[5] = (r[5] or 0) + 1 end
+      if x >= y then r[6] = (r[6] or 0) + 1 end
+      if i % 3 + x == c + (i % 9 + i % 3) then r[7] = (r[7] or 0) + 1 end
+    end
+    print(n, r[1], r[2], r[3], r[4], r[5], r[6], r[7])
+  end
+  for _, n in ipairs { 3, 500 } do
+    all(a, a, n, a) all(a + 0, a, n, a) all(ffi.cast("const uint8_t *", a), a + 1, n, a) all(d, d + 2, n, d) all(t, t + 3, n, t)
+    all(ffi.cast("int64_t *", d), ffi.cast("const int64_t *", d) + 1, n, ffi.cast("int64_t *", d))
+    all(ffi.cast("int8_t *", a), ffi.cast("int8_t *", a) + 1, n, ffi.cast("int8_t *", a))
+  end
+  -- Until the end, with 64-bit steps too.
+  local function walk(p, e, by) local s, n = 0, 0 while p < e do s = s + p[0] n = n + 1 p = p + by end return s, n, e - p end
+  for i = 0, 99 do a[i] = i * 7 % 50 end
+  for i = 1, 60 do
+    local s, n, l = walk(a + 0, a + 100, 1) local s2, n2, l2 = walk(a + 0, a + 100, 3LL) local s3, n3, l3 = walk(a + 0, a + 100, 2ULL)
+    if i % 30 == 0 then print(s, n, l, s2, n2, l2, s3, n3, l3) end
+  end
+  -- Addresses with the highest bit, and unsigned numbers, have no sign.
+  local function count(x, y, n) local k = 0 for i = 1, n do if x < y then k = k + 1 end if y <= x then k = k + 100 end end return k end
+  local low, high = ffi.cast("char *", 16), ffi.cast("char *", -16)
+  for _, n in ipairs { 2, 200 } do print(count(low, high, n), count(high, low, n), count(1ULL, -1LL + 0ULL, n), count(-1LL + 0ULL, 1, n), count(5ULL, 5ULL, n)) end
+  -- Without an order or a distance.
+  local function try(f, x, y) for _ = 1, 100 do local ok, e = pcall(f, x, y) if ok then return "ok" end last = e end return (last:gsub("^.-:%d+: ", "")) end
+  local less, minus, plus = function(x, y) return x < y end, function(x, y) return x - y end, function(x, y) return x + y end
+  print(try(less, a + 0, d + 0)) print(try(minus, a + 0, d + 0)) print(try(less, a + 0, nil)) print(try(minus, a + 0, nil)) print(try(plus, a + 0, a + 0))
+  print(try(minus, 1, a + 0)) print(try(less, a + 0, 1)) print(try(minus, ffi.cast("void *", a), ffi.cast("void *", a))) print(try(less, ffi.cast("void *", a), ffi.cast("void *", d)))
+  -- A pointer to a struct with operators of its own keeps the ones that pointers have.
+  local M = ffi.metatype("struct { int x; }", { __sub = function() return "own -" end, __lt = function() return "own <" end, __add = function() return "own +" end })
+  local m = ffi.new(ffi.typeof("$[4]", M))
+  for i = 1, 100 do local r = (m + 3) - (m + 1) local l = m + 1 < m + 2 if i % 50 == 0 then print(r, l, m[0] - m[1], m[0] + 1, (m + 1) - 1 == m + 0) end end
+end

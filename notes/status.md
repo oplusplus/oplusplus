@@ -12,7 +12,6 @@ Last updated on 26 December 2026. Replace this page when it's out of date, inste
 
 Nothing is decided. Candidates:
 
-- **Arithmetic on `ffi` pointers** (`p = p + 1`, `p - q`) isn't compiled. A small loop over bytes takes about 700 times as long as in LuaJIT.
 - **The slowest libraries and programs:** `inspect`, Dijkstra and the word counter among ours, and those in [`AGENTS.md`](../AGENTS.md).
 - **A smaller program:** the Linux one is 3.2 MB without the names of its functions, LuaJIT 0.6. The Mac one still has those names.
 

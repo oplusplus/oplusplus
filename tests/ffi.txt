@@ -441,3 +441,32 @@ false	tests/ffi.lua:324: cannot convert 'int *' to 'unsigned char *'
 true	true	500 250 ab
 true	4	6
 true
+3	0	0	nil	3	nil	3	3
+3	0	0	nil	3	nil	3	3
+3	-3	6	3	3	nil	nil	3
+3	-6	12	3	3	nil	nil	3
+3	-9	11	3	3	nil	nil	3
+3	-3	6	3	3	nil	nil	3
+3	-3	6	3	3	nil	nil	3
+500	995	1253	110	169	331	390	500
+500	995	1253	110	169	331	390	500
+500	495	1315	169	224	276	331	500
+500	-5	1349	224	279	221	276	500
+500	-505	1306	279	334	166	221	500
+500	495	1315	169	224	276	331	500
+500	495	1315	169	224	276	331	500
+2450	100	0	831	34	-2	1200	50	0
+2450	100	0	831	34	-2	1200	50	0
+2	200	2	200	200
+200	20000	200	20000	20000
+attempt to compare 'unsigned char *' with 'int *'
+attempt to perform arithmetic on 'unsigned char *' and 'int *'
+attempt to compare 'unsigned char *' with 'nil'
+attempt to perform arithmetic on 'unsigned char *' and 'nil'
+attempt to perform arithmetic on 'unsigned char *' and 'unsigned char *'
+attempt to perform arithmetic on 'number' and 'unsigned char *'
+attempt to compare 'unsigned char *' with 'number'
+attempt to perform arithmetic on 'void *' and 'void *'
+ok
+2	true	own -	own +	true
+2	true	own -	own +	true

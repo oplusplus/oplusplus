@@ -553,18 +553,46 @@ pub fn Vm.steps(vm: Vm, v: Value) -> i64 {
     if s.tag == INT { s.bits.to_i64() } else { 0 }
 }
 
+/// Whether `a` and `b` are pointers or arrays that can be compared and subtracted without a look at `compatible`: of one
+/// type, or to numbers of one kind, `const` or not.
+pub fn Vm.same_pointers(vm: Vm, a: Value, b: Value) -> bool {
+    if !vm.is_cdata(a) || !vm.is_cdata(b) || vm.address_of(a) is .None || vm.address_of(b) is .None { return false }
+    let (s, t) = (vm.stepped(a), vm.stepped(b))
+    let (x, y) = (vm.t.v[s].get_int(C_ITEM), vm.t.v[t].get_int(C_ITEM))
+    s == t || (x.tag == INT && y.tag == INT && x.bits >> 8 & 15 == 0 && (x.bits ^ y.bits) & ~(1u64 << 12) == 0)
+}
+/// Whether `a op b` is a sum of a pointer and a number, or the distance between two pointers.
+pub fn Vm.pointer_math(vm: Vm, op: u8, a: Value, b: Value) -> bool {
+    if op != ADD && op != SUB { return false }
+    if vm.steps(a) != 0 { return !(vm.whole_value(b) is .None) || (op == SUB && vm.same_pointers(a, b)) }
+    op == ADD && vm.steps(b) != 0 && !(vm.whole_value(a) is .None)
+}
+
 @overflow(wrap)
 pub fn Vm.c_arith(mut vm: Vm, op: u8, a: Value, b: Value, dst: u64) -> bool needs { Sys } fails { Throw } {
     if a.tag != UDATA && b.tag != UDATA { return false }
     let ty = vm.wide_of(a, b)
     let r: u64 = 0
-    if ty == 0 {
-        let step = vm.steps(a)
-        if step == 0 || !b.is_num() || (op != ADD && op != SUB) { return false }
-        let n = as_whole(b) * step
-        r = vm.uds[a.bits].data + (if op == ADD { n } else { 0 - n }).to_u64()
-        ty = vm.stepped(a)
+    if vm.steps(a) != 0 || vm.steps(b) != 0 {
+        if !vm.pointer_math(op, a, b) { return false }
+        let p = if vm.steps(a) != 0 { a } else { b }
+        let step = vm.steps(p)
+        match vm.whole_value(if vm.steps(a) != 0 { b } else { a }) {
+            .Some(q) => {
+                let n = q.to_i64() * step
+                r = vm.uds[p.bits].data + (if op == ADD { n } else { 0 - n }).to_u64()
+                ty = vm.stepped(p)
+            }
+            .None => {
+                let d = (vm.uds[a.bits].data - vm.uds[b.bits].data).to_i64()
+                if d >= 1 << 53 || d <= 0 - (1 << 53) { return false }
+                // Towards 0.
+                vm.put(dst, Value.int(if d < 0 { 0 - (0 - d) / step } else { d / step }))
+                return true
+            }
+        }
     } else {
+        if ty == 0 { return false }
         let x = match vm.whole_value(a) { .Some(q) => q, .None => { return false } }
         let y = match vm.whole_value(b) { .Some(q) => q, .None => { return false } }
         let un = vm.is_unsigned(ty)
@@ -593,7 +621,6 @@ pub fn Vm.c_arith(mut vm: Vm, op: u8, a: Value, b: Value, dst: u64) -> bool need
     true
 }
 
-/// Whether `a < b` (`how` 0), `a <= b` (1) or `a == b` (2), if one is a 64-bit integer.
 /// What `==` compares of a pointer or an array; `nil` is the null pointer.
 pub fn Vm.address_of(vm: Vm, v: Value) -> Option<u64> {
     if v.tag == NIL { return .Some(0) }
@@ -603,10 +630,15 @@ pub fn Vm.address_of(vm: Vm, v: Value) -> Option<u64> {
     .Some(vm.uds[v.bits].data)
 }
 
+/// Whether `a < b` (`how` 0), `a <= b` (1) or `a == b` (2), if one is a 64-bit integer or both are pointers.
 pub fn Vm.c_compare(vm: Vm, how: u32, a: Value, b: Value) -> Option<bool> {
     let ty = vm.wide_of(a, b)
     if ty == 0 {
-        if how != 2 { return .None }
+        if how != 2 {
+            if !vm.same_pointers(a, b) { return .None }
+            let (x, y) = (vm.uds[a.bits].data, vm.uds[b.bits].data)
+            return .Some(if how == 0 { x < y } else { x <= y })
+        }
         let x = match vm.address_of(a) { .Some(q) => q, .None => { return .None } }
         let y = match vm.address_of(b) { .Some(q) => q, .None => { return .None } }
         return .Some(x == y)

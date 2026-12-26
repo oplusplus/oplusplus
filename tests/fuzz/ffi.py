@@ -67,6 +67,11 @@ def stmt(d=0):
     cdata = lambda: pick([f'a{j} + i % 4', f'p{j} + {pick(["i % 4", "3"])}'])
     c += [lambda: f'ffi.copy(a{j} + {pick(["i % 8", "0"])}, {cdata()}, {pick(["4", "i % 5", "8"])})', lambda: f'ffi.copy(p{j}, {pick([chr(34)+"abcdefgh"+chr(34), "str"])}, {pick(["4", "i % 5", "6"])})',
         lambda: f'if {cdata()} {pick(["==", "~="])} {pick([cdata(), "nil", f"a{j}", f"p{j}"])} then n = n + 1 end', lambda: f'ffi.copy(str, p{j} + i % 2, i % 8)']
+    # Distances and order of pointers, sums with 64-bit numbers and the other way round.
+    near = lambda: pick([f'a{j} + i % 4', f'p{j} + {pick(["i % 4", "3", "2LL", "ffi.new(" + chr(34) + "uint64_t" + chr(34) + ", i % 5)"])}', f'{pick(["i % 3", "1"])} + p{j}', f'p{j} - {pick(["i % 2", "1"])}',
+        f'ffi.cast("const {kinds[j]} *", p{j}) + {pick(["i % 6", "1"])}'])
+    c += [lambda: f'n = n + ({near()} - ({near()}))', lambda: f'if {near()} {pick(["<", "<=", ">", ">="])} {near()} then n = n + 1 end',
+        lambda: f'do local q, e = p{j} + i % 3, a{j} + {R.randint(3, 16)} while q < e do m = m + tonumber(q[0]) % 7 q = q + {R.randint(1, 3)} end n = n + (e - q) end']
     if d < 2: c += [lambda: f'if {cond()} then {stmt(d+1)} else {stmt(d+1)} end'] * 3
     return pick(c)()
 p('local int64 = ffi.typeof "int64_t" local T0, T1, T2, T3, T4, T5 = ffi.typeof "int8_t", ffi.typeof "uint8_t", ffi.typeof "int16_t", ffi.typeof "uint16_t", ffi.typeof "int32_t", ffi.typeof "uint32_t"')
