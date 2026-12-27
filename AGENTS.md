@@ -546,6 +546,15 @@ function's registers, from what is in them now, and `Gen.c_place` and `Gen.c_sum
 calls of methods did. Also: a look for `t[nil]` no longer leaves, and `tonumber` of C data does not run Lua code. Not built: `ffi.copy`, `ffi.cast`, `ffi.new` and `ffi.string` without leaving (45 to 80 ns
 each, about 0.005 on the average; md5-lua would gain most). Trap: `IR_BOX` and `IR_MAKE` begin with the same lines; a scripted edit hit the wrong one.
 
+Many copies of a function (2026-12-27; 81 programs 0.863 to 0.890, median 0.906 to 0.935; binaryheap 2.1x, knife 1.8x, luafun 1.3x, lua-lockbox 1.25x). Loops knew a function that is made anew by its code, but
+wanted each upvalue to be the very same one, so 100 objects made by a constructor got up to 100 side paths, tried one after another. Now `Vm.ups_of` remembers which upvalues of a function differ between its
+closures, and only those are found through the closure at run time (`IR_UPAT`, `Vm.moves`), closed or still on the stack. Two closures may share a variable, so a store through one ends what is known of the others.
+Small loops 3 to 5 times as fast with 100 copies; with 2 to 8 copies some are slower (heap 0.96). Compiled functions do not have this: with many copies they make real calls instead of pasted ones, about 6 ns
+each, and only 11 of the 81 programs come there. `tests/fuzz/copies.py` tests it.
+
+Looked at and not built: a write barrier in loops, which leave while the collector marks. A build that ignored marking altogether gained 0.775 to 0.781 with 100,000 tables in memory on batches 7 and 8 (hump
+1.17x, no other above 5%), and nothing without them. What a full memory costs there is the marking itself. `FULL=1 out/goal/all.sh` measures with a full memory.
+
 **How to measure small gains**: a new binary alone can move the average of the 81 programs by 0.006 and one program by 5%. An identical copy gives the same average to 0.001. So compare with
 the same code that has the change turned off by one condition, not with the build before.
 
