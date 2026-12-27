@@ -138,10 +138,15 @@ fn Vm.step_one(mut vm: Vm, fi: u64) -> bool needs { Sys } fails { Throw } {
         }
         OP_SETTABLE | OP_SETFIELD => {
             let t = Value { tag: vm.x.stk[a].tag, bits: vm.x.stk[a].bits }
-            if t.tag != TAB { return false }
+            if t.tag != TAB && t.tag != UDATA { return false }
             let kb = vm.x.frames[fi].kb.to_u64()
             let v = if i_k(i) { vm.k[kb + i_c(i)] } else { vm.x.stk[base + i_rc(i).to_u64()] }
             let key = if i_op(i) == OP_SETFIELD { vm.k[kb + i_b(i)] } else { vm.x.stk[base + i_rb(i).to_u64()] }
+            if t.tag == UDATA {
+                if !vm.c_store(t, key, v) { return false }
+                vm.x.frames[fi].pc = pc.to_u32() + 1
+                return true
+            }
             vm.x.frames[fi].pc = pc.to_u32() + 1
             vm.t.wrote(mut vm.gc, t.bits, key, v)
             if key.tag == INT {
@@ -228,6 +233,23 @@ fn Vm.step_one(mut vm: Vm, fi: u64) -> bool needs { Sys } fails { Throw } {
             vm.put(a, v)
             vm.x.frames[fi].pc = pc.to_u32() + 1
             true
+        }
+        OP_GETFIELD | OP_GETI | OP_GETTABUP | OP_ADD | OP_SUB | OP_ADDI | OP_ADDK | OP_SUBK => {
+            // Only C data: the rest is quick where it is.
+            let kb = vm.x.frames[fi].kb.to_u64()
+            let op = i_op(i)
+            let x = if op == OP_GETTABUP { vm.get_up(vm.clos[vm.x.frames[fi].cl].up[i_b(i)]) } else { vm.x.stk[base + i_rb(i).to_u64()] }
+            let y = match op {
+                OP_GETFIELD | OP_GETTABUP | OP_ADDK | OP_SUBK => vm.k[kb + i_c(i)],
+                OP_GETI => Value.int(i_c(i).to_i64()),
+                OP_ADDI => Value.int(i_sc(i)),
+                _ => vm.x.stk[base + i_rc(i).to_u64()],
+            }
+            if x.tag != UDATA && y.tag != UDATA { return false }
+            vm.x.frames[fi].pc = pc.to_u32() + 1
+            let done = if op == OP_GETFIELD || op == OP_GETI || op == OP_GETTABUP { vm.c_index(x, y, a)? } else { vm.c_arith(if op == OP_SUB || op == OP_SUBK { SUB } else { ADD }, x, y, a)? }
+            if !done { vm.x.frames[fi].pc = pc.to_u32() }
+            done
         }
         _ => false,
     }

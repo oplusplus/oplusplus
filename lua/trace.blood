@@ -1999,6 +1999,7 @@ fn Vm.rec_ffi(mut vm: Vm, id: u32, at: u64, args: Vec<u32>) -> u32 needs { Nativ
         if v.tag == UDATA { if vm.is_cdata(v) { vm.rec_type(v, args[1]) } else { vm.tr.stop("userdata") } }
         return vm.tr.k(Value.bool(yes))
     }
+    if vm.small_type(t) != 0 && v.is_num() { return vm.rec_make(t, at + 1, [args[1]]) }
     if vm.c_cast(t, v).is_none() { vm.tr.stop("ffi.cast"); return 0 }
     let x = if v.is_num() { vm.rec_trunc(args[1]) } else { vm.rec_data(v, args[1]) }
     if vm.tr.on { vm.tr.emit(IR_CNEW, UDATA, x, 0, t.to_u64()) } else { 0 }

@@ -1309,29 +1309,10 @@ priv fn Out.one(mut o: Out, i: u64) {
         IR_BOX => {
             // As `Vm.new_udata` does it, with one of those that `Vm.more_boxes` got.
             if o.at[i] == 0 { return }
-            let out = x.snap | UNCOUNTED
-            o.j.ld(RAX, RBX, VM_FRESH)
-            o.j.rm(true, X_CMP, RAX, RBX, VM_LIMIT)
-            o.leave(CC_A, out)
-            o.j.ldw(RCX, RBX, area(BOXES))
-            o.j.ri(false, X_SUB, RCX, 1)
-            o.leave(CC_B, out)
-            o.j.stw(RBX, area(BOXES), RCX)
-            o.j.lea(RDX, RBX, area(BOXES + 1))
-            o.j.mx(0, false, 0x8b, RDX, RDX, RCX, 2)
-            o.j.mov(RCX, RDX)
-            o.j.shift(true, 4, RCX, 6)
-            o.j.rm(true, X_ADD, RCX, RBX, VM_UDS)
+            let none = o.way(x.snap | UNCOUNTED)
+            o.j.new_box(none)
             o.store(x.a, RCX, 8)
-            o.j.movi(RAX, 0)
-            o.j.st(RCX, 16, RAX)
-            o.j.stwi(RCX, 0, UD_CDATA.to_i64())
             o.j.stwi(RCX, 24, (x.k & 0xffffffff).to_i64())
-            // Its mark, and that it is in use.
-            o.j.m(0, false, 0x0fb6, RAX, RBX, VM_BORN)
-            o.j.ri(false, X_ADD, RAX, 256)
-            o.j.stw(RCX, 56, RAX)
-            o.j.mi(true, X_ADD, RBX, VM_FRESH, 100)
             let d = o.dest(i, RDX)
             if d != RDX { o.j.mov(d, RDX) }
             o.keep(i, d, false)
@@ -1362,37 +1343,15 @@ priv fn Out.one(mut o: Out, i: u64) {
             let float = kind == 8 || kind == 9
             let d = o.dest(i, if float { 0 } else { RAX })
             let at = x.k.to_i64() >> 8
-            match kind {
-                1 => o.j.m(0, true, 0x0fbe, d, a, at),
-                2 => o.j.m(0, false, 0x0fb6, d, a, at),
-                3 => o.j.m(0, true, 0x0fbf, d, a, at),
-                4 => o.j.m(0, false, 0x0fb7, d, a, at),
-                5 => o.j.m(0, true, 0x63, d, a, at),
-                6 => o.j.m(0, false, 0x8b, d, a, at),
-                7 => o.j.ld(d, a, at),
-                8 => { o.j.r(0, false, 0x0f57, d, d); o.j.m(0xf3, false, 0x0f5a, d, a, at) }
-                _ => o.j.m(0xf2, false, 0x0f10, d, a, at),
-            }
+            o.j.peek(kind, d, a, at)
             o.keep(i, d, float)
         }
         IR_POKE => {
             let a = o.gpr(x.a, RCX)
             let kind = x.k & 255
             let at = x.k.to_i64() >> 8
-            if kind == 8 || kind == 9 {
-                let v = o.xmm(x.b, 0)
-                if kind == 8 { o.j.r(0xf2, false, 0x0f5a, 1, v); o.j.m(0xf3, false, 0x0f11, 1, a, at) } else { o.j.m(0xf2, false, 0x0f11, v, a, at) }
-                return
-            }
-            let v = o.gpr(x.b, RDX)
-            // Only the first registers have a low byte without a prefix.
-            if kind <= 2 && v != RDX { o.j.mov(RDX, v); v = RDX }
-            match kind {
-                1 | 2 => o.j.m(0, false, 0x88, v, a, at),
-                3 | 4 => o.j.m(0x66, false, 0x89, v, a, at),
-                5 | 6 => o.j.m(0, false, 0x89, v, a, at),
-                _ => o.j.st(a, at, v),
-            }
+            let v = if kind == 8 || kind == 9 { o.xmm(x.b, 0) } else { o.gpr(x.b, RDX) }
+            o.j.poke(kind, v, a, at)
         }
         IR_TOBIT => {
             let a = o.xmm(x.a, 0)
@@ -2064,15 +2023,22 @@ pub fn Vm.keep_traced(mut vm: Vm, p: u64) {
     let ties = vm.ties_of(p)
     vm.ties[ties].held = []
     vm.ties[ties].fixed = []
+    vm.ties[ties].types = []
     for i in 0..vm.traces.len() {
         if vm.traces[i].head >= h.code && vm.traces[i].head < h.code + h.ncode { vm.keep_trace(ties, i) }
     }
+}
+pub fn Vm.keep_type(mut vm: Vm, ties: u64, t: u32) {
+    if vm.ties[ties].types.contains(t) { return }
+    vm.ties[ties].types.push(t)
+    if vm.t.phase == GC_MARK { vm.mark(Value.obj(TAB, t)) }
 }
 /// What loop `i` needs, added to what its function keeps.
 fn Vm.keep_trace(mut vm: Vm, ties: u64, i: u64) {
     for j in 1..vm.traces[i].ir.len() {
         let x = vm.traces[i].ir[j]
         if x.op == IR_K && x.t.to_u32() == STR { vm.ties[ties].held.push(x.k.to_u32()); if vm.t.phase == GC_MARK { vm.mark(Value.string(x.k.to_u32())) } }
+        if x.op == IR_CDATA || x.op == IR_CNEW { vm.keep_type(ties, x.k.to_u32()) }
     }
     for j in 0..vm.traces[i].fixed.len() { let u = vm.traces[i].fixed[j]; vm.ties[ties].fixed.push(u); if vm.t.phase == GC_MARK { vm.mark_up(u) } }
     for j in 0..vm.traces[i].protos.len() {

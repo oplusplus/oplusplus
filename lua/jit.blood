@@ -1428,6 +1428,7 @@ priv struct Gen {
     nups: u64
     /// The functions inside this one, and their upvalues.
     kids: Vec<Kid>
+    spots: Vec<CSpot>
     bad: bool
     /// May guess types from `seen`; whether it did.
     guessing: bool
@@ -2141,7 +2142,7 @@ pub fn Vm.jit_compile(mut vm: Vm, p: u64, base: u64, cl: u64, guess: bool) needs
         code: [], ks: [], first: h.code.to_u64(), pc: 0, regs, orig: [], way_in: [], call: [], inl: [], was: [], temps: regs, odd: [], unmet: [], stubs: [], deep: [], via: [], proto: p, redone: [], place: [], mm: vm.mm, traced: [], counts: [], own: false, entry: 0, begin: 0, kb: h.k.to_i64(), selfs: [], passes: [], mine: [], once: [], summed: [], pool: [], held: (0, NONE.to_u64(), 0), joins: [], wants: [], brings: [], floors: []
         facts: [], shared: Vec.filled<bool>(256, false), seen: [], upvals: [], names: [], count: NONE.to_u64()
         params: h.params.to_u64(), flags: h.flags
-        body: [], out: [], nups: vm.protos[p].nups.to_u64(), kids: [], bad: false
+        body: [], out: [], nups: vm.protos[p].nups.to_u64(), kids: [], spots: [], bad: false
         guessing: guess, guessed: false, loops: [], homes: [], lead: [], libm: [1; 12], helpers: [], has_c: vm.types_of_c() != 0
         found: [], known: [], checks: [], sure: [], steady: [], env: [], globals: vm.globals.to_i64(), spans: [], ix: vm.t.ix.to_u64()
         lazy: [], made: [], lost: [], final: false, edges: [], raw: [], stops: [], early: false, cold: [], misses: []
@@ -2180,11 +2181,13 @@ pub fn Vm.jit_compile(mut vm: Vm, p: u64, base: u64, cl: u64, guess: bool) needs
     }
     gen.clear()
     vm.find(mut gen)
+    vm.find_spots(mut gen)
     gen.infer()
     if gen.bad { return }
     if guess && gen.peel() {
         gen.clear()
         vm.find(mut gen)
+        vm.find_spots(mut gen)
         gen.infer()
         if gen.bad { return }
     }
@@ -2403,6 +2406,12 @@ pub fn Vm.jit_compile(mut vm: Vm, p: u64, base: u64, cl: u64, guess: bool) needs
     // The function's own code looks at its variables each time.
     for i in 1..gen.inl.len() { let c = gen.inl[i].cl; vm.clos[c].pasted = true }
     for i in 0..n { if gen.env[i] != 0 { let u = gen.env[i] - 1; vm.ties[ties].fixed.push(u); if vm.t.phase == GC_MARK { vm.mark_up(u) } } }
+    for i in 0..gen.spots.len() {
+        let x = gen.spots[i]
+        if x.on == 0 { continue }
+        vm.keep_type(ties, x.on - 1)
+        if x.how == SP_METHOD { vm.keep_type(ties, x.to) } else if x.to != 0 { vm.keep_type(ties, x.to - 1) }
+    }
     for i in 0..n { if gen.steady[i] != 0 { let u = gen.steady[i] - 1; vm.ties[ties].fixed.push(u); if vm.t.phase == GC_MARK { vm.mark_up(u) } } }
     vm.hot[p].misses = if gen.guessed { 0 } else { NONE }
     vm.hot[p].entry = at.to_u32() + gen.j.labels[entry]
@@ -2498,6 +2507,7 @@ priv fn Gen.guess_int(s: Gen, x: u32, b: u64, c: Src) -> bool {
 priv fn Gen.narrows(s: Gen, r: u64, t: u32) -> bool { s.once[s.pc] && s.summed[r] && s.guess_int(t, r, .K(Value.int(0))) }
 priv fn Gen.arith_guess(mut s: Gen, x: u8, y: u8, b: u64, c: Src) -> u8 {
     let t = arith_type(x, y)
+    if s.spots[s.pc].on != 0 { return t }
     if t == ANY && y.to_u32() == INT && s.guess_int(x.to_u32(), b, c) { s.guessed = true; return INT.to_u8() }
     if t != ANY || !s.guess_float(x.to_u32(), y.to_u32(), b, c) { return t }
     s.guessed = true
@@ -3848,11 +3858,13 @@ priv fn Gen.never_wide(s: Gen, op: u8, b: u64, c: Src) -> bool {
     c is .K(k) && k.bits.to_i64() > 0 && s.bits(.Reg(b)) + s.bits(c) <= 53
 }
 priv fn Gen.arith(mut s: Gen, op: u8, a: u64, b: u64, c: Src) {
+    let sum = s.spots[s.pc].on != 0
+    if sum { s.c_sum(op, a, b, c) }
     let sse: u32 = match op { ADD => 0x0f58, SUB => 0x0f5c, _ => 0x0f59 }
     let done = s.j.label()
     let tc = match c { .Reg(r) => s.fact(r), .K(k) => k.tag }
-    let guess = arith_type(s.fact(b).to_u8(), tc.to_u8()) == ANY && s.guess_float(s.fact(b), tc, b, c)
-    let whole = s.guess_int(s.fact(b), b, c)
+    let guess = !sum && arith_type(s.fact(b).to_u8(), tc.to_u8()) == ANY && s.guess_float(s.fact(b), tc, b, c)
+    let whole = !sum && s.guess_int(s.fact(b), b, c)
     let ints = s.may(b, INT) && s.may_src(c, INT) && !guess
     let floats = s.may(b, FLT) && s.may_src(c, FLT)
     let hint = s.saw(b).tag == FLT || (match c { .Reg(r) => s.saw(r).tag == FLT, .K(k) => k.tag == FLT })
@@ -4315,15 +4327,100 @@ priv fn Gen.table_of(mut s: Gen, r: u64) {
     s.j.table(RAX)
 }
 
+/// What an instruction probably does with C data of type `on` - 1, if that is not 0. `how` is as in `Spot`, for a number of
+/// `kind` that is `step` from the start or from the next one; or one of `SP_SUM`, `SP_FLIPPED` and `SP_METHOD`. `to` is the type of what
+/// it gives and 1, what a store takes, or a method's metatable.
+@derive(Copy)
+priv struct CSpot { on: u32, kind: u32, how: u32, to: u32, step: i64 }
+/// A sum with a number that comes second, or first.
+priv const SP_SUM: u32 = 3
+priv const SP_FLIPPED: u32 = 4
+priv const SP_METHOD: u32 = 5
+priv const NO_SPOT: CSpot = CSpot { on: 0, kind: 0, how: 0, to: 0, step: 0 }
+
+/// Fills `Gen.spots`. What type of C data a register has is only a guess, from what is in the registers and upvalues now:
+/// the code looks at it.
+priv fn Vm.find_spots(mut vm: Vm, mut s: Gen) {
+    s.spots = Vec.filled<CSpot>(s.code.len(), NO_SPOT)
+    if !s.has_c { return }
+    // The type and 1, or 0.
+    let has = Vec.filled<u32>(257, 0)
+    for r in 0..std.num.min(s.seen.len(), 256) { has[r] = vm.type_in(s.seen[r]) }
+    for i in 0..s.code.len() {
+        let c = s.code[i]
+        let op = i_op(c)
+        let a = i_a(c).to_u64() & 255; let b = i_rb(c).to_u64() & 255; let d = i_rc(c).to_u64() & 255
+        let k = NONE.to_u64()
+        let on: u32 = 0
+        let store = false
+        match op {
+            OP_MOVE => { has[a] = has[b]; continue }
+            OP_GETUPVAL => { has[a] = vm.type_in(s.up_at(i, i_b(c))); continue }
+            OP_GETFIELD => { on = has[b]; k = i_c(c) }
+            OP_GETTABUP => { on = vm.type_in(s.up_at(i, i_b(c))); k = i_c(c) }
+            OP_GETI | OP_GETTABLE => on = has[b],
+            OP_SETFIELD => { on = has[a]; k = i_b(c); store = true }
+            OP_SETTABUP => { on = vm.type_in(s.up_at(i, a)); k = i_b(c); store = true }
+            OP_SETI | OP_SETTABLE => { on = has[a]; store = true }
+            OP_ADD | OP_SUB | OP_ADDI | OP_ADDK | OP_SUBK => {
+                let two = op == OP_ADD || op == OP_SUB
+                let how = if has[b] != 0 { SP_SUM } else { SP_FLIPPED }
+                let p = if has[b] != 0 { has[b] } else if op == OP_ADD { has[d] } else { 0u32 }
+                has[a] = 0
+                if p == 0 || (two && has[b] != 0 && has[d] != 0) || ((op == OP_ADDK || op == OP_SUBK) && s.ks[i_c(c)].tag != INT) { continue }
+                let (to, step) = vm.sum_type(p - 1)
+                if to == 0 || !fits32(step) { continue }
+                s.spots[i] = CSpot { on: p, kind: 0, how, to, step }
+                has[a] = to
+                continue
+            }
+            OP_SELF => {
+                on = has[b]
+                if on != 0 { let m = vm.method_table(on - 1, s.ks[i_c(c)]); if m != 0 { s.spots[i] = CSpot { on, kind: 0, how: SP_METHOD, to: m, step: 0 } } }
+                has[a] = 0
+                has[a + 1] = on
+                continue
+            }
+            OP_CALL | OP_TFORCALL | OP_VARARG => { for r in a..256 { has[r] = 0 }; continue }
+            _ => { if sets_a(op) && op != OP_SAME { has[a] = 0 }; continue }
+        }
+        let gives: u32 = 0
+        if on != 0 {
+            if vm.spot_in(on - 1, if k < s.ks.len() { s.ks[k] } else { Value.int(0) }) is .Some(x) {
+                if x.how != 0 { gives = x.ty + 1 }
+                let one = CSpot { on, kind: x.kind, how: x.how, to: gives, step: x.step }
+                let fine = fits32(x.step) && (x.how == 2 || (x.kind != 0 && x.kind <= 9))
+                if store {
+                    // A pointer, or a 64-bit integer from a number.
+                    let from = if i_k(c) { 0u32 } else { has[d] }
+                    if x.how == 1 { if from != 0 && vm.fits_in(from - 1, x.ty) { one.to = from } else if from == 0 && vm.is_wide(x.ty) { one.how = 0 } else { fine = false } }
+                    if x.how == 2 || x.fixed { fine = false }
+                }
+                if fine { s.spots[i] = one }
+            }
+        }
+        if !store { has[a] = gives }
+    }
+}
+/// The type of C data and 1, or 0.
+priv fn Vm.type_in(vm: Vm, v: Value) -> u32 { if vm.is_cdata(v) { vm.uds[v.bits].meta + 1 } else { 0 } }
 /// If register `r` may have C data: register `a` = `r[key]`, or `r[key] = v`, and on to the next instruction.
 /// Goes on for anything else.
-priv fn Gen.c_data(mut s: Gen, r: u64, key: Src, v: Option<Src>, a: u64) {
-    if !s.has_c || s.fact(r) < 128 || s.saw(r).tag == TAB { return }
+/// The same for upvalue `r` if `up`, but only if it has C data now.
+priv fn Gen.c_data(mut s: Gen, r: u64, up: bool, key: Src, v: Option<Src>, a: u64) {
+    if !s.has_c || (if up { s.up_at(s.pc, r).tag != UDATA } else { s.fact(r) < 128 || s.saw(r).tag == TAB }) { return }
     let field = match key { .Reg(k) => s.fact(k) == STR, .K(k) => k.tag == STR }
     if match key { .Reg(k) => !field && !s.may(k, INT) && !s.may(k, FLT), .K(k) => !field && k.tag != INT } { return }
     let no = s.j.label()
-    s.j.mi(false, X_CMP, RBP, rt(r), UDATA.to_i64())
+    if up { s.upval_at(r); s.j.mi(false, X_CMP, RAX, 8, UDATA.to_i64()) } else { s.j.mi(false, X_CMP, RBP, rt(r), UDATA.to_i64()) }
     s.j.jcc(CC_NE, no)
+    if up { s.j.ld(RAX, RAX, 0) } else { s.get(RAX, r) }
+    s.pass_r(2, RAX)
+    if s.spots[s.pc].on != 0 {
+        s.c_place(key, field, v, a)
+        // The other way is only for numbers.
+        if s.spots[s.pc].how != 0 { s.stop(); s.j.bind(no); return }
+    }
     s.tag_of(key)
     if !field && key is .Reg(_) {
         // Both numbers.
@@ -4334,8 +4431,6 @@ priv fn Gen.c_data(mut s: Gen, r: u64, key: Src, v: Option<Src>, a: u64) {
     s.pass_r(7, R8)
     s.j.ld(RAX, RBX, VM_UDS)
     s.pass_r(1, RAX)
-    s.get(RAX, r)
-    s.pass_r(2, RAX)
     match key { .Reg(k) => { s.get(RAX, k); s.pass_r(3, RAX) }, .K(k) => s.pass_k(3, k.bits.to_i64()) }
     let store = v.is_some()
     s.pass_k(4, (if field { 1 } else { 0 }) + (if store { 2 } else { 0 }))
@@ -4354,6 +4449,134 @@ priv fn Gen.c_data(mut s: Gen, r: u64, key: Src, v: Option<Src>, a: u64) {
     s.j.bind(no)
 }
 
+/// To `other` unless the userdata at `rax` is C data of type `ty` - 1.
+priv fn Gen.is_c(mut s: Gen, ty: u32, other: u32) {
+    s.j.mi(false, X_CMP, RAX, 0, UD_CDATA.to_i64())
+    s.j.jcc(CC_NE, other)
+    s.j.mi(false, X_CMP, RAX, 24, (ty - 1).to_i64())
+    s.j.jcc(CC_NE, other)
+}
+/// Register `a` = new C data of type `ty` - 1 with `rax` in it.
+priv fn Gen.c_box(mut s: Gen, a: u64, ty: u32) {
+    s.pass_r(1, RAX)
+    let none = s.way_out()
+    s.j.new_box(none)
+    s.j.ld(RAX, RBX, VM_AREA + (CALL.to_i64() + 1) * 8)
+    s.j.st(RCX, 8, RAX)
+    s.j.stwi(RCX, 24, (ty - 1).to_i64())
+    s.j.st(RBP, rb(a), RDX)
+    s.j.stwi(RBP, rt(a), UDATA.to_i64())
+}
+/// Sums that `spots` has. Goes on for all else.
+priv fn Gen.c_sum(mut s: Gen, op: u8, a: u64, b: u64, c: Src) {
+    let spot = s.spots[s.pc]
+    let (p, n) = match c { .Reg(r) if spot.how == SP_FLIPPED => (r, Src.Reg(b)), _ => (b, c) }
+    if s.fact(p) < 128 { return }
+    let other = s.j.label()
+    s.guard(p, UDATA, other)
+    match n { .Reg(r) => s.whole(RCX, r, other), .K(k) => s.j.movi(RCX, k.bits) }
+    if spot.step != 1 { s.j.r(0, true, 0x69, RCX, RCX); s.j.i32(spot.step) }
+    s.data_of(p)
+    s.is_c(spot.on, other)
+    s.j.ld(RAX, RAX, 8)
+    s.j.rr(true, if op == ADD { X_ADD } else { X_SUB }, RAX, RCX)
+    s.c_box(a, spot.to)
+    let next = s.to(s.pc + 1)
+    s.j.jmp(next)
+    s.j.bind(other)
+}
+/// `c_data` in place, if the C data with number `rax` is of the type that `spots` has and the numbers are of the usual types.
+/// Goes on for all else. Changes rax, rcx, rdx, xmm0 and xmm1.
+priv fn Gen.c_place(mut s: Gen, key: Src, field: bool, v: Option<Src>, a: u64) {
+    let spot = s.spots[s.pc]
+    let (kind, step) = (spot.kind.to_u64(), spot.step)
+    let float = kind >= 8
+    let other = s.j.label()
+    s.j.shift(true, 4, RAX, 6)
+    s.j.rm(true, X_ADD, RAX, RBX, VM_UDS)
+    s.is_c(spot.on, other)
+    let at: i64 = 0
+    if field { at = step } else {
+        match key {
+            .K(k) => { if !fits32(k.bits.to_i64()) || !fits32(k.bits.to_i64() * step) { s.j.bind(other); return }; at = k.bits.to_i64() * step }
+            .Reg(k) => {
+                s.whole(RCX, k, other)
+                s.j.r(0, true, 0x69, RCX, RCX)
+                s.j.i32(step)
+            }
+        }
+    }
+    s.j.ld(RAX, RAX, 8)
+    if !field && key is .Reg(_) { s.j.rr(true, X_ADD, RAX, RCX) }
+    if v is .Some(x) {
+        if spot.how == 1 {
+            // A pointer, from other C data.
+            match x {
+                .K(_) => s.j.jmp(other),
+                .Reg(k) => {
+                    s.guard(k, UDATA, other)
+                    s.j.mov(RCX, RAX)
+                    s.data_of(k)
+                    s.is_c(spot.to, other)
+                    s.j.ld(RDX, RAX, 8)
+                    s.j.poke(kind, RDX, RCX, at)
+                }
+            }
+        } else if float {
+            match x {
+                .K(k) => { if !k.is_num() { s.j.bind(other); return }; s.j.mov(RCX, RAX); s.num(0, x); s.j.mov(RAX, RCX) }
+                .Reg(k) => {
+                    let float = s.j.label(); let have = s.j.label()
+                    if s.fact(k) != FLT {
+                        s.guard(k, INT, float)
+                        s.get(RDX, k)
+                        s.j.r(0xf2, true, 0x0f2a, 0, RDX)
+                        s.j.jmp(have)
+                    }
+                    s.j.bind(float)
+                    s.guard(k, FLT, other)
+                    s.float_op(0xf2, 0x0f10, 0, k)
+                    s.j.bind(have)
+                }
+            }
+            s.j.poke(kind, 0, RAX, at)
+        } else {
+            match x {
+                .K(k) => { if k.tag != INT { s.j.bind(other); return }; s.j.movi(RDX, k.bits) }
+                .Reg(k) => s.whole(RDX, k, other),
+            }
+            s.j.poke(kind, RDX, RAX, at)
+        }
+    } else if spot.how != 0 {
+        if spot.how == 1 { s.j.peek(kind, RAX, RAX, at) } else if at != 0 { s.j.lea(RAX, RAX, at) }
+        s.c_box(a, spot.to)
+    } else {
+        if float { s.j.peek(kind, 0, RAX, at); s.j.m(0xf2, false, 0x0f11, 0, RBP, rb(a)) } else { s.j.peek(kind, RCX, RAX, at); s.j.st(RBP, rb(a), RCX) }
+        s.j.stwi(RBP, rt(a), (if float { FLT } else { INT }).to_i64())
+    }
+    let next = s.to(s.pc + 1)
+    s.j.jmp(next)
+    s.j.bind(other)
+}
+/// `reg` = the number in register `r` without its fraction, as C has it. Goes to `other` if that is no number or too large.
+priv fn Gen.whole(mut s: Gen, reg: u8, r: u64, other: u32) {
+    let float = s.j.label(); let have = s.j.label()
+    if s.fact(r) != FLT {
+        s.guard(r, INT, float)
+        s.get(reg, r)
+        s.j.jmp(have)
+    }
+    s.j.bind(float)
+    if s.fact(r) != INT {
+        s.guard(r, FLT, other)
+        s.float_op(0xf2, 0x0f10, 0, r)
+        s.j.r(0xf2, true, 0x0f2c, reg, 0)
+        // What does not fit gives the lowest number.
+        s.j.ri(true, X_CMP, reg, 1)
+        s.j.jcc(CC_O, other)
+    }
+    s.j.bind(have)
+}
 /// `rax` = the address of the table in upvalue `u`.
 priv fn Gen.table_up(mut s: Gen, u: u64) {
     let same = s.env[s.pc]
@@ -6590,10 +6813,10 @@ priv fn Gen.one(mut s: Gen, i: u64) {
             s.got(a)
         }
         OP_SETUPVAL => { if s.may_hold(.Reg(a)) { s.not_in(GC_MARK) }; s.upval_at(i_b(i)); s.put_val(.Reg(a), RAX, 0, 8) }
-        OP_GETTABUP => { let k = s.key(i_c(i)); s.table_up(i_b(i)); s.field(k); s.got(a) }
-        OP_GETFIELD => { let k = s.key(i_c(i)); s.c_data(b, .K(s.ks[i_c(i)]), .None, a); s.table_of(b); s.field(k); s.got(a) }
-        OP_SETTABUP => { let k = s.key(i_b(i)); s.table_up(a); s.set_field(k, v) }
-        OP_SETFIELD => { let k = s.key(i_b(i)); s.c_data(a, .K(s.ks[i_b(i)]), .Some(v), a); s.table_of(a); s.set_field(k, v) }
+        OP_GETTABUP => { let k = s.key(i_c(i)); s.c_data(i_b(i), true, .K(s.ks[i_c(i)]), .None, a); s.table_up(i_b(i)); s.field(k); s.got(a) }
+        OP_GETFIELD => { let k = s.key(i_c(i)); s.c_data(b, false, .K(s.ks[i_c(i)]), .None, a); s.table_of(b); s.field(k); s.got(a) }
+        OP_SETTABUP => { let k = s.key(i_b(i)); s.c_data(a, true, .K(s.ks[i_b(i)]), .Some(v), a); s.table_up(a); s.set_field(k, v) }
+        OP_SETFIELD => { let k = s.key(i_b(i)); s.c_data(a, false, .K(s.ks[i_b(i)]), .Some(v), a); s.table_of(a); s.set_field(k, v) }
         OP_SELF => {
             let k = s.key(i_c(i))
             let text = s.j.label(); let done = s.j.label()
@@ -6615,6 +6838,14 @@ priv fn Gen.one(mut s: Gen, i: u64) {
                 s.j.ri(false, X_CMP, RCX, UDATA.to_i64())
                 s.leave(CC_NE)
                 s.data_of(b)
+                let spot = s.spots[s.pc]
+                if spot.how == SP_METHOD {
+                    let other = s.j.label()
+                    s.is_c(spot.on, other)
+                    s.j.movi(RAX, spot.to.to_u64())
+                    s.j.jmp(have)
+                    s.j.bind(other)
+                }
                 s.j.ldw(RCX, RAX, 0)
                 s.j.ri(false, X_SUB, RCX, 1)
                 s.j.ri(false, X_CMP, RCX, UD_BUF.to_i64() - 1)
@@ -6641,7 +6872,7 @@ priv fn Gen.one(mut s: Gen, i: u64) {
         }
         OP_GETI => {
             let l = s.j.label()
-            s.c_data(b, .K(Value.int(i_c(i).to_i64())), .None, a)
+            s.c_data(b, false, .K(Value.int(i_c(i).to_i64())), .None, a)
             s.table_of(b)
             if i_c(i) == 0 { s.j.jmp(l) } else { s.slot(a, l, i_c(i)) }
             let next = s.to(s.pc + 1)
@@ -6658,7 +6889,7 @@ priv fn Gen.one(mut s: Gen, i: u64) {
         OP_GETTABLE => {
             let other = s.j.label(); let far = s.j.label()
             let next = s.to(s.pc + 1)
-            s.c_data(b, .Reg(c), .None, a)
+            s.c_data(b, false, .Reg(c), .None, a)
             s.table_of(b)
             if s.may(c, INT) {
                 s.guard(c, INT, other)
@@ -6695,10 +6926,10 @@ priv fn Gen.one(mut s: Gen, i: u64) {
             s.leave(CC_E)
             s.got(a)
         }
-        OP_SETI => { s.c_data(a, .K(Value.int(i_b(i).to_i64())), .Some(v), a); s.table_of(a); s.j.movi(RCX, i_b(i) - 1); s.set_slot(v, false) }
+        OP_SETI => { s.c_data(a, false, .K(Value.int(i_b(i).to_i64())), .Some(v), a); s.table_of(a); s.j.movi(RCX, i_b(i) - 1); s.set_slot(v, false) }
         OP_SETTABLE => {
             let other = s.j.label()
-            s.c_data(a, .Reg(b), .Some(v), a)
+            s.c_data(a, false, .Reg(b), .Some(v), a)
             s.table_of(a)
             if s.may(b, INT) {
                 s.guard(b, INT, other)
