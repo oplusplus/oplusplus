@@ -4413,8 +4413,10 @@ priv fn Vm.find_spots(mut vm: Vm, mut s: Gen) {
                 continue
             }
             OP_CALL => {
+                let was = s.pc
                 s.pc = i
                 let one = vm.call_spot(s, a, has)
+                s.pc = was
                 for r in a..256 { has[r] = 0 }
                 if one.on != 0 { s.spots[i] = one; if one.how == SP_TEXT { has[a] = one.to } }
                 continue
@@ -4537,8 +4539,9 @@ priv fn Vm.type_in(vm: Vm, v: Value) -> u32 { if vm.is_cdata(v) { vm.uds[v.bits]
 /// If register `r` may have C data: register `a` = `r[key]`, or `r[key] = v`, and on to the next instruction.
 /// Goes on for anything else.
 /// The same for upvalue `r` if `up`, but only if it has C data now.
+/// What the register has now may be left over from something else, unless `spots` knows better.
 priv fn Gen.c_data(mut s: Gen, r: u64, up: bool, key: Src, v: Option<Src>, a: u64) {
-    if !s.has_c || (if up { s.up_at(s.pc, r).tag != UDATA } else { s.fact(r) < 128 || s.saw(r).tag == TAB }) { return }
+    if !s.has_c || (if up { s.up_at(s.pc, r).tag != UDATA } else { s.fact(r) < 128 || (s.saw(r).tag == TAB && s.spots[s.pc].on == 0) }) { return }
     let field = match key { .Reg(k) => s.fact(k) == STR, .K(k) => k.tag == STR }
     if match key { .Reg(k) => !field && !s.may(k, INT) && !s.may(k, FLT), .K(k) => !field && k.tag != INT } { return }
     let no = s.j.label()
