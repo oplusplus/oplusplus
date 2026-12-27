@@ -42,7 +42,8 @@ def body(me, ind, more):
     put("fuel = fuel - 1 if fuel < 0 then return 1 end")
     put("n, m = n or 1, m or 2")
     for _ in range(r.randint(1, 3)):
-        put(f"if {test()} then return {r.choice([value(names), number(), 'up', 'n', 'n + 1', 'n + 1, m', '', call(me), 'm - 1', *[f"{r.choice(['inc', 'pick'])}({r.choice(['n', 'm', 'n, m', 'up', 'n - 1'])})"] * 3])} end")
+        small = f"{r.choice(['inc', 'pick'])}({r.choice(['n', 'm', 'n, m', 'up', 'n - 1'])})"
+        put(f"if {test()} then return {r.choice([value(names), number(), 'up', 'n', 'n + 1', 'n + 1, m', '', call(me), 'm - 1'] + [small] * 3)} end")
     for i in range(r.randint(1, 4)):
         k, v = r.random(), f"v{i}"
         if k < 0.45: put(f"local {v} = {call(me)}"); names.append(f"num({v})")
