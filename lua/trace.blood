@@ -1996,7 +1996,11 @@ fn Vm.rec_narrow(mut vm: Vm, r0: u32, code: u64) -> u32 {
 }
 /// New C data of type `t` from the values in the stack from `at` on. A struct is only made when the loop is left: like a
 /// table, with the `code` of each field as its key.
-fn Vm.rec_make(mut vm: Vm, t: u32, at: u64, args: Vec<u32>) -> u32 {
+fn Vm.rec_make(mut vm: Vm, t: u32, at: u64, args: Vec<u32>) -> u32 needs { Native } {
+    if args.len() == 1 && vm.at(at).tag == STR && vm.takes_text(t) {
+        let x = vm.rec_ctext(args[0])
+        return if vm.tr.on { vm.tr.emit(IR_CNEW, UDATA, x, 0, t.to_u64()) } else { 0 }
+    }
     if vm.t.v[t].get_int(6).tag == INT && args.len() <= 1 {
         let x = if args.len() == 0 { vm.tr.k(Value.int(0)) } else { vm.rec_whole(vm.at(at), args[0]) }
         return if vm.tr.on { vm.tr.emit(IR_CNEW, UDATA, x, 0, t.to_u64()) } else { 0 }
@@ -2039,6 +2043,7 @@ fn Spot.place(s: Spot) -> u64 { s.kind.to_u64() | s.step.to_u64() << 8 }
 /// A function of the `ffi` library, by its number there.
 fn Vm.rec_ffi(mut vm: Vm, id: u32, at: u64, args: Vec<u32>) -> u32 needs { Native } {
     if id == 27 && args.len() == 3 { vm.rec_copy(at, args); return 0 }
+    if id == 25 && args.len() == 2 { return vm.rec_ffi_string(at, args) }
     let t = if args.len() > 0 { vm.c_type(vm.at(at)) } else { 0 }
     if t == 0 || (id != 24 && id != 26 && id != 29) || (id != 24 && args.len() < 2) { vm.tr.stop("ffi function $id"); return 0 }
     vm.rec_same(vm.at(at), args[0])
@@ -2055,6 +2060,7 @@ fn Vm.rec_ffi(mut vm: Vm, id: u32, at: u64, args: Vec<u32>) -> u32 needs { Nativ
         return vm.tr.k(Value.bool(yes))
     }
     if vm.small_type(t) != 0 && v.is_num() { return vm.rec_make(t, at + 1, [args[1]]) }
+    if v.tag == STR && vm.takes_text(t) { return vm.rec_make(t, at + 1, [args[1]]) }
     if vm.c_cast(t, v).is_none() { vm.tr.stop("ffi.cast"); return 0 }
     let x = if v.is_num() { vm.rec_trunc(args[1]) } else { vm.rec_data(v, args[1]) }
     if vm.tr.on { vm.tr.emit(IR_CNEW, UDATA, x, 0, t.to_u64()) } else { 0 }
@@ -2282,6 +2288,28 @@ fn Vm.rec_bits(mut vm: Vm, op: u32, at: u64, args: Vec<u32>) -> u32 {
         r = vm.tr.emit(IR_BIT, INT, r, y, op.to_u64() | 64)
     }
     vm.tr.emit(IR_CNEW, UDATA, r, 0, ty.to_u64())
+}
+/// Where C can read string `r`.
+fn Vm.rec_ctext(mut vm: Vm, r: u32) -> u32 needs { Native } {
+    let words = [vm.tr.k(Value.int(VM_ENTS - area(CALL))), vm.rec_made(r)]
+    for i in 0..2 { let _ = vm.tr.emit(IR_CARG, 0, words[i], 0, i + 1) }
+    let y = vm.tr.emit(IR_CCALL, INT, 0, 0, Native.b_at(23))
+    let zero = vm.tr.k(Value.int(0))
+    if vm.tr.on { let _ = vm.tr.emit(IR_NE, INT, y, zero, NO_TEXT) }
+    y
+}
+/// `ffi.string(from, n)`.
+fn Vm.rec_ffi_string(mut vm: Vm, at: u64, args: Vec<u32>) -> u32 needs { Native } {
+    let (from, n) = (vm.at(at), vm.at(at + 1))
+    if !vm.is_cdata(from) || n.tag != INT || !vm.has_items(vm.uds[from.bits].meta) { vm.tr.stop("ffi.string"); return 0 }
+    let s = vm.rec_data(from, args[0])
+    if !vm.tr.on { return 0 }
+    let words = [vm.tr.k(Value.int(VM_ENTS - area(CALL))), s, args[1]]
+    for i in 0..3 { let _ = vm.tr.emit(IR_CARG, 0, words[i], 0, i + 1) }
+    let y = vm.tr.emit(IR_CCALL, STR, 0, 0, Native.b_at(24))
+    let zero = vm.tr.k(Value.int(0))
+    if vm.tr.on { let _ = vm.tr.emit(IR_NE, INT, y, zero, NO_TEXT) }
+    y
 }
 /// `ffi.copy(to, from, n)`, from C data or from a string that is always the same.
 fn Vm.rec_copy(mut vm: Vm, at: u64, args: Vec<u32>) needs { Native } {

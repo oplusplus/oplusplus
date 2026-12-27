@@ -97,7 +97,7 @@ static void loop_reset(uint64_t *c) { c[0] = opp_b_reset(c[1]); }
 typedef struct { uint64_t off; uint32_t len, hash, next; uint8_t mark, live, word; } Ent;
 #define STR_COST 32
 typedef struct { uint64_t *at, len, cap; } Holes;
-typedef struct { Ent *ents; uint64_t nents, most; uint8_t *blob; uint64_t room, d, end; uint32_t *buckets; uint64_t nbuckets, e; uint32_t free; uint64_t count, fresh, limit, dead; Holes *holes; uint64_t nholes, h; uint8_t born; } Strs;
+typedef struct { Ent *ents; uint64_t nents, most; uint8_t *blob; uint64_t room, d, end; uint32_t *buckets; uint64_t nbuckets, e; uint32_t free; uint64_t count, fresh, limit, dead; Holes *holes; uint64_t nholes, h; uint8_t born; uint64_t *copies, ncopies, o, *dropped, ndropped, r; } Strs;
 /* The string with the `n` bytes at `d`. As `Strs.intern`, but 0 if a new one needs more memory or a collection, which are for
    the interpreter: compiled loops have addresses in there. `d` may be the free end of the pool already. */
 static uint64_t text_id(Strs *s, const uint8_t *d, uint64_t n) {
@@ -740,6 +740,28 @@ static void loop_move(uint64_t *c) {
   opp_f_copy(c[1], c[2], n);
   c[0] = 1;
 }
+/* Where C can read string `c[2]`, as `Vm.c_text`; 0 if the interpreter has to make room for that, or to free something. */
+static void loop_ctext(uint64_t *c) {
+  Strs *s = (Strs *)((char *)c + (int64_t)c[1]);
+  uint64_t id = c[2], n = s->ents[id].len;
+  c[0] = 0;
+  if (id >= s->ncopies) return;
+  if (!s->copies[id]) {
+    if (s->ndropped || s->fresh + n > s->limit) return;
+    char *p = malloc(n + 1);
+    if (!p) return;
+    if (n) memcpy(p, s->blob + s->ents[id].off, n);
+    p[n] = 0;
+    s->copies[id] = (uint64_t)(uintptr_t)p;
+    s->fresh += n;
+  }
+  c[0] = s->copies[id];
+}
+/* The string of the `c[3]` bytes at address `c[2]`, or 0. */
+static void loop_bytes(uint64_t *c) {
+  Strs *s = (Strs *)((char *)c + (int64_t)c[1]);
+  c[0] = c[2] && c[3] < 1u << 31 ? text_id(s, (const uint8_t *)(uintptr_t)c[2], c[3]) : 0;
+}
 /* Element or field `c[3]` of C data `c[2]`: a number in memory, of a kind that `Vm.keep_spot` has written down in `SPOTS` of `Vm.area`.
    `c[1]` is where the userdata are. `c[4]` has 1 for a field and 2 for a store, of `c[5]` with tag `c[6]`. `c[7]` is the key's tag. `c[0]` = the tag + 1, or 0. */
 static void loop_spot(uint64_t *c) {
@@ -787,7 +809,7 @@ static void loop_shift(uint64_t *c) {
   memcpy(p + last, none, size);
 }
 uint64_t opp_b_at(uint32_t which) {
-  static void (*const all[])(uint64_t *) = { loop_put, loop_int, loop_skip, loop_reset, loop_text, loop_num, loop_join, loop_rep, loop_key, loop_case, loop_tonumber, loop_find, loop_concat, loop_format, loop_base, loop_chars, loop_move, loop_spot, loop_order, loop_shift, loop_match, loop_got, loop_gsub };
+  static void (*const all[])(uint64_t *) = { loop_put, loop_int, loop_skip, loop_reset, loop_text, loop_num, loop_join, loop_rep, loop_key, loop_case, loop_tonumber, loop_find, loop_concat, loop_format, loop_base, loop_chars, loop_move, loop_spot, loop_order, loop_shift, loop_match, loop_got, loop_gsub, loop_ctext, loop_bytes };
   return (uint64_t)(uintptr_t)all[which];
 }
 

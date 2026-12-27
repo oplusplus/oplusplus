@@ -110,7 +110,7 @@ print(n)
 
 **Cause.** Not known. It is right with any one of `-O-fold`, `-O-cse`, `-O-fwd` or `-O-loop`, and wrong with `-O-dce`, `-O-dse`, `-O-narrow`, `-O-abc`, `-O-sink` or `-O-fuse`. A guess: two `p + 1` become one instruction, so what are two objects count as one.
 
-**Also seen**, not made shorter: LuaJIT crashes on the program that `tests/fuzz/ffi.py 920001001` makes (with the generator of 27 December 2026).
+**Also seen**, not made shorter: LuaJIT crashes on the program that `tests/fuzz/ffi.py 920001001` makes (with the generator of 27 December 2026). With the generator as it is since the strings of C data were added to it (same day), it also crashes each time on 1920624357 and 1920624631, and not with `-joff`.
 
 ## Blood: a list that grows past 32 MB is copied
 

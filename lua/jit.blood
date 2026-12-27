@@ -2151,7 +2151,7 @@ pub fn Vm.jit_compile(mut vm: Vm, p: u64, base: u64, cl: u64, guess: bool) needs
         lazy: [], made: [], lost: [], final: false, edges: [], raw: [], stops: [], early: false, cold: [], misses: []
     }
     for f in 0..12 { gen.libm[f] = vm.libm_at(f) }
-    for k in 0u32..23 { gen.helpers.push(Native.b_at(k)) }
+    for k in 0u32..25 { gen.helpers.push(Native.b_at(k)) }
     for i in 0..n { gen.code.push(vm.code[gen.first + i]); gen.redone.push(vm.code[gen.first + i]); gen.orig.push(i); gen.way_in.push(true); gen.call.push(0); gen.was.push(NO_VALUES) }
     // The function itself.
     gen.inl.push(Inl { up: 0, at: 0, a: 0, n: 0, want: 0, proto: p, first: gen.first, kb: 0, cl, exact: true, ups: [], tail: false, from: 0 })
@@ -4361,6 +4361,12 @@ priv struct CSpot { on: u32, kind: u32, how: u32, to: u32, step: i64 }
 priv const SP_SUM: u32 = 3
 priv const SP_FLIPPED: u32 = 4
 priv const SP_METHOD: u32 = 5
+/// A constant of its struct: the number `step`.
+priv const SP_CONST: u32 = 6
+/// Calls: of type number `step` with a string, `ffi.string` with a length, and `ffi.copy` of `step` bytes from type `to` - 1, or from a string.
+priv const SP_TEXT: u32 = 7
+priv const SP_STRING: u32 = 8
+priv const SP_COPY: u32 = 9
 priv const NO_SPOT: CSpot = CSpot { on: 0, kind: 0, how: 0, to: 0, step: 0 }
 
 /// Fills `Gen.spots`. What type of C data a register has is only a guess, from what is in the registers and upvalues now:
@@ -4406,7 +4412,14 @@ priv fn Vm.find_spots(mut vm: Vm, mut s: Gen) {
                 has[a + 1] = on
                 continue
             }
-            OP_CALL | OP_TFORCALL | OP_VARARG => { for r in a..256 { has[r] = 0 }; continue }
+            OP_CALL => {
+                s.pc = i
+                let one = vm.call_spot(s, a, has)
+                for r in a..256 { has[r] = 0 }
+                if one.on != 0 { s.spots[i] = one; if one.how == SP_TEXT { has[a] = one.to } }
+                continue
+            }
+            OP_TFORCALL | OP_VARARG => { for r in a..256 { has[r] = 0 }; continue }
             _ => { if sets_a(op) && op != OP_SAME { has[a] = 0 }; continue }
         }
         let gives: u32 = 0
@@ -4423,10 +4436,101 @@ priv fn Vm.find_spots(mut vm: Vm, mut s: Gen) {
                     if x.fixed { fine = false }
                 }
                 if fine { s.spots[i] = one }
+            } else if !store && k < s.ks.len() {
+                let x = vm.const_in(on - 1, s.ks[k])
+                if x.tag == INT { s.spots[i] = CSpot { on, kind: 0, how: SP_CONST, to: 0, step: x.bits.to_i64() } }
             }
         }
         if !store { has[a] = gives }
     }
+}
+/// What the call at `pc` of what is in register `a` does with C data, if `has` tells the types in the registers.
+priv fn Vm.call_spot(vm: Vm, s: Gen, a: u64, has: Vec<u32>) -> CSpot {
+    let c = s.code[s.pc]
+    let (b, want) = (i_b(c), i_c(c).to_i64() - 1)
+    if is_lone(c) || a + 4 >= 256 || (b == 2 && want != 1) { return NO_SPOT }
+    let v = s.called(a)
+    if v.tag == UDATA && b == 2 {
+        let t = vm.c_type(v)
+        if t == 0 || !vm.takes_text(t) { return NO_SPOT }
+        return CSpot { on: vm.type_in(v), kind: 0, how: SP_TEXT, to: t + 1, step: vm.uds[v.bits].data.to_i64() }
+    }
+    if v.tag != NAT || has[a + 1] == 0 { return NO_SPOT }
+    if v.bits == N_FFI.to_u64() + 25 && b == 3 && want == 1 && vm.has_items(has[a + 1] - 1) { return CSpot { on: has[a + 1], kind: 0, how: SP_STRING, to: 0, step: 0 } }
+    if v.bits == N_FFI.to_u64() + 27 && b == 4 && want == 0 && vm.type_has_address(has[a + 1] - 1) && (has[a + 2] == 0 || vm.type_has_address(has[a + 2] - 1)) {
+        return CSpot { on: has[a + 1], kind: 0, how: SP_COPY, to: has[a + 2], step: 0 }
+    }
+    NO_SPOT
+}
+/// Calls that `spots` has, and then the next instruction. Goes on for all else.
+priv fn Gen.c_called(mut s: Gen, a: u64) {
+    let spot = s.spots[s.pc]
+    if spot.on == 0 { return }
+    let other = s.j.label()
+    if spot.how == SP_TEXT {
+        s.guard(a, UDATA, other)
+        s.guard(a + 1, STR, other)
+        s.data_of(a)
+        s.is_c(spot.on, other)
+        s.j.mi(true, X_CMP, RAX, 8, spot.step)
+        s.j.jcc(CC_NE, other)
+        s.c_text_of(a + 1)
+        s.c_box(a, spot.to)
+    } else {
+        s.guard(a, NAT, other)
+        s.j.mi(true, X_CMP, RBP, rb(a), (N_FFI + if spot.how == SP_COPY { 27 } else { 25 }).to_i64())
+        s.j.jcc(CC_NE, other)
+        s.guard(a + 1, UDATA, other)
+        let n = if spot.how == SP_COPY { a + 3 } else { a + 2 }
+        s.guard(n, INT, other)
+        if spot.how == SP_COPY {
+            if spot.to != 0 {
+                s.guard(a + 2, UDATA, other)
+                s.data_of(a + 2)
+                s.is_c(spot.to, other)
+                s.j.ld(RAX, RAX, 8)
+                s.pass_r(2, RAX)
+                s.pass_k(4, -1)
+            } else {
+                s.guard(a + 2, STR, other)
+                s.c_text_of(a + 2)
+                s.pass_r(2, RAX)
+                s.string_of(a + 2)
+                s.j.ldw(RAX, RCX, 8)
+                s.j.ri(true, X_ADD, RAX, 1)
+                s.pass_r(4, RAX)
+            }
+        }
+        s.data_of(a + 1)
+        s.is_c(spot.on, other)
+        s.j.ld(RAX, RAX, 8)
+        s.pass_r(if spot.how == SP_COPY { 1 } else { 2 }, RAX)
+        s.get(RAX, n)
+        s.pass_r(3, RAX)
+        if spot.how == SP_COPY {
+            s.helper(16)
+            s.j.ld(RAX, RBX, VM_AREA + CALL.to_i64() * 8)
+            s.j.test(true, RAX)
+            s.leave(CC_E)
+        } else {
+            s.pass_k(1, VM_ENTS - VM_AREA - CALL.to_i64() * 8)
+            s.helper(24)
+            s.made_text(a)
+        }
+    }
+    let next = s.to(s.pc + 1)
+    s.j.jmp(next)
+    s.j.bind(other)
+}
+/// `rax` = where C can read the string in register `r`.
+priv fn Gen.c_text_of(mut s: Gen, r: u64) {
+    s.pass_k(1, VM_ENTS - VM_AREA - CALL.to_i64() * 8)
+    s.get(RAX, r)
+    s.pass_r(2, RAX)
+    s.helper(23)
+    s.j.ld(RAX, RBX, VM_AREA + CALL.to_i64() * 8)
+    s.j.test(true, RAX)
+    s.leave(CC_E)
 }
 /// The type of C data and 1, or 0.
 priv fn Vm.type_in(vm: Vm, v: Value) -> u32 { if vm.is_cdata(v) { vm.uds[v.bits].meta + 1 } else { 0 } }
@@ -4442,6 +4546,18 @@ priv fn Gen.c_data(mut s: Gen, r: u64, up: bool, key: Src, v: Option<Src>, a: u6
     s.j.jcc(CC_NE, no)
     if up { s.j.ld(RAX, RAX, 0) } else { s.get(RAX, r) }
     s.pass_r(2, RAX)
+    if s.spots[s.pc].how == SP_CONST {
+        s.data_of_rax()
+        let l = s.way_out()
+        s.is_c(s.spots[s.pc].on, l)
+        s.j.movi(RCX, s.spots[s.pc].step.to_u64())
+        s.j.movi(RDX, INT.to_u64())
+        s.got(a)
+        let next = s.to(s.pc + 1)
+        s.j.jmp(next)
+        s.j.bind(no)
+        return
+    }
     if s.spots[s.pc].on != 0 {
         s.c_place(key, field, v, a)
         // The other way is only for numbers.
@@ -5148,6 +5264,7 @@ priv fn Gen.call(mut s: Gen, i: u64, a: u64) {
     let b = i_b(i)
     let want = i_c(i).to_i64() - 1
     if s.mine[s.pc] { s.itself(a, b, want, false); return }
+    s.c_called(a)
     s.natives(a, b, want, false)
     if s.sure[s.pc] != NONE || is_lone(i) { return }
     s.itself(a, b, want, false)
@@ -5175,21 +5292,25 @@ priv fn Gen.call(mut s: Gen, i: u64, a: u64) {
 
 /// The built-in function that register `a` most likely holds for the call at `pc`, or `NONE`.
 priv fn Gen.guess(s: Gen, a: u64) -> u32 {
+    let v = s.called(a)
+    if v.tag == NAT { v.bits.to_u32() } else { NONE }
+}
+/// The same as a value, which may also be another one than a function; or nil.
+priv fn Gen.called(s: Gen, a: u64) -> Value {
     let at = s.pc
     while at > 0 {
         at -= 1
         let i = s.code[at]
         if i_a(i).to_u64() != a || !sets_a(i_op(i)) { continue }
-        let v = match i_op(i) {
-            OP_GETFIELD | OP_GETTABUP if s.found[at].tag == NAT => return s.found[at].bits.to_u32(),
-            OP_GETFIELD | OP_GETTABUP | OP_SELF => return if i_c(i) < s.names.len() { s.names[i_c(i)] } else { NONE },
+        return match i_op(i) {
+            OP_GETFIELD | OP_GETTABUP if s.found[at].tag == NAT => s.found[at],
+            OP_GETFIELD | OP_GETTABUP | OP_SELF => if i_c(i) < s.names.len() && s.names[i_c(i)] != NONE { Value.obj(NAT, s.names[i_c(i)]) } else { VNIL },
             OP_MOVE => s.saw_at(at, i_rb(i).to_u64()),
             OP_GETUPVAL => s.up_at(at, i_b(i)),
             _ => VNIL,
         }
-        return if v.tag == NAT { v.bits.to_u32() } else { NONE }
     }
-    NONE
+    VNIL
 }
 
 /// Calls of some built-in functions in place, and then the next instruction or, for a tail call, a return.
@@ -6269,8 +6390,8 @@ priv fn Gen.raw_key(mut s: Gen) {
     s.j.bind(done)
 }
 /// `rax` = the entry of the userdata in register `r`.
-priv fn Gen.data_of(mut s: Gen, r: u64) {
-    s.get(RAX, r)
+priv fn Gen.data_of(mut s: Gen, r: u64) { s.get(RAX, r); s.data_of_rax() }
+priv fn Gen.data_of_rax(mut s: Gen) {
     s.j.shift(true, 4, RAX, 6)
     s.j.rm(true, X_ADD, RAX, RBX, VM_UDS)
 }
