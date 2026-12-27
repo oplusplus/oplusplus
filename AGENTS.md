@@ -540,6 +540,12 @@ is not made yet went through the interpreter each time and was never counted. No
 A pointer walk with a condition 1,351 to 16 ms, knife 1.33x, lua-class-system 1.24x, heap 1.22x, luafun 1.19x. What to mind: one object in two variables has to stay one, and when code after a
 way out goes round by itself, the parts have to go round too (`Trace.next_parts`). A threshold of 200 instead of 25 for ways out with tables gave less.
 
+C data in compiled functions (2026-12-27; 81 programs 0.852 to 0.861 with the step before, bitser and strung 1.24x, heap 1.15x more, lulpeg 1.09x). `Vm.find_spots` follows the types of C data through a
+function's registers, from what is in them now, and `Gen.c_place` and `Gen.c_sum` read, write and add in place after a look at the type; results that are C data are made there too (`Asm.new_box`, shared with
+`IR_BOX`). `Ties.types` keeps the types alive whose numbers are in machine code. Numbers alone gained nothing on real programs, though small functions got 4 to 5 times as fast: pointers, sums, struct copies and
+calls of methods did. Also: a look for `t[nil]` no longer leaves, and `tonumber` of C data does not run Lua code. Not built: `ffi.copy`, `ffi.cast`, `ffi.new` and `ffi.string` without leaving (45 to 80 ns
+each, about 0.005 on the average; md5-lua would gain most). Trap: `IR_BOX` and `IR_MAKE` begin with the same lines; a scripted edit hit the wrong one.
+
 **How to measure small gains**: a new binary alone can move the average of the 81 programs by 0.006 and one program by 5%. An identical copy gives the same average to 0.001. So compare with
 the same code that has the change turned off by one condition, not with the build before.
 
