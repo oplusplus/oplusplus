@@ -1948,6 +1948,33 @@ pub fn Vm.aim_loop(mut vm: Vm, head: u32) -> bool needs { Native } {
     }
     any
 }
+/// Puts `to`, or what does nothing if that is 0, at place `at` of the machine code, which has 5 bytes for it.
+fn Vm.put_jump(mut vm: Vm, at: u32, to: u32) needs { Native } {
+    if at == 0 { return }
+    let j = Asm.new(at.to_u64())
+    if to == 0 { j.gap() } else { j.far(0xe9, to.to_u64()) }
+    if Native.install(vm.jc[0], at.to_u64(), j.buf) == 0 { vm.jit.off = true }
+}
+/// The loop at `head` runs in the function's code again, which counts its rounds. False if there is no code for that.
+fn Vm.free_loop(mut vm: Vm, head: u32) -> bool needs { Native } {
+    let way: u32 = 0
+    for h in vm.heads { if h.pc == head && h.way != 0 { way = h.way } }
+    if way == 0 { return false }
+    for k in 0..vm.heads.len() {
+        let h = vm.heads[k]
+        if h.pc == head { vm.put_jump(h.lead, 0); vm.put_jump(h.top, 0); vm.put_jump(h.out, 0) }
+    }
+    vm.jat[head] = way
+    true
+}
+/// The loop at `head` gets no code of its own: its rounds are not counted any more. False if the function's code should be better.
+fn Vm.pass_loop(mut vm: Vm, head: u32) -> bool needs { Native } {
+    let any = false
+    for h in vm.heads { if h.pc == head { if !h.plain { return false }; any = true } }
+    if !any || !vm.free_loop(head) { return false }
+    for k in 0..vm.heads.len() { let h = vm.heads[k]; if h.pc == head { vm.put_jump(h.top, h.past) } }
+    true
+}
 pub fn Vm.forget_heads(mut vm: Vm, p: u64) {
     let h = vm.hot[p]
     vm.heads.retain(|w| w.pc < h.code || w.pc >= h.code + h.ncode)
@@ -1957,7 +1984,9 @@ fn Vm.redo_loop(mut vm: Vm, fi: u64, head: u32) needs { Native } {
     let f = vm.x.frames[fi]
     let p = vm.clos[f.cl].proto.to_u64()
     // If its own code did not last, variables probably have other types now, which the function's code does not expect either.
-    if !vm.traced(head.to_u64()) || !vm.aim_loop(head) { vm.jit_compile(p, f.base.to_u64(), f.cl.to_u64(), true) }
+    if !vm.traced(head.to_u64()) {
+        if !(if vm.gave_up(head.to_u64()) { vm.pass_loop(head) } else { vm.free_loop(head) }) { vm.jit_compile(p, f.base.to_u64(), f.cl.to_u64(), true) }
+    } else if !vm.aim_loop(head) { vm.jit_compile(p, f.base.to_u64(), f.cl.to_u64(), true) }
     else { for t in 0..vm.traces.len() { if vm.traces[t].root && !vm.traces[t].old && vm.traces[t].head == head { let ties = vm.ties_of(p); vm.keep_trace(ties, t) } } }
     if vm.jat[head] == 0 { return }
     for k in 0..vm.traces.len() {
@@ -2382,6 +2411,7 @@ pub fn Vm.trace_compile(mut vm: Vm) needs { Native } {
         let c = if vm.traces[parent].head == vm.tr.head { vm.cont[parent] } else { 0 }
         vm.cont.push(c)
     }
+    if vm.tr.from == 0 { let pc = vm.tr.head.to_u64(); vm.begins[pc / 64 % 64] |= 1 << (pc % 64) }
     vm.traces.push(Done { ir: vm.tr.ir.clone(), snaps: vm.tr.take_snaps(), at: o.at.clone(), head: vm.tr.head, fails: 0, hits, root: vm.tr.from == 0, code: from.to_u32(), old: false, past: false, after, deep: if vm.tr.from == 0 || after != NONE { 0 } else { vm.traces[parent].deep + 1 }, protos: vm.tr.protos.clone(), fixed: vm.tr.fixed.clone(), mixed: vm.tr.mixed })
 }
 /// The code after way out `tr.from` begins with what loop `parent` knows and has there. Takes out the guards which that makes
@@ -2426,6 +2456,7 @@ priv fn Out.overwrote(mut o: Out, i: u64) {
 }
 /// Whether instruction `pc` starts a loop that has its own code.
 pub fn Vm.traced(vm: Vm, pc: u64) -> bool {
+    if vm.begins[pc / 64 % 64] >> (pc % 64) & 1 == 0 { return false }
     for i in 0..vm.traces.len() { if vm.traces[i].root && !vm.traces[i].old && vm.traces[i].head.to_u64() == pc && vm.jat[pc] != 0 { return true } }
     false
 }

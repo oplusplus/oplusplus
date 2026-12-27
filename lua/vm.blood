@@ -274,7 +274,11 @@ pub struct Hot { pub code: u32, pub ncode: u32, pub k: u32, pub nk: u32, pub ent
 /// A loop at `pc` in a function's code. All else are places in the machine code: the way in from the loop's own code, and
 /// three with 5 bytes for a jump: before the loop's registers are loaded (or 0), at the start of each round,
 /// and `out`, after what brings the registers back to memory, which begins at `save`.
-pub struct Head { pub pc: u32, pub cont: u32, pub lead: u32, pub top: u32, pub save: u32, pub out: u32 }
+pub struct Head {
+    pub pc: u32, pub cont: u32, pub lead: u32, pub top: u32, pub save: u32, pub out: u32
+    /// The way in from the interpreter, or 0; behind the count of rounds; and whether the code was made for a loop without code of its own.
+    pub way: u32, pub past: u32, pub plain: bool
+}
 
 /// Machine code reads the fields down to `s` at fixed offsets: see `jit.blood`.
 @repr(C)
@@ -369,6 +373,8 @@ pub struct Vm {
     /// Upvalues of functions with several closures: the function, which of its upvalues, and the number that it has in all closures that
     /// loops have seen, or `VARIES`.
     pub ups_of: Vec<(u32, u32, u32)>
+    /// A bit for each instruction, by its lowest 12 bits, at which a loop in `traces` may begin: `traced` is asked for every one recorded.
+    pub begins: [u64; 64]
     /// The jumps by which functions return to themselves, see `Gen.selfs`: the place in `code` they go to, and where they are.
     pub backs: Vec<(u64, u64)>
     /// The loops in functions' code, see `Vm.aim_loop`.
@@ -444,7 +450,7 @@ pub fn Vm.blank(stack: u64) -> Vm {
         globals: 0, registry: 0, loaded: 0
         gc: Gc.new()
         lib: Lib.new()
-        hosts: 0, mode: LUA55, capi: Capi.new(), tr: Trace.new(), traces: [], tried: [], real: [], wide: [], floats: [], mixed: [], ups_of: []
+        hosts: 0, mode: LUA55, capi: Capi.new(), tr: Trace.new(), traces: [], tried: [], real: [], wide: [], floats: [], mixed: [], ups_of: [], begins: [0; 64]
     }
 }
 

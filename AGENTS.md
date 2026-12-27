@@ -552,6 +552,12 @@ closures, and only those are found through the closure at run time (`IR_UPAT`, `
 Small loops 3 to 5 times as fast with 100 copies; with 2 to 8 copies some are slower (heap 0.96). Compiled functions do not have this: with many copies they make real calls instead of pasted ones, about 6 ns
 each, and only 11 of the 81 programs come there. `tests/fuzz/copies.py` tests it.
 
+Compiling less (2026-12-27; 81 programs 0.892 to 0.915, median 0.937 to 0.956; luaqrcode 1.23x, libdeflate 1.17x, heap 1.14x). A function was still compiled again whenever the code of one of its loops was
+thrown out to be recorded anew, or the loop was given up: 828 times over the 81 programs, 2.6% of the time, now 60. `Vm.free_loop` puts the fillers back where the jumps to the loop's code were, so the loop
+counts its rounds in the function's code again, and `Vm.pass_loop` jumps over that count for good. The latter only for functions whose code was made while no loop in them had code of its own (`Head.plain`).
+The first code of a function knows a little less than one made later: beholder 0.97x. And `Vm.traced` went through all loops for each recorded instruction; `Vm.begins` now says first whether there can be one.
+What is left is flat: first compiles 4%, side paths 3% (5,700, 164,000 cycles each; only 14% of them run less than 30 times).
+
 Looked at and not built: a write barrier in loops, which leave while the collector marks. A build that ignored marking altogether gained 0.775 to 0.781 with 100,000 tables in memory on batches 7 and 8 (hump
 1.17x, no other above 5%), and nothing without them. What a full memory costs there is the marking itself. `FULL=1 out/goal/all.sh` measures with a full memory.
 
