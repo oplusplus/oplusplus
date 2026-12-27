@@ -3126,13 +3126,14 @@ priv fn Gen.settle(mut s: Gen, jumps: Vec<(u64, u64)>, from: u64, to: u64) {
         if at == 0 || at > to || s.sure[at] != NONE || !follows(jumps, i, at) { continue }
         let id = i_bx(s.code[at])
         while end < to && s.within(end + 1, id) { end += 1 }
-        s.sure[at] = 0
         // A function pasted for a tail call is not within the one that makes it. If more of that one comes after it, its
-        // frame needs the function there too.
+        // frame needs the function there too: then it is stored and looked at as usual.
         let whole = true
         for k in end + 1..to + 1 { if s.within(k, id) { whole = false } }
+        if !whole { continue }
+        s.sure[at] = 0
         // A tail call moves the function first.
-        if whole && !s.inl[id].tail { s.spans.push((i, end)) }
+        if !s.inl[id].tail { s.spans.push((i, end)) }
     }
 }
 

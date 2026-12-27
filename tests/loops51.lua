@@ -2230,3 +2230,31 @@ do
   local function mid(f, n) if n == 0 then return f(n) elseif n == 1 then return inc(n) end local a = mid(f, n - 1) if a > 1e6 then return inc(a) end return a + mid(f, n - 1) end
   print("recursion", twice(inc, 14), other(14), split(inc, 1, 20000) + 0.5, last(inc, 14), mid(inc, 14))
 end
+
+do
+  -- The same, where each round has new closures of the function and it is entered again in the middle.
+  local fuel, out = 0, {}
+  local function num(x) if type(x) == "number" then return x end return 1 end
+  local function inc(x) return num(x) + 1 end
+  local function make(up)
+    local function f(n, m)
+      fuel = fuel - 1 if fuel < 0 then return 1 end
+      n, m = n or 1, m or 2
+      if n <= 3.5 then return up end
+      if m == 3.5 then return inc(n) end
+      local v = f(m - 1, n - 1)
+      up = up + n
+      return (f(n - 1, up))
+    end
+    return f
+  end
+  local a = make(3)
+  for i = 1, 120 do
+    fuel = 150 local _, x = pcall(a, 2, 7)
+    fuel = 150 local _, y = pcall(a, 4, 0, 2^53)
+    if i % 7 == 0 then fuel = 150 pcall(a, -1, -1, 0) end
+    if i % 29 == 0 then out[#out + 1] = ("%d %d"):format(x, y) end
+    if i % 10 == 0 then a = make(i) end
+  end
+  print("closures", table.concat(out, ", "))
+end
