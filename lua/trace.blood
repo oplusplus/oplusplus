@@ -1083,7 +1083,23 @@ pub fn Vm.record(mut vm: Vm, fi: u64) needs { Native } {
                 }
                 ref = vm.tr.emit(IR_NEWKEY, STR, r, 0, key)
             }
-            else { let kr = vm.tr.k(vm.k[kb + i_b(i)]); vm.rec_key(t, r, vm.k[kb + i_b(i)], kr, v, x); return }
+            else {
+                let kr = vm.tr.k(vm.k[kb + i_b(i)])
+                let name = vm.s.view(key)
+                let m = vm.t.v[t.bits].meta
+                // One that was cleared still has its place. The name of a metamethod is for `loop_key`, as `absent` changes.
+                if n == NONE || vm.tr.ir[r].op == IR_MAKE || (name.len() > 1 && name[0] == 95 && name[1] == 95) || (m != 0 && vm.t.v[m].get_str(vm.mm[M_NEWINDEX].to_u64()).tag != NIL) {
+                    vm.rec_key(t, r, vm.k[kb + i_b(i)], kr, v, x)
+                    return
+                }
+                x = vm.rec_made(x)
+                let _ = vm.tr.emit(IR_META, 0, r, 0, m.to_u64())
+                if m != 0 { let mk = vm.tr.k(Value.obj(TAB, m)); let _ = vm.tr.emit(IR_LACKS, 0, mk, 0, vm.mm[M_NEWINDEX].to_u64()) }
+                ref = vm.rec_node(r, t.bits, n, key)
+                let _ = vm.tr.emit(IR_STORE, 0, ref, x, 0)
+                let _ = vm.tr.emit(IR_KEYED, 0, r, kr, 0)
+                return
+            }
             if !vm.tr.new_table(r) { x = vm.rec_made(x) }
             let _ = vm.tr.emit(IR_STORE, 0, ref, x, 0)
             if v.is_nil() { let _ = vm.tr.emit(IR_CLEAR, 0, 0, 0, 0) }
@@ -2990,12 +3006,12 @@ fn Vm.rec_enter(mut vm: Vm, fun: Value, r: u32, args: Vec<u32>, level: Level) {
             let k = if own { (at - vm.tr.base) << 32 | 0x10000 } else { u.to_u64() << 32 }
             let _ = vm.tr.emit(IR_UPIS, 0, r, 0, k | n)
         }
-        vm.clos[fun.bits].traced = true
     } else if vm.protos[p].nups > 0 {
         let c = vm.tr.k(fun)
         let _ = vm.tr.emit(IR_EQ, 0, r, c, 0)
-        vm.clos[fun.bits].traced = true
     } else { let _ = vm.tr.emit(IR_PROTO, 0, r, 0, p.to_u64()) }
+    // `Level.cl` has its number, also where any function of that code will do.
+    vm.clos[fun.bits].traced = true
     vm.tr.open = 0
     l.base -= l.gap
     l.gap = 0

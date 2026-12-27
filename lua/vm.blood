@@ -421,7 +421,7 @@ priv const MM_NAMES: str = "__index __newindex __gc __mode __len __eq __add __su
 pub const SLACK: u64 = 600
 /// How long a coroutine's stack is while it runs, at least. Most of those that wait have only what they need.
 const WHOLE: u64 = SLACK * 2
-/// 20 MB of stacks.
+/// 20 MB of stacks, or 40 if all have grown once.
 const MAX_LENT: u64 = 1024
 priv const MAX_STACK: u64 = 1000000
 /// What a built-in function has to have above itself and its arguments, as in Lua.
@@ -829,6 +829,16 @@ fn Vm.machine_nested(mut vm: Vm, at: u32, from: u32, me: u32, floor: u64) -> boo
     how == 1
 }
 
+/// Machine code left the newest frame, maybe as there was no room for a call, for which it wants more than the interpreter does
+/// (see `Asm.limits`). Makes that room, or each call this deep would leave.
+@inline(always)
+pub fn Vm.widen(mut vm: Vm) {
+    let f = vm.x.frames[vm.x.frames.len() - 1]
+    if f.kind != K_LUA { return }
+    let n = f.base.to_u64() + i_a(vm.code[f.pc]).to_u64() + 9 + 512
+    if n + SLACK > vm.x.stk.len() && n <= MAX_STACK { vm.stretch(n) }
+}
+
 /// Runs the machine code at `at` for the newest frame, which is at instruction `from`. 1 if a `C_FRESH` call returned, 2 if a loop is
 /// about to be recorded or the interpreter has to look at the newest frame, 3 as `go_on`; otherwise the interpreter goes on with
 /// the newest frame's instruction.
@@ -844,6 +854,7 @@ fn Vm.left_loop(mut vm: Vm) -> u32 needs { Sys } fails { Throw } {
     let out = vm.area[0] - 1
     let boxes = out >> 40 == 0 && vm.traces[out >> 16].ir[vm.traces[out >> 16].snaps[out & 0xffff].at].op == IR_BOX
     let how = vm.machine_event()
+    vm.widen()
     if boxes && how == 0 && vm.t.fresh > vm.t.limit { vm.collect_at(vm.scratch())? }
     how
 }
@@ -1275,7 +1286,7 @@ fn Vm.has_spare(vm: Vm, id: u64) -> bool {
     if id >= vm.thrs.len() || id.to_u32() == vm.cur || !vm.thrs[id].live { return false }
     let st = vm.thrs[id].status
     let size = vm.thrs[id].x.stk.len()
-    (st == T_YIELDED || st == T_DEAD) && size >= WHOLE && size < WHOLE * 2 && vm.thrs[id].x.top <= WHOLE
+    (st == T_YIELDED || st == T_DEAD) && size >= WHOLE && size < WHOLE * 3 && vm.thrs[id].x.top <= WHOLE
         && (vm.t.phase != GC_SWEEP || vm.thrs[id].mark == vm.gc.mark)
 }
 

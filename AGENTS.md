@@ -597,6 +597,19 @@ the 15 newer libraries 1.116 to 1.120).
 - `tests/fuzz.sh` asks LuaJIT's interpreter where its compiler disagrees with us: the C data programs hit mistakes of LuaJIT's compiler about once in 500.
 - Not as LuaJIT, found on the way: `collectgarbage("setpause", n)` changes nothing here.
 
+towers and permute of "Are We Fast Yet" (2026-12-27, branch `towers`; towers 401 to 202 ms, LuaJIT 51; Luau's `qt` 393 to 249, richards 216 to 149, recursive-fib 1.16x; 81 programs 1.009 to 1.011, the 20 known ones 1.00x,
+the 15 newer libraries 1.121 to 1.115):
+- Machine code wants 1,112 free slots for a call (`Asm.limits`), the interpreter made the stack longer only below 857. A new stack has 1,200, so at a depth of 90 to 340 slots each real call went through the interpreter. It looked
+  as if `error` in a function was to blame, as such a function is not pasted. `Vm.widen` makes room when machine code has left. Longer stacks have to go through `Vm.has_spare` too, or waiting coroutines keep them: 649 MB, not 113.
+- `t[n] = nil` for the last element left compiled functions each time (`Gen.set_slot`), so each pop of a stack did. Now only if the element before is nil too.
+- `o.next = v` where `next` was cleared before stopped the recording ("new key") in tables of fewer than 8 nodes. It is stored in place now.
+- An older crash: loops keep the number of a function without upvalues (`Level.cl`), but nothing kept that number from being given to another one. `rec_enter` marks all of them as `traced` now.
+- `tests/fuzz/stacks.py` tests all this. A list with holes has several borders: do not ask for its length in random programs.
+Left in towers: spread over real calls and fields. permute has no single cause, and LuaJIT takes 25 to 290 ms for it from run to run: time it more than once.
+
+Registers kept between pieces of loop code, measured and not built (2026-12-27): ways out write all values to the stack before the next piece, which may take some from their registers (`Vm.given`). All of that, with looking up where to go,
+is 2.6% of the time of the 81 programs (median 1.1%, lpriorityqueue 19%, fannkuch 31%), so at most 1.03x, and 1 to 1.5% is likely. Going back into a loop is through the stack in LuaJIT too (`asm_tail_link`).
+
 **How to measure small gains**: a new binary alone can move the average of the 81 programs by 0.006 and one program by 5%. An identical copy gives the same average to 0.001. So compare with
 the same code that has the change turned off by one condition, not with the build before.
 

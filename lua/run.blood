@@ -271,6 +271,7 @@ pub fn Vm.go_on(mut vm: Vm, from0: u64) -> u32 needs { Sys } fails { Throw } {
     let from = from0
     loop {
         if vm.jc[JC_SPLIT] != 0 || vm.jc[JC_STOP] != 0 || vm.x.hmask != 0 { return 0 }
+        vm.widen()
         let fi = vm.x.frames.len() - 1
         let pc = vm.x.frames[fi].pc.to_u64()
         if pc == from && vm.t.phase == GC_IDLE {
