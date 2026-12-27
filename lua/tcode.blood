@@ -2411,6 +2411,7 @@ pub fn Vm.trace_compile(mut vm: Vm) needs { Native } {
         let c = if vm.traces[parent].head == vm.tr.head { vm.cont[parent] } else { 0 }
         vm.cont.push(c)
     }
+    if vm.tr.from == 0 { let pc = vm.tr.head.to_u64(); vm.begins[pc / 64 % 64] |= 1 << (pc % 64) }
     vm.traces.push(Done { ir: vm.tr.ir.clone(), snaps: vm.tr.take_snaps(), at: o.at.clone(), head: vm.tr.head, fails: 0, hits, root: vm.tr.from == 0, code: from.to_u32(), old: false, past: false, after, deep: if vm.tr.from == 0 || after != NONE { 0 } else { vm.traces[parent].deep + 1 }, protos: vm.tr.protos.clone(), fixed: vm.tr.fixed.clone(), mixed: vm.tr.mixed })
 }
 /// The code after way out `tr.from` begins with what loop `parent` knows and has there. Takes out the guards which that makes
@@ -2455,6 +2456,7 @@ priv fn Out.overwrote(mut o: Out, i: u64) {
 }
 /// Whether instruction `pc` starts a loop that has its own code.
 pub fn Vm.traced(vm: Vm, pc: u64) -> bool {
+    if vm.begins[pc / 64 % 64] >> (pc % 64) & 1 == 0 { return false }
     for i in 0..vm.traces.len() { if vm.traces[i].root && !vm.traces[i].old && vm.traces[i].head.to_u64() == pc && vm.jat[pc] != 0 { return true } }
     false
 }

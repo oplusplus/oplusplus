@@ -373,6 +373,8 @@ pub struct Vm {
     /// Upvalues of functions with several closures: the function, which of its upvalues, and the number that it has in all closures that
     /// loops have seen, or `VARIES`.
     pub ups_of: Vec<(u32, u32, u32)>
+    /// A bit for each instruction, by its lowest 12 bits, at which a loop in `traces` may begin: `traced` is asked for every one recorded.
+    pub begins: [u64; 64]
     /// The jumps by which functions return to themselves, see `Gen.selfs`: the place in `code` they go to, and where they are.
     pub backs: Vec<(u64, u64)>
     /// The loops in functions' code, see `Vm.aim_loop`.
@@ -448,7 +450,7 @@ pub fn Vm.blank(stack: u64) -> Vm {
         globals: 0, registry: 0, loaded: 0
         gc: Gc.new()
         lib: Lib.new()
-        hosts: 0, mode: LUA55, capi: Capi.new(), tr: Trace.new(), traces: [], tried: [], real: [], wide: [], floats: [], mixed: [], ups_of: []
+        hosts: 0, mode: LUA55, capi: Capi.new(), tr: Trace.new(), traces: [], tried: [], real: [], wide: [], floats: [], mixed: [], ups_of: [], begins: [0; 64]
     }
 }
 

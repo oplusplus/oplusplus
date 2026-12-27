@@ -2113,6 +2113,7 @@ pub fn Vm.settle(mut vm: Vm) -> bool {
 pub fn Vm.drop_code(mut vm: Vm) {
     vm.tr.stop("no code any more")
     for i in 0..vm.jat.len() { vm.jat[i] = 0 }
+    vm.begins = [0; 64]
     vm.traces.clear(); vm.cont.clear(); vm.hits.clear(); vm.side.clear(); vm.side_tries.clear(); vm.backs.clear(); vm.heads.clear()
     for i in 0..vm.hot.len() { vm.hot[i].entry = 0; vm.hot[i].heat = 0; vm.hot[i].misses = 0 }
     vm.jit.used = vm.jit.base
