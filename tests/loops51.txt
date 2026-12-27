@@ -2316,3 +2316,19 @@ text	function	false	false	25100	20050
 text	function	false	true	25100	20050
 text	function	true	false	13775	31375
 text	function	true	true	13775	31375
+1	5925	nil
+1	89505	nil
+1	30630	nil
+2	5925	0
+2	89505	0
+2	30630	0
+3	411455	nil
+3	614767	nil
+3	425540	nil
+4	5925	nil
+4	89505	nil
+4	30630	nil
+5	5925	nil
+5	89505	nil
+5	30630	nil
+102900

@@ -530,6 +530,10 @@ to make the C data of the sum, and such ways out get no code of their own.
 A wrong result, in 0.4 and older (with `C[1][k]` through an `__index` function from `8060c0e` on, in small loops in 0.3 too): a new field of an object that only a loop makes (`IR_NEWKEY`) did not look
 at `__newindex` of its metatable. `rec_key` did, for tables that exist. `tests/fuzz/classes.py` found it, once in all the programs run before the release and after.
 
+Another one, new in 0.4 (from `800de84` on): `cdst`, which `Gen.passes` uses for the quick way back, stayed in the frame when a tail call put another closure of the same function there. The caller went on
+with r13 at that closure's upvalues. Tail calls to anything but the running closure clear it now, in `Gen.tail_call` and twice in `lua/run.blood`. `tests/fuzz/recurse.py` found it, 3 times in 3,750 programs.
+Whatever puts another function into a frame has to do that.
+
 `tests/fuzz.sh` gives each random program 2 GB: one of `mixed` adds to the list that it goes over, for ever. Without `LUAJIT` set, O++ is its own reference there, and three crashes count as "same".
 
 The loss had two causes: `Vm.in_place` was tried for every call of a built-in

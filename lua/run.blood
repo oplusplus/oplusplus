@@ -218,6 +218,8 @@ fn Vm.step_one(mut vm: Vm, fi: u64) -> bool needs { Sys } fails { Throw } {
             vm.x.frames[fi].kb = h.k
             vm.x.frames[fi].nvar = n.to_u32()
             vm.x.frames[fi].flags = FL_TAIL
+            // Not the function any more that was called, see `Gen.passes`.
+            if vm.x.frames[fi].cont == C_CALL { vm.x.frames[fi].cdst = 0 }
             vm.x.frames[fi].ext = 0
             true
         }
@@ -1098,6 +1100,8 @@ pub fn Vm.run(mut vm: Vm) needs { Sys } fails { Throw } {
                         vm.x.frames[fi].kb = h.k
                         vm.x.frames[fi].nvar = n.to_u32()
                         vm.x.frames[fi].flags = FL_TAIL
+                        // Not the function any more that was called, see `Gen.passes`.
+                        if vm.x.frames[fi].cont == C_CALL { vm.x.frames[fi].cdst = 0 }
                         vm.x.frames[fi].ext = ext.to_u8()
                         if hk { vm.hook_enter(true)?; break }
                         warm = true

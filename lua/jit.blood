@@ -4752,6 +4752,12 @@ priv fn Gen.tail_call(mut s: Gen, i: u64, a: u64) {
     if b == 0 { s.j.stw(R14, F_NVAR, R10) } else { s.j.stwi(R14, F_NVAR, b.to_i64() - 1) }
     s.j.m(0, false, 0xc6, 0, R14, F_FLAGS); s.j.b(FL_TAIL)
     s.j.m(0, false, 0xc6, 0, R14, F_EXT); s.j.b(0)
+    // The quick way back of `passes` is only for the function that was called: this may be another closure, with other upvalues.
+    let kept = s.j.label()
+    s.j.m(0, false, 0x80, X_CMP, R14, F_CONT); s.j.b(C_CALL)
+    s.j.jcc(CC_NE, kept)
+    s.j.stwi(R14, F_CDST, 0)
+    s.j.bind(kept)
     s.j.shift(true, 4, RDI, 4)
     s.j.rm(true, X_ADD, RDI, RBX, VM_STK)
     for k in 0..b { s.put_val(.Reg(a + k), RDI, k.to_i64() * 16, k.to_i64() * 16 + 8) }

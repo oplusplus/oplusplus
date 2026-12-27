@@ -2642,3 +2642,41 @@ do -- a metatable that gets `__newindex` while loops make objects with it, or ha
     for _, how in ipairs { "table", "function" } do for _, early in ipairs { false, true } do for _, keep in ipairs { false, true } do run(n, how, stores[n], early, keep) end end end
   end
 end
+
+do -- closures of one function that end in calls of each other, below a call of the function by itself
+  local function pair(kind, x, y)
+    local function make(up)
+      local other
+      local f
+      if kind == 1 then f = function(n) if n == 0 then return up end local v = f(n - 1) return other(n - 1) end
+      elseif kind == 2 then f = function(n) if n == 0 then return up, n end local v, w = f(n - 1) return other(n - 1) end
+      elseif kind == 3 then f = function(n) if n <= 0 then up = up + 1 return up end local v = f(n - 1) up = up + v % 3 return other(n - 1) end
+      elseif kind == 4 then f = function(n, ...) if n == 0 then return up, ... end local v = f(n - 1, ...) return other(n - 1, v, ...) end
+      else local function g(n) return other(n) end f = function(n) if n == 0 then return up end f(n - 1) return g(n - 1) end end
+      return f, function(g) other = g end
+    end
+    local a, seta = make(x) local b, setb = make(y) seta(b) setb(a)
+    return a, b
+  end
+  for kind = 1, 5 do
+    for _, p in ipairs { { -1, 1.5 }, { 7, 8 }, { 2, 3, true } } do
+      local a, b = pair(kind, p[1], p[2])
+      local s, last = 0, nil
+      for i = 1, 150 do
+        local f = p[3] and coroutine.wrap(b) or b
+        local ok, x, y = pcall(f, i % 5) s = (s + x * i) % 1000003 last = y
+        s = (s + a(i % 4) * 3) % 1000003
+      end
+      print(kind, s, last)
+    end
+  end
+  -- Through an operator, whose result goes somewhere else.
+  local function make(up)
+    local other local f f = function(o, n) if type(n) ~= "number" then n = 3 end if n == 0 then return up end local v = f(o, n - 1) return other(o, n - 1) end
+    return f, function(g) other = g end
+  end
+  local a, seta = make(5) local b, setb = make(6) seta(b) setb(a)
+  local o, s = setmetatable({}, { __add = b, __index = a, __concat = a, __lt = function(x, y) return a(x, 2) == 5 end }), 0
+  for i = 1, 200 do s = s + (o + 1) * i + o[3] + (o .. 2) if o < o then s = s + 1 end end
+  print(s)
+end
