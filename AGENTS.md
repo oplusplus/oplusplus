@@ -576,6 +576,16 @@ lua-bert (2.9x) lifts that average: without it, 0.91 to 0.98. Slowest: lua-graph
 Looked at and not built: a write barrier in loops, which leave while the collector marks. A build that ignored marking altogether gained 0.775 to 0.781 with 100,000 tables in memory on batches 7 and 8 (hump
 1.17x, no other above 5%), and nothing without them. What a full memory costs there is the marking itself. `FULL=1 out/goal/all.sh` measures with a full memory.
 
+Jumper and lua-graph (2026-12-27, branch `graphs`; jumper 794 to 513 ms, LuaJIT about 400; lua-graph 107 to 101, LuaJIT 53; 81 programs 0.966 to 0.984, the 15 newer libraries 1.064 to 1.108; binary-heaps 2.0x).
+Small copies of jumper's heap pointed at the recursion, but a heap with loops in jumper itself gained little: the copies' objects all had the same layout. Try the likely fix in the program itself before building it.
+- Loops check in which node a field is, as LuaJIT does (`IR_HREFK`). Jumper's nodes get 9 fields in changing order, so half have 8 nodes and half 16, and each mix had side paths of its own. `Vm.shapes` now remembers where
+  each instruction found its field, and once objects *with the same metatable* differ, `IR_FIND` looks for it. Different metatables do not count: those are told apart anyway, and lua-class-system lost 16%.
+- A function without loops that calls itself only right before it returns nothing: its start counts as the start of a loop (`Gen.rounds`), and the call links back to it with a new frame. `IR_ROOM` looks for room before
+  the call, as after it an endless recursion takes all memory. Only for the start of a function: loops inside recursive functions got slower with it. `tests/fuzz/descend.py` tests both.
+- `{}` gets room for the fields that the function surely sets afterwards (`room_at` in `lua/code.blood`), so `tests/ready.sh make` has to run after changes there. `setmetatable(t, m)` as a statement stays in machine code.
+- A side path that found a list full by chance was never tried again; now once more, later.
+Slower: libdeflate 0.95, lua-class-system and luafun 0.96, and with 5.5 semantics leven 0.93 and events 0.94. Left in lua-graph: about 60% is compiling, 556 pieces for 80 loops, many short algorithms, no single cause.
+
 **How to measure small gains**: a new binary alone can move the average of the 81 programs by 0.006 and one program by 5%. An identical copy gives the same average to 0.001. So compare with
 the same code that has the change turned off by one condition, not with the build before.
 

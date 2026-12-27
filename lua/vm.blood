@@ -366,6 +366,10 @@ pub struct Vm {
     pub tried: Vec<(u32, u32)>
     /// Where loops make a table that is needed outside of them.
     pub real: Vec<u32>
+    /// For each instruction in `code`, where loops found the field that it is for: how many nodes the table had, times 256, and which one
+    /// it was, plus 1; and the table's metatable. `NONE` once that differed with the same metatable: then loops look for it each time.
+    /// Objects of different classes are told apart anyway.
+    pub shapes: Vec<(u32, u32)>
     /// The loops whose sums get too big for `Trace.sums`.
     pub wide: Vec<u32>
     /// In the old modes: loops, by their heads, and slots that become floats in them. Whole numbers there count as floats.
@@ -455,7 +459,7 @@ pub fn Vm.blank(stack: u64) -> Vm {
         globals: 0, registry: 0, loaded: 0
         gc: Gc.new()
         lib: Lib.new()
-        hosts: 0, mode: LUA55, capi: Capi.new(), tr: Trace.new(), traces: [], tried: [], real: [], wide: [], floats: [], mixed: [], ups_of: [], begins: [0; 64]
+        hosts: 0, mode: LUA55, capi: Capi.new(), tr: Trace.new(), traces: [], tried: [], real: [], shapes: [], wide: [], floats: [], mixed: [], ups_of: [], begins: [0; 64]
     }
 }
 

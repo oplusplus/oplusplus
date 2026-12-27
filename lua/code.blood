@@ -911,6 +911,26 @@ pub fn Comp.finish_code(mut c: Comp) {
             let hops: u32 = 0
             while hops < 100 && i_op(c.op_at(at)) == OP_JMP { at += i_sbx(c.op_at(at)) + 1; hops += 1 }
             c.fix_jump(i.to_i64(), at)
-        }
+        } else if op == OP_NEWTABLE && i_b(ins) < 4 { c.f.p.code[i] = set_b(ins, std.num.max(i_b(ins).to_i64(), room_at(c.f.p.code, i))) }
     }
+}
+/// What OP_NEWTABLE at `pc` needs as `b` for the fields that the function surely sets there afterwards, up to 8: a new object
+/// then does not have to grow for each of them.
+priv fn room_at(code: Vec<u64>, pc: u64) -> i64 {
+    let a = i_a(code[pc])
+    let keys: Vec<u64> = []
+    let i = pc + 1
+    while i < code.len() && i < pc + 100 && keys.len() < 8 {
+        let x = code[i]
+        let op = i_op(x)
+        if op == OP_SETFIELD && i_a(x) == a { if !keys.contains(i_b(x)) { keys.push(i_b(x)) } }
+        else if op == OP_JMP && i_sbx(x) >= 0 { i += i_sbx(x).to_u64() }
+        else if op == OP_JMP || op == OP_FORPREP || op == OP_TFORPREP || op == OP_FORLOOP || op == OP_TFORLOOP { break }
+        else if op == OP_RETURN || op == OP_RETURN0 || op == OP_RETURN1 || op == OP_TAILCALL { break }
+        else if sets_a(op) && (i_a(x) == a || (i_a(x) < a && (op == OP_CALL || op == OP_LOADNIL || op == OP_CONCAT || op == OP_VARARG))) { break }
+        i += 1
+    }
+    let b: i64 = 0
+    if keys.len() > 0 { b = 1; while (1u64 << (b - 1).to_u64()) < keys.len() { b += 1 } }
+    b
 }

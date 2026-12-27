@@ -35,3 +35,29 @@ do
   local text = {} for i = 1, #out do text[i] = ("%.4g"):format(out[i]) end
   print(table.concat(text, " "), given)
 end
+-- A function that calls itself last: its start counts as the start of a loop. With objects that have the same field in different places.
+do
+  local M = {} M.__index = M M.__lt = function(a, b) return a.f < b.f end
+  local function less(a, b) return a < b end
+  local function down(h, i)
+    local l, m = 2 * i if l > h.n then return end
+    if l + 1 > h.n or less(h[l], h[l + 1]) then m = l else m = l + 1 end
+    if not less(h[i], h[m]) then h[i], h[m] = h[m], h[i] h.moves = h.moves + 1 down(h, m) end
+  end
+  local seed = 5 local function rnd(n) seed = seed * 16807 % 2147483647 return seed % n end
+  local h, out = { n = 0, moves = 0 }, 0
+  for r = 1, 60 do
+    h.n = 40
+    for i = 1, 40 do
+      local o = setmetatable({}, M) if i % 2 == 0 then o.x = 1 o.y = 2 end if i % 3 == 0 then o.p = 1 o.q = 2 o.r = 3 end
+      o.f = rnd(1000) if i % 5 == 0 then o.x = nil o.z = 1 o.w = 2 end h[i] = o
+    end
+    for i = 20, 1, -1 do down(h, i) end
+    while h.n > 0 do out = (out * 3 + h[1].f) % 1000003 h[1] = h[h.n] h[h.n] = nil h.n = h.n - 1 down(h, 1) end
+  end
+  print(out, h.moves)
+  local function forever(t, i) t.c = i forever(t, i + 1) end
+  local function fails(t, i) t.c = i if i == 60 then error("at 60", 0) end fails(t, i + 1) end
+  for k = 1, 5 do local t = {} print(pcall(forever, t, 1) == false, t.c > 1000) print(pcall(fails, t, 1)) end
+  print(select(2, debug.traceback("x"):gsub("\n", "")))
+end

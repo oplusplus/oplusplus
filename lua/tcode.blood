@@ -241,9 +241,10 @@ fn Trace.share(mut t: Trace) {
     for i in 1..t.ir.len() {
         let x = t.ir[i]
         let pure = x.op <= IR_FLOAT || x.op == IR_NODE || x.op == IR_ELEM || (x.op >= IR_SQRT && x.op <= IR_IDIV) || x.op == IR_ARR || x.op == IR_ALEN ||
-            (x.op >= IR_NODES && x.op <= IR_BYTE) || x.op == IR_BIT
+            (x.op >= IR_NODES && x.op <= IR_BYTE) || x.op == IR_BIT || x.op == IR_HERE
         let rare = x.op == IR_CAP || x.op == IR_PROTO || x.op == IR_UPIS || x.op == IR_UPAT || x.op == IR_META || x.op == IR_UP || x.op == IR_NODE || x.op == IR_NODES || x.op == IR_BOUND ||
             x.op == IR_WITHIN || x.op == IR_AMONG || x.op == IR_THERE || x.op == IR_BASE || x.op == IR_FITS || x.op == IR_OFS || x.op == IR_LEN ||
+            (x.op == IR_FIND && x.k == STR.to_u64() && t.ir[x.b].op == IR_K) ||
             (x.op == IR_LOAD && x.t.to_u32() == INT) || x.op == IR_ADD || x.op == IR_SUB || x.op == IR_MUL
         if x.snap == NONE { if !pure && !rare { first = NONE } }
         else if !rare { if x.op != IR_SLOT { first = NONE } }
@@ -364,7 +365,7 @@ priv fn has_place(x: Ins) -> bool {
     match x.op {
         IR_SLOT | IR_LOAD | IR_UP => x.t.to_u32() != NIL && x.t.to_u32() != TRUE && x.t.to_u32() != FALSE
         IR_ADD | IR_SUB | IR_MUL | IR_DIV | IR_MOD | IR_FLOAT => true
-        _ => x.op >= IR_ELEM && x.op != IR_LINK && x.op != IR_FROM && x.op != IR_POP && x.op != IR_BOUND && x.op != IR_AMONG && x.op != IR_FITS && x.op != IR_GONE && x.op != IR_UPIS && x.op != IR_KEYED && x.op != IR_CLEAR && x.op != IR_THERE && x.op != IR_ELEM && x.op != IR_WITHIN && x.op != IR_SPAN && x.op != IR_SNEW && x.op != IR_CNEW && x.op != IR_POKE && x.op != IR_CARG && x.op != IR_QUIET && (x.op != IR_CCALL || x.t.to_u32() != NIL) && x.op != IR_BASE && x.op != IR_DEPTH && x.op != IR_NOMORE && x.op != IR_HERE && x.op != IR_BACK
+        _ => x.op >= IR_ELEM && x.op != IR_LINK && x.op != IR_FROM && x.op != IR_POP && x.op != IR_BOUND && x.op != IR_AMONG && x.op != IR_FITS && x.op != IR_GONE && x.op != IR_UPIS && x.op != IR_KEYED && x.op != IR_CLEAR && x.op != IR_THERE && x.op != IR_ELEM && x.op != IR_WITHIN && x.op != IR_SPAN && x.op != IR_SNEW && x.op != IR_CNEW && x.op != IR_POKE && x.op != IR_CARG && x.op != IR_QUIET && (x.op != IR_CCALL || x.t.to_u32() != NIL) && x.op != IR_BASE && x.op != IR_DEPTH && x.op != IR_ROOM && x.op != IR_NOMORE && x.op != IR_HERE && x.op != IR_BACK
     }
 }
 
@@ -1027,9 +1028,11 @@ priv fn Out.one(mut o: Out, i: u64) {
             let look = o.j.label(); let step = o.j.label(); let none = o.j.label(); let done = o.j.label()
             let k = o.gpr(x.b, RDX)
             let h = if k == RDX { RCX } else { RDX }
-            o.j.movi(h, 0x9E3779B97F4A7C15)
-            o.j.r(0, true, 0x0faf, RDX, if k == RDX { RCX } else { k })
-            o.j.shift(true, 5, RDX, 32)
+            if o.ir[x.b].op == IR_K { o.j.movi(RDX, hash32(o.ir[x.b].k).to_u64()) } else {
+                o.j.movi(h, 0x9E3779B97F4A7C15)
+                o.j.r(0, true, 0x0faf, RDX, if k == RDX { RCX } else { k })
+                o.j.shift(true, 5, RDX, 32)
+            }
             o.table(x.a)
             o.j.main_node(RDX, none)
             let k2 = o.gpr(x.b, RDX)
@@ -1379,6 +1382,15 @@ priv fn Out.one(mut o: Out, i: u64) {
             o.keep(i, d, false)
         }
         IR_BASE => { o.j.mi(false, X_CMP, RBX, VM_BASEMETA + (x.k >> 32).to_i64() * 4, (x.k & 0xffffffff).to_i64()); o.leave(CC_NE, x.snap) }
+        IR_ROOM => {
+            if o.took() { o.j.ld(RAX, RBX, area(KEEP)) } else { o.j.mov(RAX, R14) }
+            o.j.ri(true, X_ADD, RAX, (x.k & 0xffff).to_i64() * FRAME_SIZE)
+            o.j.rm(true, X_CMP, RAX, RBX, VM_FRAME_LIMIT)
+            o.leave(CC_AE, x.snap)
+            o.j.lea(RAX, RBP, (x.k >> 16).to_i64() * 16)
+            o.j.rm(true, X_CMP, RAX, RBX, VM_STACK_LIMIT)
+            o.leave(CC_A, x.snap)
+        }
         IR_DEPTH => {
             o.j.ldw(RAX, RBX, VM_X + X_PCALLS)
             o.j.rm(false, X_ADD, RAX, RBX, VM_DEPTH)
@@ -1815,6 +1827,7 @@ fn Vm.usual(vm: Vm) -> bool {
     if !vm.traces[t].root || vm.traces[t].old || vm.traces[t].head != vm.tr.pc || vm.versions(vm.tr.pc) >= 3 { return false }
     let at = vm.traces[t].snaps[i - vm.traces[t].hits].at.to_u64()
     for k in 1..at { if vm.traces[t].ir[k].op == IR_LOOP { return false } }
+    if vm.traces[t].ir[vm.traces[t].ir.len() - 1].op == IR_LINK { return false }
     let x = vm.traces[t].ir[at]
     let ty = x.t.to_u32()
     // A list that was filled when the loop was recorded, and gets new values in the same places since then.
@@ -2039,8 +2052,11 @@ pub fn Vm.trace_end(mut vm: Vm) needs { Native } {
         let i = vm.tr.from - 1
         if i.to_u64() >= vm.side.len() { return }
         if vm.side[i] == 0 {
-            // What comes after leaves the function, or a list was full, which is why this way was taken: that will not change.
-            vm.side_tries[i] = if vm.tr.why == "return" || vm.tr.why == "no room" { TRIES.to_u8() } else { vm.side_tries[i] + 1 }
+            // What comes after leaves the function, or a list was full, if that is why this way was taken: that will not change.
+            // Another list may have been full just this time: once more, much later.
+            let t = vm.exit_of(i)
+            let full = vm.tr.why == "no room" && vm.traces[t].ir[vm.traces[t].snaps[i - vm.traces[t].hits].at].op == IR_PUSH
+            vm.side_tries[i] = if vm.tr.why == "return" || full { TRIES.to_u8() } else if vm.tr.why == "no room" { std.num.max(vm.side_tries[i] + 1, TRIES.to_u8() - 1) } else { vm.side_tries[i] + 1 }
             vm.hits[i] = if vm.side_tries[i] < TRIES { 0 - (HOT_EXIT << vm.side_tries[i]) } else { 1 << 31 }
         } else if vm.tr.depth < vm.x.frames.len() {
             let f = vm.x.frames[vm.tr.depth]
