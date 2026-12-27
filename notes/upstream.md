@@ -8,6 +8,7 @@ An entry needs: the version, what happens and what should, the shortest program 
 |---|---|---|
 | LuaJIT | [Tables filled from several results get a chain of traces](#luajit-tables-filled-from-several-results-get-a-chain-of-traces) | probably [#606](https://github.com/LuaJIT/LuaJIT/issues/606), open; a comment could add to it |
 | LuaJIT | [Large `uint64_t` numbers can become the wrong float](#luajit-large-uint64_t-numbers-can-become-the-wrong-float) | not reported; no issue found |
+| LuaJIT | [Compiled code says that two C data objects are not the same](#luajit-compiled-code-says-that-two-c-data-objects-are-not-the-same) | not reported; issues not searched yet |
 | Blood | [A list that grows past 32 MB is copied](#blood-a-list-that-grows-past-32-mb-is-copied) | not reported; [#6020](https://github.com/anomalyco/blood/issues/6020), open, is about the same setting |
 | Blood | [Code for Intel Macs doesn't compile in pieces](#blood-code-for-intel-macs-doesnt-compile-in-pieces) | not reported; no short program yet |
 | Lua-Simple-XML-Parser | [The list of a node's properties has no values](#lua-simple-xml-parser-the-list-of-a-nodes-properties-has-no-values) | not reported; no issue found |
@@ -86,6 +87,30 @@ print(m) --> -1712, and -5808 with -joff
 
 Found by a random program (ffi, 700003278). `tests/fuzz.sh` compares with LuaJIT as it is, so this shows up as a difference now and then: try `-joff` first. Another one
 (ffi, 700000965) was `ffi.copy` between places that overlap, which C leaves open.
+
+## LuaJIT: compiled code says that two C data objects are not the same
+
+Version: `b82d612f`, x86-64 Linux. Not tried with a newer one.
+
+**What happens.** The program prints 515, and 596 with `-joff`. O++ prints 596.
+
+```lua
+local ffi = require "ffi"
+local p = ffi.new("int[16]") + 0
+local keep, kept, n = {}, nil, 0
+for i = 1, 300 do
+  local z = keep[i % 5 + 1]
+  n = n + (rawequal(z, kept) and 1 or 2)
+  z = p + 1
+  if i % 4 == 0 then kept = z end
+  keep[i % 5 + 1] = z
+end
+print(n)
+```
+
+**Cause.** Not known. It is right with any one of `-O-fold`, `-O-cse`, `-O-fwd` or `-O-loop`, and wrong with `-O-dce`, `-O-dse`, `-O-narrow`, `-O-abc`, `-O-sink` or `-O-fuse`. A guess: two `p + 1` become one instruction, so what are two objects count as one.
+
+**Also seen**, not made shorter: LuaJIT crashes on the program that `tests/fuzz/ffi.py 920001001` makes (with the generator of 27 December 2026).
 
 ## Blood: a list that grows past 32 MB is copied
 
