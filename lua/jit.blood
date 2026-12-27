@@ -1511,6 +1511,8 @@ priv struct Gen {
     counts: Vec<(u32, u64)>
     /// Whether it seems to call itself, by one of its upvalues or a global name.
     own: bool
+    /// Each call of itself is the last thing that the function does: its start counts as the start of a loop.
+    rounds: bool
     /// The start of the code, and where it goes on with all parameters there.
     entry: u32
     begin: u32
@@ -1720,7 +1722,7 @@ priv fn plain_call(id: u32, i: u64) -> bool {
     let b = i_b(i)
     let one = i_op(i) == OP_TAILCALL || i_c(i) == 2
     match id {
-        N_SETMETATABLE => b == 3 && one,
+        N_SETMETATABLE => b == 3 && (one || i_c(i) == 1),
         N_PAIRS | N_EACH => b >= 2 && i_op(i) == OP_CALL && i_c(i) >= 2 && i_c(i) <= 5,
         N_ASSERT => b >= 2 && i_op(i) == OP_CALL && (i_c(i) == 1 || i_c(i) == 2),
         N_BYTE => (b == 2 || b == 3) && one,
@@ -1753,7 +1755,7 @@ priv fn Vm.paste_call(mut vm: Vm, mut s: Gen, mut d: Draft, f: Value, c: u64, a:
         x = s.inl[x].from
     }
     // Nothing would stop a function that ends with a call of itself.
-    if depth > PASTE_DEPTH || (tail && which == s.proto) { return false }
+    if depth > PASTE_DEPTH || (which == s.proto && (tail || s.rounds)) { return false }
     let ties = vm.ties_of(s.proto)
     let (size, count, marks) = (d.code.len(), s.inl.len(), vm.ties[ties].pasted.len())
     let ks: Vec<Value> = []
@@ -2140,7 +2142,7 @@ pub fn Vm.jit_compile(mut vm: Vm, p: u64, base: u64, cl: u64, guess: bool) needs
         old: h.flags & F_OLD != 0,
         tausworthe: vm.mode.binary,
         j: Asm.new((vm.jit.used + 63) & ~63u64), g: vm.jit
-        code: [], ks: [], first: h.code.to_u64(), pc: 0, regs, orig: [], way_in: [], call: [], inl: [], was: [], temps: regs, odd: [], unmet: [], stubs: [], deep: [], via: [], proto: p, redone: [], place: [], mm: vm.mm, traced: [], counts: [], own: false, entry: 0, begin: 0, kb: h.k.to_i64(), selfs: [], passes: [], mine: [], once: [], summed: [], pool: [], held: (0, NONE.to_u64(), 0), joins: [], wants: [], brings: [], floors: []
+        code: [], ks: [], first: h.code.to_u64(), pc: 0, regs, orig: [], way_in: [], call: [], inl: [], was: [], temps: regs, odd: [], unmet: [], stubs: [], deep: [], via: [], proto: p, redone: [], place: [], mm: vm.mm, traced: [], counts: [], own: false, rounds: false, entry: 0, begin: 0, kb: h.k.to_i64(), selfs: [], passes: [], mine: [], once: [], summed: [], pool: [], held: (0, NONE.to_u64(), 0), joins: [], wants: [], brings: [], floors: []
         facts: [], shared: Vec.filled<bool>(256, false), seen: [], upvals: [], names: [], count: NONE.to_u64()
         params: h.params.to_u64(), flags: h.flags
         body: [], out: [], nups: vm.protos[p].nups.to_u64(), kids: [], spots: [], bad: false
@@ -2165,6 +2167,7 @@ pub fn Vm.jit_compile(mut vm: Vm, p: u64, base: u64, cl: u64, guess: bool) needs
             if v.tag == FN && v.bits == cl { gen.own = true }
         }
     }
+    gen.rounds = gen.own && vm.ends_in_itself(gen) && !vm.gave_up(gen.first)
     let ties = vm.ties_of(p)
     vm.ties[ties].pasted = []
     vm.keep_traced(p)
@@ -2203,6 +2206,7 @@ pub fn Vm.jit_compile(mut vm: Vm, p: u64, base: u64, cl: u64, guess: bool) needs
         let pc = gen.first + gen.orig[to]
         gen.traced[to] = if vm.traced(pc) { vm.jat[pc].to_u64() } else if vm.gave_up(pc) { 0 } else { 1 }
     }
+    if gen.rounds { again[0] = true; gen.traced[0] = if vm.traced(gen.first) { vm.jat[gen.first].to_u64() } else { 1 } }
     gen.find_homes()
     if gen.bad { return }
     gen.find_floors()
@@ -2424,7 +2428,7 @@ pub fn Vm.jit_compile(mut vm: Vm, p: u64, base: u64, cl: u64, guess: bool) needs
         let (i, l) = conts[k]
         let pc = (gen.first + gen.orig[i]).to_u32()
         let to = at.to_u32()
-        vm.heads.push(Head { pc, cont: to + gen.j.labels[l], lead: if leads[i] == UNSET { 0 } else { to + gen.j.labels[leads[i]] }, top: to + gen.j.labels[tops[k]], save: to + gen.j.labels[outs[k].0], out: to + gen.j.labels[outs[k].1], way: if ins[i] == UNSET || !gen.way_in[i] { 0 } else { to + gen.j.labels[ins[i]] }, past: to + gen.j.labels[pasts[k]], plain: gen.traced[i] == 1 })
+        vm.heads.push(Head { pc, cont: to + gen.j.labels[l], lead: if leads[i] == UNSET { 0 } else { to + gen.j.labels[leads[i]] }, top: to + gen.j.labels[tops[k]], save: to + gen.j.labels[outs[k].0], out: to + gen.j.labels[outs[k].1], way: if ins[i] == UNSET || !gen.way_in[i] { 0 } else { to + gen.j.labels[ins[i]] }, past: to + gen.j.labels[pasts[k]], plain: gen.traced[i] == 1 && !(gen.rounds && i == 0) })
         if gen.traced[i] > 1 { let _ = vm.aim_loop(pc) }
     }
     // Calls that began in older code return to this one.
@@ -2442,20 +2446,38 @@ pub fn Vm.jit_compile(mut vm: Vm, p: u64, base: u64, cl: u64, guess: bool) needs
 /// More than any stack slot, which `cdst` has otherwise.
 priv const PASS: u32 = 0xe0000000
 
-/// Fills `Gen.selfs`, as far as the interpreter may come in after those calls. Two are enough for a return to look for.
-priv fn Vm.find_selfs(mut vm: Vm, mut s: Gen) {
-    let cl = s.inl[0].cl
+/// Whether the call at `redone[k]` is one of the function itself.
+priv fn Vm.calls_itself(vm: Vm, s: Gen, k: u64) -> bool {
+    let at = k
+    while at > 0 && (i_a(s.redone[at - 1]) != i_a(s.redone[k]) || !sets_a(i_op(s.redone[at - 1]))) { at -= 1 }
+    if at == 0 { return false }
+    let f = s.redone[at - 1]
+    let v = VNIL
+    if (i_op(f) == OP_GETUPVAL || i_op(f) == OP_GETTABUP) && i_b(f) < s.upvals.len() { v = s.upvals[i_b(f)] }
+    if i_op(f) == OP_GETTABUP { v = if v.tag == TAB && i_c(f) < s.ks.len() { vm.t.chain(v.bits, s.ks[i_c(f)].bits) } else { VNIL } }
+    v.tag == FN && v.bits == s.inl[0].cl
+}
+/// Whether the function has no loops, and calls itself only right before it returns nothing.
+priv fn Vm.ends_in_itself(vm: Vm, s: Gen) -> bool {
+    let any = false
     for k in 0..s.redone.len() {
         let i = s.redone[k]
-        if i_op(i) != OP_CALL || s.selfs.len() >= 2 { continue }
-        let at = k
-        while at > 0 && (i_a(s.redone[at - 1]) != i_a(i) || !sets_a(i_op(s.redone[at - 1]))) { at -= 1 }
-        if at == 0 { continue }
-        let f = s.redone[at - 1]
-        let v = VNIL
-        if (i_op(f) == OP_GETUPVAL || i_op(f) == OP_GETTABUP) && i_b(f) < s.upvals.len() { v = s.upvals[i_b(f)] }
-        if i_op(f) == OP_GETTABUP { v = if v.tag == TAB && i_c(f) < s.ks.len() { vm.t.chain(v.bits, s.ks[i_c(f)].bits) } else { VNIL } }
-        if v.tag != FN || v.bits != cl { continue }
+        let op = i_op(i)
+        if (op == OP_JMP && i_sbx(i) < 0) || op == OP_FORLOOP || op == OP_TFORLOOP { return false }
+        if (op != OP_CALL && op != OP_TAILCALL) || !vm.calls_itself(s, k) { continue }
+        if op == OP_TAILCALL || i_c(i) != 1 { return false }
+        let to = k + 1
+        while i_op(s.redone[to]) == OP_JMP && i_sbx(s.redone[to]) >= 0 { to = aim_of(s.redone[to], to) }
+        if i_op(s.redone[to]) != OP_RETURN0 { return false }
+        any = true
+    }
+    any
+}
+/// Fills `Gen.selfs`, as far as the interpreter may come in after those calls. Two are enough for a return to look for.
+priv fn Vm.find_selfs(mut vm: Vm, mut s: Gen) {
+    for k in 0..s.redone.len() {
+        let i = s.redone[k]
+        if i_op(i) != OP_CALL || s.selfs.len() >= 2 || !vm.calls_itself(s, k) { continue }
         for to in 0..s.code.len() {
             if s.orig[to] != k + 1 || s.call[to] != 0 || !s.way_in[to] || s.facts[to * s.regs] == UNSEEN { continue }
             let l = s.j.label()
@@ -5186,7 +5208,7 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
         N_FMOD => b == 3 && want == 1 && s.libm[LM_FMOD] != 1,
         N_TOINT => b == 2 && want == 1,
         N_MTYPE => b == 2 && want == 1 && sure,
-        N_SETMETATABLE => b == 3 && want == 1,
+        N_SETMETATABLE => b == 3 && (want == 0 || want == 1),
         N_PAIRS | N_EACH => b >= 2 && want >= 1 && want <= 4 && !tail,
         N_ASSERT => b != 1 && (want == 0 || want == 1) && !tail,
         N_BYTE => ((b == 2 || b == 3) && want == 1) || (b == 4 && want >= 1 && want <= 8 && !tail && a + 8 < 256),
@@ -5513,9 +5535,7 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
             s.leave(CC_E)
             s.get(RDX, a + 2)
             s.j.stw(RCX, T_META, RDX)
-            s.get(RDX, a + 1)
-            s.j.st(RBP, rb(a), RDX)
-            s.tag(a, TAB)
+            if want == 1 { s.get(RDX, a + 1); s.j.st(RBP, rb(a), RDX); s.tag(a, TAB) }
         }
         N_SUB => s.sub_string(a, b),
         N_CHAR if b > 2 => {
