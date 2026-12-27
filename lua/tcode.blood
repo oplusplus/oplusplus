@@ -20,6 +20,8 @@ priv const KEEP: u64 = 36
 
 /// A loop's code: what `trace_exit` needs of it.
 priv const MAX_SIDE: i64 = 100
+/// The stack always has room for 512 slots from a function's first one. Here the last of them start.
+pub const PARTS: u64 = 400
 pub struct Done { pub ir: Vec<Ins>, pub snaps: Vec<Snap>, pub at: Vec<u8>, pub head: u32, pub fails: u32, pub hits: u32, pub root: bool, pub code: u32, pub old: bool, pub past: bool, pub after: u32, pub deep: u8, pub protos: Vec<u32>, pub fixed: Vec<u32>, pub mixed: bool }
 
 /// `kept` is the value whose copy is in xmm15 all through the loop, or 0. `cold` has divisions that need `floor_div`: where from, where to, by what, whether for the rest, the registers, and the way out for what is not exact as a float. `ways` has the label of each in `outs`,
@@ -1913,22 +1915,14 @@ pub fn Vm.trace_side(mut vm: Vm, i: u32, fi: u64) needs { Native } {
     }
     vm.tr.mixed = vm.mode.old && (now_mixed || vm.traces[t].mixed)
     vm.tr.open = vm.traces[t].snaps[s].open
-    // C data that the loop has not made comes as its number or address, see `bare`.
+    // What the loop has not made comes in parts, see `bare`.
     if bare(vm.traces[t].ir, vm.traces[t].snaps, s) {
         let made: Vec<(u32, u32)> = []
+        let limit = vm.traces[t].snaps[s].at
+        let all = parts(vm.traces[t].ir, vm.traces[t].snaps, s)
         for n in 0..vm.traces[t].snaps[s].slots.len() {
             let (slot, r) = vm.traces[t].snaps[s].slots[n]
-            let x = vm.traces[t].ir[r]
-            if x.op != IR_CNEW { continue }
-            let c: u32 = 0
-            for (was, is) in made { if was == r { c = is } }
-            if c == 0 {
-                let y = vm.traces[t].ir[x.a]
-                let v = if y.op == IR_K { vm.tr.k(Value { tag: y.t.to_u32(), bits: y.k }) } else { vm.tr.emit(IR_SLOT, y.t.to_u32(), 0, 0, slot.to_u64()) }
-                c = vm.tr.emit(IR_CNEW, UDATA, v, 0, x.k)
-                made.push((r, c))
-            }
-            vm.tr.set(slot.to_u64(), c)
+            if unmade(vm.traces[t].ir[r].op) { let c = vm.again(t, limit, r, all, mut made); vm.tr.set(slot.to_u64(), c); vm.tr.brought.push((slot, c)) }
         }
         vm.tr.first = vm.tr.ir.len()
     }
@@ -2291,6 +2285,10 @@ pub fn Vm.trace_compile(mut vm: Vm) needs { Native } {
                 o.j.test(false, RCX)
                 o.j.jcc(CC_E, none)
                 o.put_slots(vm.tr.snaps[snap])
+                if raw {
+                    let all = parts(vm.tr.ir, vm.tr.snaps, snap)
+                    for k in 0..all.len() { o.store(all[k], RBP, slot_at(PARTS + k)); o.j.stwi(RBP, slot_at(PARTS + k) + 8, o.ir[all[k]].t.to_i64()) }
+                }
                 // `put_slots` takes rcx for constants.
                 o.j.ld(RCX, RBX, VM_SIDE)
                 o.j.ldw(RCX, RCX, slot)
@@ -2390,13 +2388,14 @@ fn Vm.given(mut vm: Vm, parent: u64) -> Vec<u8> {
     let within = vm.tr.nested
     if !within && !plain(vm.traces[parent].ir, vm.traces[parent].snaps, s) && !bare(vm.traces[parent].ir, vm.traces[parent].snaps, s) { return given }
     for k in 1..n { if runs_c(vm.traces[parent].ir[k].op) { calls = true } }
+    let got = if bare(vm.traces[parent].ir, vm.traces[parent].snaps, s) { parts(vm.traces[parent].ir, vm.traces[parent].snaps, s) } else { let none: Vec<u32> = []; none }
     for i in 1..vm.tr.ir.len() {
         let x = vm.tr.ir[i]
         if x.op != IR_SLOT { continue }
         let r: u64 = 0
         let sure = true
         for k in 0..vm.traces[parent].snaps[s].slots.len() { let (slot, v) = vm.traces[parent].snaps[s].slots[k]; if slot.to_u64() == x.k { r = v.to_u64() } }
-        if vm.traces[parent].ir[r].op == IR_CNEW { r = vm.traces[parent].ir[r].a.to_u64() }
+        if x.k >= PARTS && got.len() > 0 { r = got[x.k - PARTS].to_u64() }
         if r == 0 && !within && x.k < 256 && !dead[x.k] {
             // Not changed since that came in; still in its register if nothing else ever was there.
             for k in 1..from { let y = vm.traces[parent].ir[k]; if y.op == IR_SLOT && y.k == x.k { r = k } }
@@ -2432,15 +2431,69 @@ priv fn nested(ir: Vec<Ins>, snaps: Vec<Snap>, snap: u32) -> bool {
     let n = snaps[snap].levels.len()
     n > 0 && snaps[snap].levels[n - 1].base <= 256 && ir[snaps[snap].at].op != IR_LOOP && !makes(ir, snaps, snap)
 }
-/// Whether all that has to be made for a snapshot is C data with one number or address, and code can go on from there: that gets
-/// the numbers, in the slots of the C data, and may never have to make it.
+/// Whether what has to be made for a snapshot can be left to the code that goes on from there: that gets the parts in
+/// slots of their own, from `PARTS` on, and may never have to make it.
 priv fn bare(ir: Vec<Ins>, snaps: Vec<Snap>, snap: u32) -> bool {
     let n = snaps[snap].levels.len()
     let op = ir[snaps[snap].at].op
-    if (n > 0 && snaps[snap].levels[n - 1].base > 256) || op == IR_LOOP || op == IR_LINK || op == IR_POP { return false }
-    let any = false
-    for (_, r) in snaps[snap].slots { let op = ir[r].op; if op == IR_NEW || op == IR_SNEW { return false }; if op == IR_CNEW { any = true } }
-    any
+    (n == 0 || snaps[snap].levels[n - 1].base.to_u64() + 256 <= PARTS) && op != IR_LOOP && op != IR_LINK && op != IR_POP && makes(ir, snaps, snap) && parts(ir, snaps, snap).len() <= 100
+}
+/// The values in what has to be made for a snapshot, other than constants.
+priv fn parts(ir: Vec<Ins>, snaps: Vec<Snap>, snap: u32) -> Vec<u32> {
+    let all: Vec<u32> = []
+    let left: Vec<u32> = []
+    for (_, r) in snaps[snap].slots { if unmade(ir[r].op) { left.push(r) } }
+    let k: u64 = 0
+    while k < left.len() {
+        let r = left[k]
+        k += 1
+        let x = ir[r]
+        let has: Vec<u32> = []
+        if x.op == IR_CNEW { has.push(x.a) }
+        else if x.op == IR_SNEW { has.push(x.a); has.push(ir[x.b].a); has.push(ir[x.b].b) }
+        else { for i in r + 1..snaps[snap].at { let y = ir[i]; if y.op == IR_STORE && ir[y.a].op == IR_NEWKEY && ir[y.a].a == r { has.push(y.b) } } }
+        for h in has {
+            let to_make = unmade(ir[h].op)
+            if ir[h].op == IR_K || (to_make && left.contains(h)) || (!to_make && all.contains(h)) { continue }
+            if to_make { left.push(h) } else { all.push(h) }
+        }
+    }
+    all
+}
+priv fn unmade(op: u8) -> bool { op == IR_NEW || op == IR_SNEW || op == IR_CNEW }
+/// `r` of loop `t`, which has to be made for the way out at `limit`, once more for the code after it, or one of its `parts`.
+fn Vm.again(mut vm: Vm, t: u64, limit: u32, r: u32, parts: Vec<u32>, mut made: Vec<(u32, u32)>) -> u32 {
+    for (was, is) in made { if was == r { return is } }
+    let x = vm.traces[t].ir[r]
+    let c: u32 = 0
+    if x.op == IR_K { return vm.tr.k(Value { tag: x.t.to_u32(), bits: x.k }) }
+    if !unmade(x.op) {
+        let k: u64 = 0
+        while parts[k] != r { k += 1 }
+        c = vm.tr.emit(IR_SLOT, x.t.to_u32(), 0, 0, PARTS + k)
+    } else if x.op == IR_CNEW {
+        let v = vm.again(t, limit, x.a, parts, mut made)
+        c = vm.tr.raw(IR_CNEW, UDATA, v, 0, x.k)
+    } else if x.op == IR_SNEW {
+        let span = vm.traces[t].ir[x.b]
+        let s = vm.again(t, limit, x.a, parts, mut made)
+        let from = vm.again(t, limit, span.a, parts, mut made)
+        let n = vm.again(t, limit, span.b, parts, mut made)
+        let y = vm.tr.emit(IR_SPAN, 0, from, n, 0)
+        c = vm.tr.emit(IR_SNEW, STR, s, y, 0)
+    } else {
+        let keys: Vec<(u32, u32)> = []
+        c = vm.tr.raw(IR_NEW, x.t.to_u32(), 0, 0, x.k)
+        for i in r + 1..limit {
+            let y = vm.traces[t].ir[i]
+            if y.op == IR_NEWKEY && y.a == r { let key = vm.tr.raw(IR_NEWKEY, y.t.to_u32(), c, 0, y.k); keys.push((i, key)) }
+            if y.op == IR_SETMETA && y.a == r { let m = vm.again(t, limit, y.b, parts, mut made); let _ = vm.tr.raw(IR_SETMETA, y.t.to_u32(), c, m, y.k) }
+            if y.op != IR_STORE { continue }
+            for (was, key) in keys { if was == y.a { let v = vm.again(t, limit, y.b, parts, mut made); let _ = vm.tr.raw(IR_STORE, y.t.to_u32(), key, v, y.k); break } }
+        }
+    }
+    made.push((r, c))
+    c
 }
 /// Whether machine code can make the frames for that: not the one for a `pcall`.
 priv fn framed(s: Snap) -> bool {
@@ -2477,8 +2530,8 @@ priv fn simple(ir: Vec<Ins>, snaps: Vec<Snap>, snap: u32) -> bool {
 priv fn Out.put_slots(mut o: Out, s: Snap) {
     for n in 0..s.slots.len() {
         let (slot, r) = s.slots[n]
-        // Only for code that knows of it, see `bare`.
-        if o.ir[r].op == IR_CNEW { r = o.ir[r].a }
+        // That is left to the code that goes on, see `bare`.
+        if unmade(o.ir[r].op) { continue }
         let y = o.ir[r]
         if y.op == IR_SLOT && y.k == slot.to_u64() && !o.goes[r] { continue }
         o.store(r, RBP, slot_at(slot.to_u64()))

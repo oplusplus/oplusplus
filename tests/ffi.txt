@@ -470,3 +470,4 @@ attempt to perform arithmetic on 'void *' and 'void *'
 ok
 2	true	own -	own +	true
 2	true	own -	own +	true
+22620	610LL	true	0

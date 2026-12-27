@@ -219,6 +219,8 @@ pub struct Trace {
     pub nested: bool
     /// How many instructions it had before anything was recorded: 1, and what it began with, see `Vm.trace_side`.
     pub first: u64
+    /// The slots with what the loop before it has not made, and that.
+    pub brought: Vec<(u32, u32)>
     /// The upvalues whose values are constants in it.
     pub fixed: Vec<u32>
     /// How many bytes a list element takes: 16, or 8 when packed.
@@ -234,7 +236,7 @@ pub struct Trace {
     pub asks: (u32, u32)
 }
 
-pub fn Trace.new() -> Trace { Trace { on: false, head: 0, base: 0, depth: 0, ir: [], last: [], prev: [], snaps: [], now: [], levels: [], pc: 0, open: 0, wait: 0, want: 0, why: "", loop_at: 0, from: 0, own: true, protos: [], inner: [], sure: [], ahead: (0, 0), floats: [], need: [], lost: NONE.to_u64(), old: false, mixed: false, nested: false, first: 1, rounds: [], choice: 0, fixed: [], unit: 16, index: [], bounds: [], big: false, ask: VNIL, asks: (0, 0) } }
+pub fn Trace.new() -> Trace { Trace { on: false, head: 0, base: 0, depth: 0, ir: [], last: [], prev: [], snaps: [], now: [], levels: [], pc: 0, open: 0, wait: 0, want: 0, why: "", loop_at: 0, from: 0, own: true, protos: [], inner: [], sure: [], ahead: (0, 0), floats: [], need: [], lost: NONE.to_u64(), old: false, mixed: false, nested: false, first: 1, brought: [], rounds: [], choice: 0, fixed: [], unit: 16, index: [], bounds: [], big: false, ask: VNIL, asks: (0, 0) } }
 
 priv fn guards(op: u8) -> bool { op == IR_MAKE || op == IR_BOX || op == IR_FROM || op == IR_POP || op == IR_QUIET || op == IR_GONE || op == IR_CDATA || op == IR_TRUNC || op == IR_TOBIT || op == IR_CHR || op == IR_FITS || op == IR_SLOT || (op >= IR_LT && op <= IR_META) || op == IR_LOAD || op == IR_UP || op == IR_PROTO || op == IR_UPIS || op == IR_LOOP || op == IR_LINK || op == IR_PUSH || op == IR_CAP || op == IR_BOUND || op == IR_AMONG || op == IR_OFS || op == IR_THERE || op == IR_NODES || op == IR_WITHIN || op == IR_BASE || op == IR_DEPTH || op == IR_LEN || op == IR_SETUP || op == IR_FLOOR || op == IR_CEIL || op == IR_FIND || (op >= IR_STEP && op <= IR_KEY) }
 
@@ -2848,8 +2850,25 @@ fn Vm.rec_enter(mut vm: Vm, fun: Value, r: u32, args: Vec<u32>, level: Level) {
     while x < vm.hot[p].params.to_u64() { vm.tr.set(to + 1 + x, nil); x += 1 }
 }
 
+/// Whether `is` can stand for `was`, which came in parts, in the next round, and what the parts are then.
+fn Trace.next_parts(t: Trace, was: u32, is: u32, mut ends: Vec<(u32, u32)>) -> bool {
+    let (x, y) = (t.ir[was], t.ir[is])
+    if x.op == IR_SLOT && x.k >= PARTS {
+        for (part, end) in ends { if part == was { return end == is } }
+        ends.push((was, is))
+        return x.t == y.t
+    }
+    if was == is && x.op == IR_K { return true }
+    if x.op != y.op || x.t != y.t || x.k != y.k { return false }
+    if x.op == IR_CNEW { return t.next_parts(x.a, y.a, mut ends) }
+    x.op == IR_SNEW && t.next_parts(x.a, y.a, mut ends) && t.next_parts(t.ir[x.b].a, t.ir[y.b].a, mut ends) && t.next_parts(t.ir[x.b].b, t.ir[y.b].b, mut ends)
+}
 /// Back at the start: the recorded round goes through `emit` again, with what it left in the slots.
 fn Trace.close(mut t: Trace) {
+    let ends: Vec<(u32, u32)> = []
+    // A table would be made anew each round.
+    for i in 1..t.first { if t.ir[i].op == IR_NEW { t.stop("a table comes in"); return } }
+    for (slot, r) in t.brought { if !t.next_parts(r, t.now[slot], mut ends) { t.stop("what comes in changes"); return } }
     t.on = false
     if t.old {
         // A float that comes round as a whole number stays one.
@@ -2877,6 +2896,7 @@ fn Trace.close(mut t: Trace) {
         if i >= t.ahead.0 && i < t.ahead.1 { continue }
         // Only if it is the same list or string in the next round.
         if x.op == IR_BOUND || x.op == IR_WITHIN { let done = false; for s in t.sure { if s.to_u64() == i && sub[x.a] == x.a { done = true } }; if done { continue } }
+        if x.op == IR_SLOT && x.k >= PARTS { for (part, end) in ends { if part.to_u64() == i { sub[i] = end } }; continue }
         if x.op == IR_SLOT { sub[i] = if x.k < end.len() && end[x.k] != 0 { end[x.k] } else { i.to_u32() }
             if t.ir[sub[i]].t != x.t { if t.old && x.t.to_u32() == INT && t.ir[sub[i]].t.to_u32() == FLT { t.lost = x.k }; t.stop("a variable's type changes"); return }
             continue

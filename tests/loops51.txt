@@ -2332,3 +2332,10 @@ text	function	true	true	13775	31375
 5	89505	nil
 5	30630	nil
 102900
+strings	25418
+tables	1	401000
+tables	2	201002
+tables	3	134004
+tables	4	101006
+tables	5	81008
+objects	120757	581	true	2

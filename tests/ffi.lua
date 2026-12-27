@@ -401,3 +401,18 @@ do -- the distance between pointers and their order, in the interpreter and in l
   local m = ffi.new(ffi.typeof("$[4]", M))
   for i = 1, 100 do local r = (m + 3) - (m + 1) local l = m + 1 < m + 2 if i % 50 == 0 then print(r, l, m[0] - m[1], m[0] + 1, (m + 1) - 1 == m + 0) end end
 end
+
+-- C data that a loop has not made when it is left goes on as its number or address.
+do
+  local a = ffi.new("int[?]", 64) for i = 0, 63 do a[i] = i * 7 % 13 end
+  local n, keep = 0, {}
+  for i = 1, 300 do
+    local q, e = a + i % 5, a + 40
+    while q < e do if q[0] > 6 then n = n + q[0] q = q + 1 else q = q + 3 end end
+    n = n + (e - q)
+    local z = a + i % 4 keep[1], keep[2] = z, z
+    if i % 3 == 0 then n = n + (rawequal(keep[1], keep[2]) and 3 or 1000000) end
+    local w = 5LL + i if i % 2 == 0 then w = w * 2 end keep[3] = w
+  end
+  print(n, tostring(keep[3]), keep[1] == a + 0, keep[1] - a)
+end
