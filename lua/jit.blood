@@ -59,15 +59,17 @@ pub const KINDS: u64 = 135
 pub const JOINS: u64 = 147
 /// Where compiled code finds the numbers in C data: see `loop_spot` of native/ffi.c. Two words for each of 64.
 pub const SPOTS: u64 = 310
+/// In `Vm.area`: how many free userdata loops can make C data from, and in the 32 words after it which ones. See `Vm.more_boxes`.
+pub const BOXES: u64 = 438
 /// In `Vm.area`: a node of no table, for a nil that is stored where nothing is.
 priv const NOWHERE: i64 = VM_AREA + 275 * 8
-pub const VM_CONT: i64 = 4192
-pub const VM_HITS: i64 = 4216
-pub const VM_SIDE: i64 = 4240
+pub const VM_CONT: i64 = 4456
+pub const VM_HITS: i64 = 4480
+pub const VM_SIDE: i64 = 4504
 /// The userdata, of 64 bytes each.
-pub const VM_UDS: i64 = 4288
-pub const VM_ENTS: i64 = 4312
-pub const VM_BLOB: i64 = 4336
+pub const VM_UDS: i64 = 4552
+pub const VM_ENTS: i64 = 4576
+pub const VM_BLOB: i64 = 4600
 pub const VM_DONE: i64 = 32
 /// The highest `rbp` and `r14` that leave room.
 pub const VM_STACK_LIMIT: i64 = 16

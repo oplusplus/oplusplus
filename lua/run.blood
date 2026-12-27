@@ -269,7 +269,7 @@ pub fn Vm.go_on(mut vm: Vm, from0: u64) -> u32 needs { Sys } fails { Throw } {
         vm.x.frames.reserve(8)
         Native.enter(mut vm, vm.jc[0] + at.to_u64())
         if vm.jc[4] != 0 { vm.jc[4] = 0; return 1 }
-        if vm.area[0] != 0 { return vm.machine_event() }
+        if vm.area[0] != 0 { return vm.left_loop()? }
     }
 }
 

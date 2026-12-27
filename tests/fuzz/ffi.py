@@ -72,14 +72,23 @@ def stmt(d=0):
         f'ffi.cast("const {kinds[j]} *", p{j}) + {pick(["i % 6", "1"])}'])
     c += [lambda: f'n = n + ({near()} - ({near()}))', lambda: f'if {near()} {pick(["<", "<=", ">", ">="])} {near()} then n = n + 1 end',
         lambda: f'do local q, e = p{j} + i % 3, a{j} + {R.randint(3, 16)} while q < e do m = m + tonumber(q[0]) % 7 q = q + {R.randint(1, 3)} end n = n + (e - q) end']
+    # C data that is there on both ways after a condition, goes round, or is kept where the loop's own code does not have it.
+    some = lambda: pick([near(), f'sa[{index()} % 8]', wide(1), f'ffi.new("int64_t", {pick(["i", "n"])})', 'v', 't.to', f'sa + i % 7'])
+    if d < 2: c += [lambda: f'local z = {some()} if {cond()} then {stmt(d+1)} {pick(["", "n = n + 1", "kept = z"])} else {stmt(d+1)} end {pick(["kept = z", "keep[i % 5 + 1] = z", "kept = z", "m = m + (rawequal(z, kept) and 1 or 0)", ""])}',
+        lambda: f'if {cond()} then g = g + {pick(["1", "i % 3"])} {pick(["", "w = w + 1"])} else {pick(["g = " + chr(97) + "1 + 0", "g = g - 1", stmt(d+1)])} end if g - a1 > 12 or g < a1 then g = a1 + 0 end m = m + tonumber(g[0]) % 5',
+        lambda: f'local z = keep[{pick(["i % 5 + 1", "2"])}] if z ~= nil and {cond()} then kept = z end n = n + (rawequal(z, kept) and 1 or 2)',
+        lambda: f'local z = {some()} keep[1], keep[2] = z, z if {cond()} then n = n + (rawequal(keep[1], keep[2]) and 3 or 0) end',
+        lambda: f'local z = way({cond()}, {some()}, {some()}) {pick(["kept = z", "kept = z", "keep[3] = z"])}'] * 2
     if d < 2: c += [lambda: f'if {cond()} then {stmt(d+1)} else {stmt(d+1)} end'] * 3
     return pick(c)()
 p('local int64 = ffi.typeof "int64_t" local T0, T1, T2, T3, T4, T5 = ffi.typeof "int8_t", ffi.typeof "uint8_t", ffi.typeof "int16_t", ffi.typeof "uint16_t", ffi.typeof "int32_t", ffi.typeof "uint32_t"')
-p('local last')
+p('local last, kept local keep, g = {}, a1 + 0')
+p('local function way(x, y, z) if x then return y end return z end')
 p('local function show(...) local r = {...} for i = 1, select("#", ...) do local x = r[i] if tostring(x):find "^cdata<%w+ ?%w*>" and tonumber(x) then x = tonumber(x) end if type(x) == "number" then x = ("%.10g"):format(x) if x:find "nan" then x = "nan" end end io.write(tostring(x), " ") end print() end')
 p('local function state() show(n, m, w, u, v.x, v.y, ffi.string(str))')
 p('  show(%s)' % ', '.join(f's.{n}, t["in"].{n}' for n, _ in fields))
 p('  if last then show(%s) end' % ', '.join(f'last.{n}' for n, _ in fields))
+p('  for i = 0, 3 do local z = keep[i] or kept or 0 show(type(z), type(z) == "cdata" and tostring(ffi.typeof(z)):gsub("struct %d+", "struct"), type(z) == "cdata" and tonumber(z)) end show(tostring(g - a1))')
 p('  for i = 0, 7 do show(%s) end' % ', '.join(f'sa[i].{n}' for n, _ in fields))
 p('  for i = 0, 15 do show(a0[i], a1[i], a2[i], t.n[i % 4], b.f[i], b[i + 8]) end end')
 for _ in range(3):

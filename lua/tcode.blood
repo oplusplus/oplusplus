@@ -1304,6 +1304,36 @@ priv fn Out.one(mut o: Out, i: u64) {
             o.j.ri(false, X_ADD, d, 1)
             o.keep(i, d, false)
         }
+        IR_BOX => {
+            // As `Vm.new_udata` does it, with one of those that `Vm.more_boxes` got.
+            if o.at[i] == 0 { return }
+            let out = x.snap | UNCOUNTED
+            o.j.ld(RAX, RBX, VM_FRESH)
+            o.j.rm(true, X_CMP, RAX, RBX, VM_LIMIT)
+            o.leave(CC_A, out)
+            o.j.ldw(RCX, RBX, area(BOXES))
+            o.j.ri(false, X_SUB, RCX, 1)
+            o.leave(CC_B, out)
+            o.j.stw(RBX, area(BOXES), RCX)
+            o.j.lea(RDX, RBX, area(BOXES + 1))
+            o.j.mx(0, false, 0x8b, RDX, RDX, RCX, 2)
+            o.j.mov(RCX, RDX)
+            o.j.shift(true, 4, RCX, 6)
+            o.j.rm(true, X_ADD, RCX, RBX, VM_UDS)
+            o.store(x.a, RCX, 8)
+            o.j.movi(RAX, 0)
+            o.j.st(RCX, 16, RAX)
+            o.j.stwi(RCX, 0, UD_CDATA.to_i64())
+            o.j.stwi(RCX, 24, (x.k & 0xffffffff).to_i64())
+            // Its mark, and that it is in use.
+            o.j.m(0, false, 0x0fb6, RAX, RBX, VM_BORN)
+            o.j.ri(false, X_ADD, RAX, 256)
+            o.j.stw(RCX, 56, RAX)
+            o.j.mi(true, X_ADD, RBX, VM_FRESH, 100)
+            let d = o.dest(i, RDX)
+            if d != RDX { o.j.mov(d, RDX) }
+            o.keep(i, d, false)
+        }
         IR_CDATA => {
             let a = o.gpr(x.a, RAX)
             let d = o.dest(i, RAX)
@@ -1882,6 +1912,26 @@ pub fn Vm.trace_side(mut vm: Vm, i: u32, fi: u64) needs { Native } {
         vm.tr.protos = vm.traces[t].protos.clone()
     }
     vm.tr.mixed = vm.mode.old && (now_mixed || vm.traces[t].mixed)
+    vm.tr.open = vm.traces[t].snaps[s].open
+    // C data that the loop has not made comes as its number or address, see `bare`.
+    if bare(vm.traces[t].ir, vm.traces[t].snaps, s) {
+        let made: Vec<(u32, u32)> = []
+        for n in 0..vm.traces[t].snaps[s].slots.len() {
+            let (slot, r) = vm.traces[t].snaps[s].slots[n]
+            let x = vm.traces[t].ir[r]
+            if x.op != IR_CNEW { continue }
+            let c: u32 = 0
+            for (was, is) in made { if was == r { c = is } }
+            if c == 0 {
+                let y = vm.traces[t].ir[x.a]
+                let v = if y.op == IR_K { vm.tr.k(Value { tag: y.t.to_u32(), bits: y.k }) } else { vm.tr.emit(IR_SLOT, y.t.to_u32(), 0, 0, slot.to_u64()) }
+                c = vm.tr.emit(IR_CNEW, UDATA, v, 0, x.k)
+                made.push((r, c))
+            }
+            vm.tr.set(slot.to_u64(), c)
+        }
+        vm.tr.first = vm.tr.ir.len()
+    }
     // A variable has another type now, which it probably keeps.
     vm.tr.own = !calls && guard == IR_SLOT && pc == vm.traces[t].head && vm.side_tries[i] == 0
 }
@@ -2135,6 +2185,7 @@ pub fn Vm.trace_compile(mut vm: Vm) needs { Native } {
             if simple(vm.tr.ir, vm.tr.snaps, snap) {
                 o.put_slots(vm.tr.snaps[snap])
                 o.give_back()
+                o.put_open(vm.tr.snaps[snap])
                 o.j.far(0xe9, vm.jat[vm.tr.pc].to_u64())
             } else if nested(vm.tr.ir, vm.tr.snaps, snap) && framed(vm.tr.snaps[snap]) {
                 let l = o.way(snap)
@@ -2204,7 +2255,8 @@ pub fn Vm.trace_compile(mut vm: Vm) needs { Native } {
         }
         if plain(vm.tr.ir, vm.tr.snaps, snap) {
             o.put_slots(vm.tr.snaps[snap])
-                o.give_back()
+            o.give_back()
+            o.put_open(vm.tr.snaps[snap])
             if which == snap {
                 let slot = (hits + snap).to_i64() * 4
                 o.j.ld(RCX, RBX, VM_SIDE)
@@ -2229,7 +2281,8 @@ pub fn Vm.trace_compile(mut vm: Vm) needs { Native } {
             o.j.jmp(go)
             continue
         }
-        if which == snap && nested(vm.tr.ir, vm.tr.snaps, snap) {
+        let raw = bare(vm.tr.ir, vm.tr.snaps, snap)
+        if which == snap && (raw || nested(vm.tr.ir, vm.tr.snaps, snap)) {
             let slot = (hits + snap).to_i64() * 4
             let none = o.j.label(); let far = o.j.label(); let hot = o.j.label()
             if vm.tr.ir[vm.tr.snaps[snap].at].op != IR_LINK {
@@ -2242,13 +2295,14 @@ pub fn Vm.trace_compile(mut vm: Vm) needs { Native } {
                 o.j.ld(RCX, RBX, VM_SIDE)
                 o.j.ldw(RCX, RCX, slot)
                 o.give_back()
+                o.put_open(vm.tr.snaps[snap])
                 o.j.jmp(there)
                 o.j.bind(none)
                 o.j.ld(RCX, RBX, VM_HITS)
                 o.j.mi(false, X_ADD, RCX, slot, 1)
                 o.j.jcc(CC_E, hot)
             }
-            if framed(vm.tr.snaps[snap]) {
+            if !raw && framed(vm.tr.snaps[snap]) {
                 // On in the code of the function that it was called in, which returns to the code of the loop's own.
                 let n = vm.tr.snaps[snap].levels.len()
                 if o.took() { o.j.ld(RAX, RBX, area(KEEP)) } else { o.j.mov(RAX, R14) }
@@ -2260,6 +2314,7 @@ pub fn Vm.trace_compile(mut vm: Vm) needs { Native } {
                 o.j.jcc(CC_A, far)
                 o.put_slots(vm.tr.snaps[snap])
                 o.give_back()
+                o.put_open(vm.tr.snaps[snap])
                 o.j.ldw(R9, R14, F_BASE)
                 for k in 0..n {
                     let l = vm.tr.snaps[snap].levels[k]
@@ -2333,7 +2388,7 @@ fn Vm.given(mut vm: Vm, parent: u64) -> Vec<u8> {
     let n = vm.traces[parent].ir.len()
     let calls = false
     let within = vm.tr.nested
-    if !within && !plain(vm.traces[parent].ir, vm.traces[parent].snaps, s) { return given }
+    if !within && !plain(vm.traces[parent].ir, vm.traces[parent].snaps, s) && !bare(vm.traces[parent].ir, vm.traces[parent].snaps, s) { return given }
     for k in 1..n { if runs_c(vm.traces[parent].ir[k].op) { calls = true } }
     for i in 1..vm.tr.ir.len() {
         let x = vm.tr.ir[i]
@@ -2341,6 +2396,7 @@ fn Vm.given(mut vm: Vm, parent: u64) -> Vec<u8> {
         let r: u64 = 0
         let sure = true
         for k in 0..vm.traces[parent].snaps[s].slots.len() { let (slot, v) = vm.traces[parent].snaps[s].slots[k]; if slot.to_u64() == x.k { r = v.to_u64() } }
+        if vm.traces[parent].ir[r].op == IR_CNEW { r = vm.traces[parent].ir[r].a.to_u64() }
         if r == 0 && !within && x.k < 256 && !dead[x.k] {
             // Not changed since that came in; still in its register if nothing else ever was there.
             for k in 1..from { let y = vm.traces[parent].ir[k]; if y.op == IR_SLOT && y.k == x.k { r = k } }
@@ -2374,7 +2430,17 @@ priv fn plain(ir: Vec<Ins>, snaps: Vec<Snap>, snap: u32) -> bool {
 /// them until it leaves. The stack always has room for 512 slots from a function's first one.
 priv fn nested(ir: Vec<Ins>, snaps: Vec<Snap>, snap: u32) -> bool {
     let n = snaps[snap].levels.len()
-    n > 0 && snaps[snap].levels[n - 1].base <= 256 && snaps[snap].open == 0 && ir[snaps[snap].at].op != IR_LOOP && !makes(ir, snaps, snap)
+    n > 0 && snaps[snap].levels[n - 1].base <= 256 && ir[snaps[snap].at].op != IR_LOOP && !makes(ir, snaps, snap)
+}
+/// Whether all that has to be made for a snapshot is C data with one number or address, and code can go on from there: that gets
+/// the numbers, in the slots of the C data, and may never have to make it.
+priv fn bare(ir: Vec<Ins>, snaps: Vec<Snap>, snap: u32) -> bool {
+    let n = snaps[snap].levels.len()
+    let op = ir[snaps[snap].at].op
+    if (n > 0 && snaps[snap].levels[n - 1].base > 256) || op == IR_LOOP || op == IR_LINK || op == IR_POP { return false }
+    let any = false
+    for (_, r) in snaps[snap].slots { let op = ir[r].op; if op == IR_NEW || op == IR_SNEW { return false }; if op == IR_CNEW { any = true } }
+    any
 }
 /// Whether machine code can make the frames for that: not the one for a `pcall`.
 priv fn framed(s: Snap) -> bool {
@@ -2405,17 +2471,26 @@ priv fn makes(ir: Vec<Ins>, snaps: Vec<Snap>, snap: u32) -> bool {
     false
 }
 priv fn simple(ir: Vec<Ins>, snaps: Vec<Snap>, snap: u32) -> bool {
-    snaps[snap].levels.len() == 0 && snaps[snap].open == 0 && !makes(ir, snaps, snap)
+    snaps[snap].levels.len() == 0 && !makes(ir, snaps, snap)
 }
 /// Puts on the stack what a snapshot has there.
 priv fn Out.put_slots(mut o: Out, s: Snap) {
     for n in 0..s.slots.len() {
         let (slot, r) = s.slots[n]
+        // Only for code that knows of it, see `bare`.
+        if o.ir[r].op == IR_CNEW { r = o.ir[r].a }
         let y = o.ir[r]
         if y.op == IR_SLOT && y.k == slot.to_u64() && !o.goes[r] { continue }
         o.store(r, RBP, slot_at(slot.to_u64()))
         o.j.stwi(RBP, slot_at(slot.to_u64()) + 8, y.t.to_i64())
     }
+}
+/// Where an open list of values ends, for what takes it from the stack. r14 has to be the frame.
+priv fn Out.put_open(mut o: Out, s: Snap) {
+    if s.open == 0 { return }
+    o.j.ldw(RAX, R14, F_BASE)
+    o.j.ri(true, X_ADD, RAX, s.open.to_i64())
+    o.j.st(RBX, VM_TOP, RAX)
 }
 fn Trace.take_snaps(mut t: Trace) -> Vec<Snap> { let s: Vec<Snap> = []; std.mem.swap(mut s, mut t.snaps); s }
 
@@ -2428,7 +2503,13 @@ fn Vm.trace_value(mut vm: Vm, id: u64, r: u32, limit: u32, mut made: Vec<(u32, u
         let more = if x.b == 0 { 0i64 } else { vm.trace_value(id, x.b, limit, mut made).bits.to_i64() }
         return Value.int((vm.trace_value(id, x.a, limit, mut made).bits.to_i64() >> (if vm.jit.packed { 3 } else { 4 })) + 1 + more)
     }
-    if x.op == IR_CNEW { let v = vm.trace_value(id, x.a, limit, mut made); return vm.new_udata(UD_CDATA, v.bits, x.k.to_u32()) }
+    if x.op == IR_CNEW {
+        // In two variables it is one object.
+        for k in 0..made.len() { if made[k].0 == r { return Value.obj(UDATA, made[k].1) } }
+        let v = vm.new_udata(UD_CDATA, vm.trace_value(id, x.a, limit, mut made).bits, x.k.to_u32())
+        made.push((r, v.bits.to_u32()))
+        return v
+    }
     if x.op == IR_SNEW {
         let s = vm.trace_value(id, x.a, limit, mut made)
         let from = vm.trace_value(id, vm.traces[id].ir[x.b].a, limit, mut made).bits
@@ -2469,6 +2550,18 @@ fn Vm.trace_value(mut vm: Vm, id: u64, r: u32, limit: u32, mut made: Vec<(u32, u
     Value.obj(TAB, t)
 }
 
+/// More userdata from which loops can make C data, once there are none left.
+fn Vm.more_boxes(mut vm: Vm) {
+    if vm.area[BOXES] != 0 { return }
+    for i in 0..64 {
+        let id = vm.uds.len().to_u32()
+        if vm.free_uds.len() > 0 { id = vm.free_uds[vm.free_uds.len() - 1]; vm.free_uds.truncate(vm.free_uds.len() - 1) }
+        else { vm.uds.push(Udata { kind: UD_CDATA, data: 0, size: 0, meta: 0, user: [], mark: 0, live: false, fin: false }) }
+        let at = BOXES + 1 + i / 2
+        vm.area[at] = if i % 2 == 0 { id.to_u64() } else { vm.area[at] | id.to_u64() << 32 }
+    }
+    vm.area[BOXES] = 64
+}
 /// Machine code left loop `n` >> 16 at its snapshot number `n` & 0xffff: everything as the interpreter has it there.
 pub fn Vm.trace_exit(mut vm: Vm, n: u64) needs { Native } {
     let id = n >> 16
@@ -2477,6 +2570,7 @@ pub fn Vm.trace_exit(mut vm: Vm, n: u64) needs { Native } {
     let base = vm.x.frames[fi].base.to_u64()
     let made: Vec<(u32, u32)> = []
     let limit = vm.traces[id].snaps[snap].at
+    if vm.traces[id].ir[limit].op == IR_BOX { vm.more_boxes() }
     let calls = vm.traces[id].snaps[snap].levels.len()
     // The functions that it called in the loop did not ask for room yet.
     if calls > 0 { let l = vm.traces[id].snaps[snap].levels[calls - 1]; vm.stretch(base + l.base.to_u64() + 512) }
