@@ -79,10 +79,17 @@ def stmt(d=0):
         lambda: f'local z = keep[{pick(["i % 5 + 1", "2"])}] if z ~= nil and {cond()} then kept = z end n = n + (rawequal(z, kept) and 1 or 2)',
         lambda: f'local z = {some()} keep[1], keep[2] = z, z if {cond()} then n = n + (rawequal(keep[1], keep[2]) and 3 or 0) end',
         lambda: f'local z = way({cond()}, {some()}, {some()}) {pick(["kept = z", "kept = z", "keep[3] = z"])}'] * 2
+    # Small functions that see C data of several types.
+    c += [lambda: f'm = m + (tonumber(get({pick([f"a{j}", f"p{j}", "t.n"])}, ({index()}) % 4)) or 0) % 7', lambda: f'm = m + (tonumber(get({pick(["s", "t.to", "sa[i % 8]", "last or s"])}, "{f}")) or 0) % 7',
+        lambda: f'set({pick([f"a{j}", f"p{j}"])}, {index()}, {small()})', lambda: f'set({pick(["s", "sa[n % 8]"])}, "{f}", {wide(1) if is_wide(t) else small()})',
+        lambda: f'local z = add({pick([near(), wide(1), "i"])}, {pick(["i % 3", "2", "1LL"])}) {pick(["kept = z", "keep[2] = z", "m = m + (tonumber(z) or 0) % 5"])}',
+        lambda: f'move(sa, {pick(["i % 8", "n % 8"])}, sa, {pick(["i % 3", "2"])})', lambda: f'local z = keys[{pick(["nil", "s", "kept", "i % 3", "i % 2 == 0"])}] m = m + (z or 1)']
     if d < 2: c += [lambda: f'if {cond()} then {stmt(d+1)} else {stmt(d+1)} end'] * 3
     return pick(c)()
 p('local int64 = ffi.typeof "int64_t" local T0, T1, T2, T3, T4, T5 = ffi.typeof "int8_t", ffi.typeof "uint8_t", ffi.typeof "int16_t", ffi.typeof "uint16_t", ffi.typeof "int32_t", ffi.typeof "uint32_t"')
 p('local last, kept local keep, g = {}, a1 + 0')
+p('local function get(x, k) return x[k] end local function set(x, k, y) x[k] = y end local function add(x, y) return x + y end local function move(x, i, y, k) x[i] = y[k] end')
+p('local keys = { [s] = 5, [true] = 6, [2] = 7 }')
 p('local function way(x, y, z) if x then return y end return z end')
 p('local function show(...) local r = {...} for i = 1, select("#", ...) do local x = r[i] if tostring(x):find "^cdata<%w+ ?%w*>" and tonumber(x) then x = tonumber(x) end if type(x) == "number" then x = ("%.10g"):format(x) if x:find "nan" then x = "nan" end end io.write(tostring(x), " ") end print() end')
 p('local function state() show(n, m, w, u, v.x, v.y, ffi.string(str))')
@@ -93,6 +100,8 @@ p('  for i = 0, 7 do show(%s) end' % ', '.join(f'sa[i].{n}' for n, _ in fields))
 p('  for i = 0, 15 do show(a0[i], a1[i], a2[i], t.n[i % 4], b.f[i], b[i + 8]) end end')
 for _ in range(3):
     body = ' '.join(stmt() for _ in range(R.randint(1, 5)))
-    if chance(.5): p(f'local function f(k) for i = 1, k do {body} end end f(60) f({R.randint(100, 400)}) state()')
+    # Without a loop only functions are compiled.
+    if chance(.4): p(f'local function f(i) {body} end local function go(i, k) if i <= k then f(i) return go(i + 1, k) end end go(1, 60) go(1, {R.randint(100, 400)}) state()')
+    elif chance(.5): p(f'local function f(k) for i = 1, k do {body} end end f(60) f({R.randint(100, 400)}) state()')
     else: p(f'for i = 1, {R.randint(150, 500)} do {body} end state()')
 print('\n'.join(out))

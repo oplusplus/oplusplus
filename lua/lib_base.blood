@@ -319,7 +319,7 @@ fn Vm.b_select(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
 fn Vm.b_tonumber(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     if vm.arg(a, 2).none_or_nil() {
         let v = vm.need_any(a, 1)?
-        if vm.is_cdata(v) { let f = vm.ffi_hook("tonumber")?; let x = vm.call1(f, v, VNIL)?; return vm.ret(a, x) }
+        if vm.is_cdata(v) { let n = vm.c_number_in(v); if !n.is_nil() { return vm.ret(a, n) }; let f = vm.ffi_hook("tonumber")?; let x = vm.call1(f, v, VNIL)?; return vm.ret(a, x) }
         return vm.ret(a, vm.to_num(v))
     }
     let base = vm.need_int(a, 2)?

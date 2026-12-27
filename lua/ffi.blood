@@ -258,6 +258,8 @@ fn Vm.ffi(mut vm: Vm, a: Args, op: u32) -> u64 needs { Sys } fails { Throw } {
             let t = vm.c_type(vm.arg(a, 1))
             // Any pointer can be made of a string by a cast.
             if t != 0 && a.n >= 2 && vm.arg(a, 2).tag == STR && vm.t.v[t].get_int(C_POINTER).tag == TRUE { let v = vm.text_pointer(vm.arg(a, 2).bits, t); return vm.ret(a, v) }
+            // As `int32_t(x)`.
+            if t != 0 && a.n >= 2 && vm.small_type(t) != 0 && vm.arg(a, 2).is_num() { let v = vm.c_make(t, Args { base: a.base + 1, n: 1 })?; if !v.is_nil() { return vm.ret(a, v) } }
             if t != 0 && a.n >= 2 { if vm.c_cast(t, vm.arg(a, 2)) is .Some(x) { let v = if vm.is_cdata(vm.arg(a, 2)) && vm.uds[vm.arg(a, 2).bits].meta == t { vm.arg(a, 2) } else { vm.new_udata(UD_CDATA, x, t) }; return vm.ret(a, v) } }
             vm.c_slow(a, "cast")?
         }
@@ -410,7 +412,10 @@ pub struct Spot { pub code: u64, pub kind: u32, pub how: u32, pub fixed: bool, p
 /// Element or field `key` of C data `v`.
 pub fn Vm.spot(vm: Vm, v: Value, key: Value) -> Option<Spot> {
     if !vm.is_cdata(v) { return .None }
-    let ct = vm.uds[v.bits].meta
+    vm.spot_in(vm.uds[v.bits].meta, key)
+}
+/// The same for C data of type `ct`.
+pub fn Vm.spot_in(vm: Vm, ct: u32, key: Value) -> Option<Spot> {
     let code = VNIL
     let types = VNIL
     let item = key.is_num()
@@ -476,6 +481,8 @@ pub fn Vm.c_index(mut vm: Vm, v: Value, key: Value, dst: u64) -> bool needs { Sy
 }
 /// After new C data is on the stack.
 priv fn Vm.c_made(mut vm: Vm) needs { Sys } fails { Throw } {
+    // Compiled code may have come here for want of these.
+    if vm.area[BOXES] == 0 { vm.more_boxes() }
     if vm.t.fresh > vm.t.limit { let top = vm.scratch(); vm.collect_at(top)? }
 }
 
@@ -484,17 +491,23 @@ pub fn Vm.takes_low_bits(vm: Vm, s: Spot, x: Value) -> bool { s.how == 0 && s.ki
 
 /// Whether C data `x` may be kept where a pointer of type `ty` is, as it is.
 pub fn Vm.fits_pointer(vm: Vm, x: Value, ty: u32) -> bool {
-    if !vm.is_cdata(x) { return false }
-    let from = vm.uds[x.bits].meta
+    vm.is_cdata(x) && vm.fits_in(vm.uds[x.bits].meta, ty)
+}
+/// The same for C data of type `from`.
+pub fn Vm.fits_in(vm: Vm, from: u32, ty: u32) -> bool {
     from == ty || (vm.t.v[from].get_int(C_VOIDP).tag == TRUE && vm.t.v[ty].get_int(C_POINTER).tag == TRUE)
 }
 
 /// Whether `x` is a struct that goes into element `s` byte for byte: one of the same type. Its value and its reference
 /// types have the same table of field names, and so have pointers to it.
 pub fn Vm.copies_struct(vm: Vm, s: Spot, x: Value) -> bool {
-    if !s.item || !vm.is_cdata(x) { return false }
+    vm.is_cdata(x) && vm.copies_type(s, vm.uds[x.bits].meta)
+}
+/// The same for C data of type `ct`.
+pub fn Vm.copies_type(vm: Vm, s: Spot, ct: u32) -> bool {
+    if !s.item { return false }
     let fields = vm.t.v[s.ty].get_int(C_FIELDS)
-    let from = vm.t.v[vm.uds[x.bits].meta]
+    let from = vm.t.v[ct]
     let same = from.get_int(C_FIELDS)
     fields.tag == TAB && same.tag == TAB && same.bits == fields.bits && from.get_int(C_POINTER).tag != TRUE
 }
@@ -552,6 +565,27 @@ pub fn Vm.steps(vm: Vm, v: Value) -> i64 {
     let s = vm.t.v[vm.uds[v.bits].meta].get_int(C_STEPS)
     if s.tag == INT { s.bits.to_i64() } else { 0 }
 }
+
+/// What a number `n` added to C data of type `ct` does: the type of the sum and 1, or 0, and how much 1 adds.
+pub fn Vm.sum_type(vm: Vm, ct: u32) -> (u32, i64) {
+    if vm.t.v[ct].get_int(C_WIDE_INT).tag == INT { return (ct + 1, 1) }
+    let s = vm.t.v[ct].get_int(C_STEPS)
+    if s.tag != INT || s.bits == 0 { return (0, 0) }
+    let p = vm.t.v[ct].get_int(C_DECAY)
+    ((if p.tag == TAB { p.bits.to_u32() } else { ct }) + 1, s.bits.to_i64())
+}
+/// The metatable whose `__index` table has method `key` of C data of type `ct`, or 0.
+pub fn Vm.method_table(vm: Vm, ct: u32, key: Value) -> u32 {
+    let f = vm.fields_of(ct)
+    if f == 0 || key.tag != STR || !vm.t.v[f].get_str(key.bits).is_nil() { return 0 }
+    let all = vm.t.v[ct].get_int(C_CONSTS)
+    if all.tag == TAB && !vm.t.v[all.bits].get_str(key.bits).is_nil() { return 0 }
+    let m = vm.t.v[f].get_int(S_META)
+    if m.tag != TAB || vm.t.v[m.bits].get_str(vm.mm[M_INDEX].to_u64()).tag != TAB { return 0 }
+    m.bits.to_u32()
+}
+/// Whether C data of type `ct` is a 64-bit integer.
+pub fn Vm.is_wide(vm: Vm, ct: u32) -> bool { vm.t.v[ct].get_int(C_WIDE_INT).tag == INT }
 
 /// Whether `a` and `b` are pointers or arrays that can be compared and subtracted without a look at `compatible`: of one
 /// type, or to numbers of one kind, `const` or not.
@@ -782,6 +816,16 @@ fn Vm.new_complex(mut vm: Vm, t: u32, x: u64, y: u64) -> Value needs { Sys } fai
     let v = vm.new_udata(UD_CDATA, at, t)
     vm.uds[v.bits].size = 16
     v
+}
+/// The number in C data `v`, or nil if it is not a whole one.
+pub fn Vm.c_number_in(vm: Vm, v: Value) -> Value {
+    let x = match vm.whole_value(v) { .Some(q) => q, .None => { return VNIL } }
+    let wide = vm.wide_type(v)
+    if vm.is_unsigned(wide) { return Value.float(x.to_f64()) }
+    let n = x.to_i64()
+    if vm.mode.old && n >= -9007199254740992 && n <= 9007199254740992 { return Value.int(n) }
+    if wide != 0 && !vm.mode.old { return VNIL }
+    Value.float(n.to_f64())
 }
 /// `v` as an address or 64-bit integer of type `t`.
 pub fn Vm.c_cast(vm: Vm, t: u32, v: Value) -> Option<u64> {

@@ -34,6 +34,8 @@ pub struct Ties {
     pub held: Vec<u32>
     /// The upvalues whose values are constants in it.
     pub fixed: Vec<u32>
+    /// The types of C data that it looks for, by their tables.
+    pub types: Vec<u32>
 }
 
 /// The state's lists of functions, which the compiler has while it runs.
@@ -236,7 +238,7 @@ pub fn Vm.proto_size(vm: Vm, p: u64) -> u64 {
 pub fn Vm.ties_of(mut vm: Vm, p: u64) -> u64 {
     if vm.protos[p].ties == 0 {
         if (try vm.free_ties.pop()) is .Ok(free) { vm.protos[p].ties = free } else {
-            vm.ties.push(Ties { pasted: [], held: [], fixed: [] })
+            vm.ties.push(Ties { pasted: [], held: [], fixed: [], types: [] })
             vm.protos[p].ties = vm.ties.len().to_u32()
         }
     }

@@ -175,6 +175,58 @@ pub fn Asm.test(mut j: Asm, w: bool, a: u8) { j.r(0, w, 0x85, a, a) }
 /// Shifts by a constant: `kind` is 4 for left, 5 for right, 7 for right with sign.
 pub fn Asm.shift(mut j: Asm, w: bool, kind: u8, a: u8, n: u8) { j.r(0, w, 0xc1, kind, a); j.b(n) }
 
+/// `rdx` = free userdata from `Vm.more_boxes` as C data, at `rcx`, as `Vm.new_udata` makes it but for its type and number.
+/// To `none` if there is none or a collection is due. Changes rax.
+pub fn Asm.new_box(mut j: Asm, none: u32) {
+    let left = VM_AREA + BOXES.to_i64() * 8
+    j.ld(RAX, RBX, VM_FRESH)
+    j.rm(true, X_CMP, RAX, RBX, VM_LIMIT)
+    j.jcc(CC_A, none)
+    j.ldw(RCX, RBX, left)
+    j.ri(false, X_SUB, RCX, 1)
+    j.jcc(CC_B, none)
+    j.stw(RBX, left, RCX)
+    j.lea(RDX, RBX, left + 8)
+    j.mx(0, false, 0x8b, RDX, RDX, RCX, 2)
+    j.mov(RCX, RDX)
+    j.shift(true, 4, RCX, 6)
+    j.rm(true, X_ADD, RCX, RBX, VM_UDS)
+    j.movi(RAX, 0)
+    j.st(RCX, 16, RAX)
+    j.stwi(RCX, 0, UD_CDATA.to_i64())
+    // Its mark, and that it is in use.
+    j.m(0, false, 0x0fb6, RAX, RBX, VM_BORN)
+    j.ri(false, X_ADD, RAX, 256)
+    j.stw(RCX, 56, RAX)
+    j.mi(true, X_ADD, RBX, VM_FRESH, 100)
+}
+/// `d` = the C number of `kind`, as in lua/ffi.blood, at `[a + at]`. Kinds 8 and 9 go to xmm registers.
+pub fn Asm.peek(mut j: Asm, kind: u64, d: u8, a: u8, at: i64) {
+    match kind {
+        1 => j.m(0, true, 0x0fbe, d, a, at),
+        2 => j.m(0, false, 0x0fb6, d, a, at),
+        3 => j.m(0, true, 0x0fbf, d, a, at),
+        4 => j.m(0, false, 0x0fb7, d, a, at),
+        5 => j.m(0, true, 0x63, d, a, at),
+        6 => j.m(0, false, 0x8b, d, a, at),
+        7 => j.ld(d, a, at),
+        8 => { j.r(0, false, 0x0f57, d, d); j.m(0xf3, false, 0x0f5a, d, a, at) }
+        _ => j.m(0xf2, false, 0x0f10, d, a, at),
+    }
+}
+/// Stores `v` there. Changes xmm1 for kind 8, and rdx for 1 and 2.
+pub fn Asm.poke(mut j: Asm, kind: u64, v: u8, a: u8, at: i64) {
+    // Only the first registers have a low byte without a prefix.
+    if kind <= 2 && v != RDX { j.mov(RDX, v) }
+    match kind {
+        1 | 2 => j.m(0, false, 0x88, RDX, a, at),
+        3 | 4 => j.m(0x66, false, 0x89, v, a, at),
+        5 | 6 => j.m(0, false, 0x89, v, a, at),
+        7 => j.st(a, at, v),
+        8 => { j.r(0xf2, false, 0x0f5a, 1, v); j.m(0xf3, false, 0x0f11, 1, a, at) }
+        _ => j.m(0xf2, false, 0x0f11, v, a, at),
+    }
+}
 pub fn Asm.jmp(mut j: Asm, l: u32) { j.b(0xe9); j.fix(l); j.tail = j.buf.len() }
 pub fn Asm.jcc(mut j: Asm, cc: u8, l: u32) { j.some(0x0f | (0x80 | cc).to_u64() << 8, 2); j.fix(l) }
 pub fn Asm.fix(mut j: Asm, l: u32) { j.fixes.push((j.buf.len().to_u32(), l)); j.i32(0) }

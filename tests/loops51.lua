@@ -2258,3 +2258,21 @@ do
   end
   print("closures", table.concat(out, ", "))
 end
+
+-- Nil finds nothing in a table, in functions without a loop too, but `__index` sees it, and it is no key to store at.
+do
+  local key, empty = {}, {}
+  local none, some = { [key] = 1, 2, x = 3 }, setmetatable({}, { __index = function(_, k) return k == nil and "nil" or k end })
+  local deep = setmetatable({}, { __index = none })
+  local function get(t, k) return t[k] end
+  local function set(t, k) t[k] = 1 end
+  local function look(i, n)
+    if i > n then return end
+    local a, b, c, d, e = get(none, nil), get(none, key), get(some, nil), get(deep, nil), get(empty, i % 3 == 0 and key or nil)
+    local ok = pcall(set, empty, nil)
+    if i == n then print(a, b, c, d, e, ok, get(deep, key), get(deep, 1), next(empty)) end
+    return look(i + 1, n)
+  end
+  look(1, 5) look(1, 300)
+  local n = 0 for i = 1, 200 do if none[i % 5 == 0 and key or nil] then n = n + 1 end end print(n)
+end

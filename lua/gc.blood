@@ -217,6 +217,7 @@ pub fn Vm.mark_proto(mut vm: Vm, p: u32) {
     let t = f.ties - 1
     for i in 0..vm.ties[t].held.len() { vm.mark(Value.string(vm.ties[t].held[i])) }
     for i in 0..vm.ties[t].fixed.len() { let u = vm.ties[t].fixed[i]; vm.mark_up(u) }
+    for i in 0..vm.ties[t].types.len() { vm.mark(Value.obj(TAB, vm.ties[t].types[i])) }
     for i in 0..vm.ties[t].pasted.len() { let one = vm.ties[t].pasted[i]; vm.mark_proto(one) }
 }
 
@@ -673,7 +674,7 @@ fn Vm.sweep(mut vm: Vm, most: u64) -> bool {
                         give_range(mut vm.free_code, h.code, h.ncode)
                         give_range(mut vm.free_k, h.k, h.nk)
                         give_range(mut vm.free_info, f.info, f.ninfo)
-                        if f.ties != 0 { vm.ties[f.ties - 1] = Ties { pasted: [], held: [], fixed: [] }; vm.free_ties.push(f.ties) }
+                        if f.ties != 0 { vm.ties[f.ties - 1] = Ties { pasted: [], held: [], fixed: [], types: [] }; vm.free_ties.push(f.ties) }
                         vm.protos[i] = NO_PROTO
                         vm.hot[i] = NO_HOT
                         vm.free_protos.push(i.to_u32())
