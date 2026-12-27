@@ -2763,3 +2763,39 @@ do
   look(1, 5) look(1, 300)
   local n = 0 for i = 1, 200 do if none[i % 5 == 0 and key or nil] then n = n + 1 end end print(n)
 end
+
+-- Many copies of functions that share variables, which loops know by their code alone.
+do
+  local function make(k, other)
+    local n, kind, t = k, nil, { k }
+    local function add(x) n = (n + x) % 1009 return n end
+    local function both(x) if other then n = n + 1 other.add(x) n = n + 1 end return add(x) + n end
+    local function long(x) for i = 1, 70 do n = (n + i) % 1009 if n % 50 == x % 50 then kind = i end end return n end
+    return { add = add, both = both, long = long, t = t, see = function() return n, kind, t[1] end, set = function(x) t[1] = x end }
+  end
+  for _, count in ipairs { 1, 3, 40 } do
+    local all = {} for i = 1, count do all[i] = make(i, all[i - 1]) end
+    -- Two names for one, whose variables are the same.
+    all[count + 1] = all[1]
+    local s = 0
+    for i = 1, 400 do
+      local o, q = all[i % (count + 1) + 1], all[i % 2 * count + 1]
+      s = (s + o.add(i) + o.both(i) - q.add(1)) % 100003 o.set(i) s = s + o.t[1]
+      if i % 40 == 0 then s = s + o.long(i) end
+    end
+    print("copies", count, s, all[1].see()) print(all[count].see())
+  end
+  -- The variables are still on the stack, of the caller or of another coroutine.
+  local function each(f, n) local s = 0 for i = 1, n do s = s + f(i) end return s end
+  local s = 0
+  for i = 1, 90 do local v = i s = s + each(function(x) v = v + x return v + i end, 30) + v end
+  local function run(i) local v = i local f = function(x) v = v + x return v end return coroutine.wrap(function() return each(f, 30) + v end)() + v end
+  local function go(i) if i == 0 then return 0 end return run(i) + go(i - 1) end
+  print("stack", s, go(60))
+  -- Values of other types, and functions.
+  local function hold(v) local f = v return { get = function() return f end, put = function(x) f = x end } end
+  local hs, c = {}, {} for i, v in ipairs { 1, "a", c, print, 2, false, 3, 4 } do hs[i] = hold(v) end
+  local seen = {}
+  for i = 1, 400 do local h = hs[i % 8 + 1] local v = h.get() local k = type(v) seen[k] = (seen[k] or 0) + 1 if i % 5 == 0 then h.put(i % 3 == 0 and "b" or i) end end
+  print("types", seen.number, seen.string, seen.table, seen["function"], seen.boolean)
+end

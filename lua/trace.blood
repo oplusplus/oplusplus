@@ -148,6 +148,11 @@ pub const IR_TOBIT: u8 = 86
 pub const IR_CHR: u8 = 87
 /// C data of type `k` with the number or address `a`, really made, from bit 32 on of `k` the `IR_CNEW` that it is for.
 pub const IR_BOX: u8 = 88
+/// Where upvalue `k` of closure `a` is, or of the loop's own function if `a` is 0. Leaves if it is a variable of the loop's frame.
+/// With that as `a`, `IR_UP` and `IR_SETUP` go there.
+pub const IR_UPAT: u8 = 89
+/// In `Vm.ups_of`.
+pub const VARIES: u32 = NONE
 
 @derive(Copy)
 pub struct Ins { pub op: u8, pub t: u8, pub a: u32, pub b: u32, pub k: u64, pub snap: u32 }
@@ -238,7 +243,7 @@ pub struct Trace {
 
 pub fn Trace.new() -> Trace { Trace { on: false, head: 0, base: 0, depth: 0, ir: [], last: [], prev: [], snaps: [], now: [], levels: [], pc: 0, open: 0, wait: 0, want: 0, why: "", loop_at: 0, from: 0, own: true, protos: [], inner: [], sure: [], ahead: (0, 0), floats: [], need: [], lost: NONE.to_u64(), old: false, mixed: false, nested: false, first: 1, brought: [], rounds: [], choice: 0, fixed: [], unit: 16, index: [], bounds: [], big: false, ask: VNIL, asks: (0, 0) } }
 
-priv fn guards(op: u8) -> bool { op == IR_MAKE || op == IR_BOX || op == IR_FROM || op == IR_POP || op == IR_QUIET || op == IR_GONE || op == IR_CDATA || op == IR_TRUNC || op == IR_TOBIT || op == IR_CHR || op == IR_FITS || op == IR_SLOT || (op >= IR_LT && op <= IR_META) || op == IR_LOAD || op == IR_UP || op == IR_PROTO || op == IR_UPIS || op == IR_LOOP || op == IR_LINK || op == IR_PUSH || op == IR_CAP || op == IR_BOUND || op == IR_AMONG || op == IR_OFS || op == IR_THERE || op == IR_NODES || op == IR_WITHIN || op == IR_BASE || op == IR_DEPTH || op == IR_LEN || op == IR_SETUP || op == IR_FLOOR || op == IR_CEIL || op == IR_FIND || (op >= IR_STEP && op <= IR_KEY) }
+priv fn guards(op: u8) -> bool { op == IR_MAKE || op == IR_BOX || op == IR_FROM || op == IR_POP || op == IR_QUIET || op == IR_GONE || op == IR_CDATA || op == IR_TRUNC || op == IR_TOBIT || op == IR_CHR || op == IR_FITS || op == IR_SLOT || (op >= IR_LT && op <= IR_META) || op == IR_LOAD || op == IR_UP || op == IR_PROTO || op == IR_UPIS || op == IR_UPAT || op == IR_LOOP || op == IR_LINK || op == IR_PUSH || op == IR_CAP || op == IR_BOUND || op == IR_AMONG || op == IR_OFS || op == IR_THERE || op == IR_NODES || op == IR_WITHIN || op == IR_BASE || op == IR_DEPTH || op == IR_LEN || op == IR_SETUP || op == IR_FLOOR || op == IR_CEIL || op == IR_FIND || (op >= IR_STEP && op <= IR_KEY) }
 
 fn Trace.stop(mut t: Trace, why: str) { if t.on { t.on = false; t.why = why.clone() } }
 
@@ -523,7 +528,9 @@ fn Trace.emit(mut t: Trace, op: u8, ty: u32, a: u32, b: u32, k: u64) -> u32 {
                 let i = std.num.max(reads, writes)
                 let o = t.ir[i]
                 if i == reads { reads = t.prev[i] } else { writes = t.prev[i] }
-                if o.k == k { let v = if o.op == IR_UP { i } else { o.b }; if t.ir[v].t.to_u32() != ty { t.stop("type changed") }; return v }
+                if o.a == a && o.k == k { let v = if o.op == IR_UP { i } else { o.b }; if t.ir[v].t.to_u32() != ty { t.stop("type changed") }; return v }
+                // Two closures may share a variable.
+                if o.op == IR_SETUP && (o.a != 0 || a != 0) { break }
             }
         }
         IR_BOX | IR_MAKE | IR_CLEAR | IR_KEYED | IR_CARG | IR_CCALL | IR_POKE | IR_STORE | IR_PUSH | IR_NEW | IR_NEWKEY | IR_SETMETA | IR_SETUP => {}
@@ -990,13 +997,13 @@ pub fn Vm.record(mut vm: Vm, fi: u64) needs { Native } {
         OP_LOADTRUE => { let r = vm.tr.k(Value { tag: TRUE, bits: 0 }); vm.tr.set(o + a, r) }
         OP_LOADFALSE | OP_LFALSESKIP => { let r = vm.tr.k(Value { tag: FALSE, bits: 0 }); vm.tr.set(o + a, r) }
         OP_LOADNIL => { let r = vm.tr.k(VNIL); for x in a..a + b + 1 { vm.tr.set(o + x, r) } }
-        OP_GETUPVAL => { let u = vm.rec_cap(f, i_b(i)); let r = vm.rec_up(u); vm.tr.set(o + a, r) }
+        OP_GETUPVAL => { let u = vm.rec_cap(f, i_b(i)); let r = vm.rec_up(f, i_b(i), u); vm.tr.set(o + a, r) }
         OP_GETTABUP => {
             let u = vm.rec_cap(f, i_b(i))
             let t = vm.get_up(u)
-            if t.tag == UDATA { let r = vm.rec_up(u); vm.rec_c_field(i, f, o, t, r, vm.k[kb + i_c(i)]); return }
+            if t.tag == UDATA { let r = vm.rec_up(f, i_b(i), u); vm.rec_c_field(i, f, o, t, r, vm.k[kb + i_c(i)]); return }
             if t.tag != TAB { vm.tr.stop("index of something else"); return }
-            let r = vm.rec_up(u)
+            let r = vm.rec_up(f, i_b(i), u)
             vm.rec_get(f, o, r, t.bits, vm.k[kb + i_c(i)].bits, o + a)
         }
         OP_GETFIELD | OP_SELF => {
@@ -1026,7 +1033,7 @@ pub fn Vm.record(mut vm: Vm, fi: u64) needs { Native } {
             let u = if up { vm.rec_cap(f, a) } else { 0 }
             let t = if up { vm.get_up(u) } else { vm.at(abs + a) }
             if t.tag != TAB && t.tag != UDATA { vm.tr.stop("store to something else"); return }
-            let r = if up { vm.rec_up(u) } else { vm.tr.get(o + a, t) }
+            let r = if up { vm.rec_up(f, a, u) } else { vm.tr.get(o + a, t) }
             let v = if i_k(i) { vm.k[kb + i_c(i)] } else { vm.at(abs + c) }
             let x = if i_k(i) { vm.tr.k(v) } else { vm.tr.get(o + c, v) }
             if t.tag == UDATA { let key = vm.k[kb + i_b(i)]; vm.rec_poke(t, r, key, 0, v, x); return }
@@ -1223,6 +1230,7 @@ pub fn Vm.record(mut vm: Vm, fi: u64) needs { Native } {
             let v = vm.at(abs + a)
             let r = vm.tr.get(o + a, v)
             let u = vm.rec_cap(f, i_b(i))
+            if vm.moves(f, i_b(i), u) { let at = vm.rec_up_at(f, i_b(i)); let _ = vm.tr.emit(IR_SETUP, 0, at, r, 0); return }
             if vm.ups[u].thr == NONE { let _ = vm.tr.emit(IR_SETUP, 0, 0, r, u.to_u64()); return }
             let at = vm.ups[u].idx.to_u64()
             if vm.ups[u].thr != vm.cur { vm.tr.stop("another coroutine's variable"); return }
@@ -1674,10 +1682,34 @@ fn Vm.num_less(vm: Vm, x: Value, y: Value, strict: bool) -> bool {
 fn Vm.rec_cap(mut vm: Vm, f: Frame, n: u64) -> u32 {
     let u = vm.clos[f.cl].up[n]
     // Of a function that the loop called, `rec_enter` made sure that it is this one.
-    if vm.tr.levels.len() == 0 { let _ = vm.tr.emit(IR_CAP, 0, 0, n.to_u32() + 1, u.to_u64()) }
+    if vm.tr.levels.len() == 0 && !vm.moves(f, n, u) { let _ = vm.tr.emit(IR_CAP, 0, 0, n.to_u32() + 1, u.to_u64()) }
     u
 }
-fn Vm.rec_up(mut vm: Vm, u: u32) -> u32 {
+/// Remembers that upvalue `n` of a closure of function `p` is `u`.
+pub fn Vm.note_up(mut vm: Vm, p: u32, n: u32, u: u32) {
+    for i in 0..vm.ups_of.len() {
+        let x = vm.ups_of[i]
+        if x.0 == p && x.1 == n { if x.2 != u { vm.ups_of[i] = (p, n, VARIES) }; return }
+    }
+    vm.ups_of.push((p, n, u))
+}
+fn Vm.varies(vm: Vm, p: u32, n: u32) -> bool { for x in vm.ups_of { if x.0 == p && x.1 == n { return x.2 == VARIES } }; false }
+/// Whether upvalue `n` of the function in frame `f`, now `u`, is another one in other closures, and has to be found through this one.
+fn Vm.moves(vm: Vm, f: Frame, n: u64, u: u32) -> bool {
+    !(vm.ups[u].thr == vm.cur && vm.ups[u].idx.to_u64() >= vm.tr.base) && vm.varies(vm.clos[f.cl].proto, n.to_u32())
+}
+fn Vm.rec_up_at(mut vm: Vm, f: Frame, n: u64) -> u32 {
+    let r: u32 = 0
+    let calls = vm.tr.levels.len()
+    if calls > 0 { let l = vm.tr.levels[calls - 1]; r = vm.tr.get(l.base.to_u64() - l.gap.to_u64() - 1, Value.obj(FN, f.cl)) }
+    vm.tr.emit(IR_UPAT, INT, r, 0, n)
+}
+fn Vm.rec_up(mut vm: Vm, f: Frame, n: u64, u: u32) -> u32 {
+    if vm.moves(f, n, u) {
+        if vm.ups[u].thr != NONE && vm.ups[u].thr != vm.cur { vm.tr.stop("another coroutine's variable"); return 0 }
+        let at = vm.rec_up_at(f, n)
+        return vm.tr.emit(IR_UP, vm.get_up(u).tag, at, 0, 0)
+    }
     // In a function that loops know by its code alone, a variable of the loop's frame is another one for each such function,
     // so its value is no constant, even if nothing assigns to it.
     let anew = false
@@ -2827,7 +2859,9 @@ fn Vm.rec_enter(mut vm: Vm, fun: Value, r: u32, args: Vec<u32>, level: Level) {
         for n in 0..vm.clos[fun.bits].up.len() {
             let u = vm.clos[fun.bits].up[n]
             let at = vm.ups[u].idx.to_u64()
-            let k = if vm.ups[u].thr == vm.cur && at >= vm.tr.base { (at - vm.tr.base) << 32 | 0x10000 } else { u.to_u64() << 32 }
+            let own = vm.ups[u].thr == vm.cur && at >= vm.tr.base
+            if !own { vm.note_up(p, n.to_u32(), u); if vm.varies(p, n.to_u32()) { continue } }
+            let k = if own { (at - vm.tr.base) << 32 | 0x10000 } else { u.to_u64() << 32 }
             let _ = vm.tr.emit(IR_UPIS, 0, r, 0, k | n)
         }
         vm.clos[fun.bits].traced = true

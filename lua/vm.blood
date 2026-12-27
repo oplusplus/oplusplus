@@ -366,6 +366,9 @@ pub struct Vm {
     pub floats: Vec<(u32, u64)>
     /// In the old modes: loops, by their heads, where numbers from tables are whole at times, and the instructions that load those.
     pub mixed: Vec<u32>
+    /// Upvalues of functions with several closures: the function, which of its upvalues, and the number that it has in all closures that
+    /// loops have seen, or `VARIES`.
+    pub ups_of: Vec<(u32, u32, u32)>
     /// The jumps by which functions return to themselves, see `Gen.selfs`: the place in `code` they go to, and where they are.
     pub backs: Vec<(u64, u64)>
     /// The loops in functions' code, see `Vm.aim_loop`.
@@ -441,7 +444,7 @@ pub fn Vm.blank(stack: u64) -> Vm {
         globals: 0, registry: 0, loaded: 0
         gc: Gc.new()
         lib: Lib.new()
-        hosts: 0, mode: LUA55, capi: Capi.new(), tr: Trace.new(), traces: [], tried: [], real: [], wide: [], floats: [], mixed: []
+        hosts: 0, mode: LUA55, capi: Capi.new(), tr: Trace.new(), traces: [], tried: [], real: [], wide: [], floats: [], mixed: [], ups_of: []
     }
 }
 

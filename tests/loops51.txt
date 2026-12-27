@@ -2344,3 +2344,11 @@ closures	52 56, 78 82, 104 108, 130 134
 nil	1	nil	nil	nil	false	1	2	nil
 nil	1	nil	nil	nil	false	1	2	nil
 40
+copies	1	77119	1004	24	400
+1004	24	400
+copies	3	71612	635	68	400
+852	nil	398
+copies	40	92304	1004	nil	369
+143	63	367
+stack	738045	411960
+types	264	128	2	5	1
