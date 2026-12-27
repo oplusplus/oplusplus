@@ -265,3 +265,26 @@ do -- how deep calls may go: Lua counts a function's real registers, 20 slots fo
   local function near() n = n + 1 if n == 333320 then return tail(5000) end local r = near() return r end
   n = 0 print(coroutine.wrap(near)())
 end
+do -- calls at a depth where the stack has to grow, the ends of lists that go away, and fields that are cleared and set again
+  local S = { l = {}, m = { 1, 2, 3, nil, 5 }, moved = 0 }
+  function S:push(v) if v == -1 then error "no" end self.l[#self.l + 1] = v end
+  function S:pop() local l = self.l local n = #l local v = l[n] l[n] = nil return v end
+  function S:down(d, a, b) if d == 0 then self:push(a) self.moved = self.moved + self:pop() else self:down(d - 1, b, a) self:push(d) self:down(d - 1, a, b) self.moved = self.moved + self:pop() end end
+  local function deep(n) if n == 0 then S:down(7, 1, 2) return 0 end return 1 + deep(n - 1) end
+  for _, n in ipairs { 0, 3, 9, 20, 40, 90 } do for _ = 1, 3 do deep(n) end print(n, S.moved, #S.l) end
+  for i = 1, 5 do print(coroutine.wrap(function() return deep(i * 11), S.moved, #S.l end)()) end
+  local function clear(t, k) t[k] = nil end
+  local s = 0
+  for i = 1, 300 do
+    local t = { 1, 2, 3, 4, 5 }
+    clear(t, 3) clear(t, 4) clear(t, 5) s = s + #t clear(t, 2) clear(t, 1) s = s * 2 % 1009 + #t t[1] = i s = s + #t
+  end
+  print(s)
+  local told = 0
+  local plain, class, watched = { x = 1 }, setmetatable({ x = 1 }, { __index = { x = 9 } }), setmetatable({ x = 1 }, { __newindex = function(t, k, v) told = told + 1 rawset(t, k, v) end })
+  for _, o in ipairs { plain, class, watched } do
+    local sum = 0
+    for i = 1, 500 do sum = sum + (o.x or 3) o.x = nil sum = sum + (o.x or 5) o.x = i end
+    print(sum, told)
+  end
+end
