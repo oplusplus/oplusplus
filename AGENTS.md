@@ -569,6 +569,10 @@ Left: `gsub` with a function or a table, `gmatch` outside of a `for`, and calls 
 Closures made in loops, estimated and not built (2026-12-27): recording stops at them 369 times in 37 of 81 programs, but one costs 12 to 20 ns here and 25 to 56 in LuaJIT. If all of them took 20 ns less, the average would
 go up by 0.008. Copies of three libraries without the closures: lua-simple-xml-parser 47.6 to 48.6 ms, lua-colors 39.5 to 38.5, lua-fsm 78 to 63 (that is without making them at all). LuaJIT gains more from that, 93 to 49.
 
+All steps of 2026-12-27 together, in one run (tuned builds, 0.4.1 against `30e1231`, `--luajit`): 0.840 to 0.949 on the 81 programs (median 0.869 to 1.012), 1.07x on the 20 known ones, 1.00x on the 29 benchmarks.
+On 15 libraries that nobody had looked at (measured once): 0.988 to 1.058, median 0.993 to 1.088, so 1.07x as fast, against 1.13x on the 81. None got slower by more than 3%, 9 of the 15 are ahead of LuaJIT.
+lua-bert (2.9x) lifts that average: without it, 0.91 to 0.98. Slowest: lua-graph 0.52, pdf-lua 0.72, lua-channels 0.72 (not faster than before); not looked into.
+
 Looked at and not built: a write barrier in loops, which leave while the collector marks. A build that ignored marking altogether gained 0.775 to 0.781 with 100,000 tables in memory on batches 7 and 8 (hump
 1.17x, no other above 5%), and nothing without them. What a full memory costs there is the marking itself. `FULL=1 out/goal/all.sh` measures with a full memory.
 
