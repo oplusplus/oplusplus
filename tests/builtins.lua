@@ -64,3 +64,28 @@ do
   end
   print(table.concat(out))
 end
+
+-- Patterns are translated once they come up again: every class and many sets on all bytes, before and after that, and mistakes.
+do
+  local all = {} for i = 0, 255 do all[i + 1] = string.char(i) end
+  local text = table.concat(all)
+  local function look(p)
+    local n, h = 0, 0
+    for r = 1, 2 do n = 0 for i = 1, 256 do if all[i]:find(p) then n = n + 1 h = (h * 31 + i) % 1000003 end end end
+    return n, h, #text:gsub(p, "")
+  end
+  local ps = { "[a-c]", "[c-a]", "[]]", "[^]]", "[]-a]", "[a-]", "[-a]", "[%a-z]", "[a-%%]", "[\128-\255]", "[^\1-\200]", "[%]-a]", "[^^]", "[%^a]", "[%-%]]" }
+  for c = 33, 126 do
+    local ch = string.char(c)
+    if not ch:find("[%dbfg]") then for _, w in ipairs { "%%%s", "[%%%s]", "[^%%%s_]", "[!-%%%sx]" } do ps[#ps + 1] = w:format(ch) end end
+  end
+  for _, p in ipairs(ps) do print(p, look(p)) end
+  local function try(f, ...) for i = 1, 5 do local ok, a, b, c = pcall(f, ...) if i == 5 then print(ok, ok and a, b and ok, c) end end end
+  for _, p in ipairs { "a%", "a[b", "a)", "(a", "a%f", "a%b(", "a%1", "(a)%1", "(a)%2", "b%", "b[", "b)", "(b", "x-)", "a*)", "(x-)b", "(a*)b", "a-$", "^a", "", "()", "()a()", "%f[%w]%w+", "%b()", "x?%b()", ".-%b()" } do
+    try(string.find, "ab(aa(b)) ab", p) try(string.match, "ab(aa(b)) ab", p, 3) try(string.gsub, "ab(aa(b)) ab", p, "<%0>")
+  end
+  -- The same pattern as another string after collections, and one used inside of its own `gsub`.
+  local n = 0
+  for r = 1, 40 do local p = ("[%c-c]+"):format(97 + r % 3) for i = 1, 5 do n = n + #("abcabd"):match(p) end if r % 10 == 0 then collectgarbage() end end
+  print(n, (("aXbXc"):gsub("%a", function(a) return (("xyz"):gsub("%a", a)) end)))
+end

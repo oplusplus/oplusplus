@@ -381,11 +381,15 @@ pub struct Vm {
     pub heads: Vec<Head>
     /// For `Vm.skip`, by the pattern's number.
     pub starts: Vec<Start>
+    /// Translated patterns, by the pattern's number: `PLANS` of them.
+    pub plans: Vec<Plan>
     /// What the last `gsub` built its result in; empty while one is running.
     pub spare: std.bytes.Bytes
     /// The last texts that `load` got, with their names and functions, until a collection ends.
     pub texts: Vec<(u64, u64, u32)>
 }
+
+pub const PLANS: u64 = 128
 
 // Metamethod numbers; the first six can be known absent (`Table.absent`).
 pub const M_INDEX: u64 = 0
@@ -444,6 +448,7 @@ pub fn Vm.blank(stack: u64) -> Vm {
         buf: std.bytes.Bytes.new()
         found: Match.new()
         spare: std.bytes.Bytes.new(), texts: []
+        plans: no_plans()
         starts: [Start.new(), Start.new(), Start.new(), Start.new(), Start.new(), Start.new(), Start.new(), Start.new()]
         protos: [], thrs: [], uds: []
         free_clos: [], free_ups: [], free_uds: [], free_thrs: [], lent: Vec.filled<u32>(64, 0), lender: 0, free_protos: [], free_code: [], free_k: [], free_info: [], info: [], ties: [], free_ties: []

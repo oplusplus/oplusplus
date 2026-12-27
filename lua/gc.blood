@@ -684,6 +684,7 @@ fn Vm.sweep(mut vm: Vm, most: u64) -> bool {
             if to == size { merge_ranges(mut vm.free_code); merge_ranges(mut vm.free_k); merge_ranges(mut vm.free_info) } },
             _ => {
                 for i in JOINS..JOINS + 128 { vm.area[i] = 0 }
+                for i in 0..PLANS { vm.plans[i].key = 0 }
                 if from == 0 && most == GC_ALL { live = vm.s.sweep(m) } else {
                     live = vm.s.sweep_some(m, std.num.max(from, 1), to)
                     if to == size { vm.s.pack(vm.s.blob.len() - vm.s.dead) }
