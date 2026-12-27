@@ -2706,3 +2706,14 @@ do
   end
   print("objects", s, kept[11].n, getmetatable(kept[12]) == kept, #kept[10].at)
 end
+
+do
+  -- Recursion that ends with a tail call of another function: what comes after that in the function pasted into itself.
+  local function inc(i) return i + 1 end
+  local function twice(f, n) if n == 0 then return f(n) end return twice(f, n - 1) + twice(f, n - 1) end
+  local function other(n) if n == 0 then return inc(n) end return other(n - 1) + other(n - 1) end
+  local function split(f, lo, hi) if lo == hi then return f(lo) end local mid = (lo + hi - (lo + hi) % 2) / 2 return (split(f, lo, mid) + split(f, mid + 1, hi)) % 1000003 end
+  local function last(f, n) if n > 0 then return last(f, n - 1) - last(f, n - 1) + n end return f(n) end
+  local function mid(f, n) if n == 0 then return f(n) elseif n == 1 then return inc(n) end local a = mid(f, n - 1) if a > 1e6 then return inc(a) end return a + mid(f, n - 1) end
+  print("recursion", twice(inc, 14), other(14), split(inc, 1, 20000) + 0.5, last(inc, 14), mid(inc, 14))
+end

@@ -42,7 +42,7 @@ def body(me, ind, more):
     put("fuel = fuel - 1 if fuel < 0 then return 1 end")
     put("n, m = n or 1, m or 2")
     for _ in range(r.randint(1, 3)):
-        put(f"if {test()} then return {r.choice([value(names), number(), 'up', 'n', 'n + 1', 'n + 1, m', '', call(me), 'm - 1'])} end")
+        put(f"if {test()} then return {r.choice([value(names), number(), 'up', 'n', 'n + 1', 'n + 1, m', '', call(me), 'm - 1', *[f"{r.choice(['inc', 'pick'])}({r.choice(['n', 'm', 'n, m', 'up', 'n - 1'])})"] * 3])} end")
     for i in range(r.randint(1, 4)):
         k, v = r.random(), f"v{i}"
         if k < 0.45: put(f"local {v} = {call(me)}"); names.append(f"num({v})")
@@ -58,6 +58,8 @@ def body(me, ind, more):
 
 print("local fuel = 0")
 print("local function num(x) if type(x) == 'number' then return x end return 1 end")
+# Small enough to be put in the place of their calls, also where one takes over the frame.
+print("local function inc(x) return num(x) + 1 end local function pick(x, y) if x == y then return 1 end return x end")
 print("local function wrap(f, ...) return coroutine.wrap(function(...) coroutine.yield() return f(...) end)(...) or 3 end")
 print("local h = 0")
 print("local function show(...) local s = '' for i = 1, select('#', ...) do local v = select(i, ...) s = s .. ' ' .. (type(v) == 'number' and ('%.14g'):format(v) or type(v)) end return (s:gsub('-?nan', 'nan')) end")
