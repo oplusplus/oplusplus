@@ -15,7 +15,7 @@ local function try(f, ...)
   add(r[1], r[2], r[3], r[4], r[5])
 end
 local function all(s, p, n) local c = 0 for a, b, d in s:gmatch(p) do add(a, b, d) c = c + 1 if c > n then break end end return c end
-local pats = { "a", "%a+", "(b)", "()", "%s*" }
+local pats = { "a", "%a+", "b", "()", "%s*" }
 local function one(s, p) local a, b, c, d = s:find(p) return a, b, c, d end
 local function two(s, p, i) local a, b = s:match(p, i) return a, b end
 for round = 1, 400 do
@@ -48,10 +48,12 @@ for round = 1, 400 do
       for i = 1, 70 do
         local s, q = texts[i % 5 + 1], mix and pats[i % 5 + 1] or p
         local a, b, c = s:match(q) local d, e, g = s:find(q, i % 9 - 2) local k, n = s:gsub(q, m)
-        add(a, b, c, d, e, g, k, n, one(s, q), two(s, q, i % 7)) local z = s:gsub(q, "-", 1) add(z, (s:find(q)))
+        add(a, b, c, d, e, g, k, n, one(s, q), two(s, q, i % 7)) local z = s:gsub(q, "-", 1) local u, v = s:find(q) add(z, u, v)
       end
     end
     try(run)
+    -- A plain one while the loop is recorded, then another.
+    try(function() local t = 0 for i = 1, 160 do local q = i > 80 and i % 3 > 0 and p or "b" local u, v = texts[i % 3 + 1]:find(q) if u then t = t + u * 3 + v end end add(t) end)
   end
   if round % 100 == 0 then print(("%d %d"):format(h, errors)) end
 end''')
