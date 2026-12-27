@@ -2312,3 +2312,35 @@ do
   for i = 1, 400 do local h = hs[i % 8 + 1] local v = h.get() local k = type(v) seen[k] = (seen[k] or 0) + 1 if i % 5 == 0 then h.put(i % 3 == 0 and "b" or i) end end
   print("types", seen.number, seen.string, seen.table, seen["function"], seen.boolean)
 end
+do -- `match`, `find` and `gsub` with patterns, in loops and in functions, where the pattern, the text and what comes out change
+  local texts = { "key = value", "  12, 13;", "", "a-b-c", "(x(y)z) w", ("word "):rep(9), "x=1", "\0z\0" }
+  local pats = { "%w+", "^%s*(%w+)%s*=%s*(%w+)", "()%-()", "%b()", "(%d+)[,;]", "x", "=", "%f[%w]%w", "(.-)%s", "", "$", "%s*$", "(a)%-", "zz+" }
+  local subs = { "", "<%0>", "%1%1", "-", "%%" }
+  local h = 0
+  local function add(...) for i = 1, select("#", ...) do local v = select(i, ...) h = (h * 31 + (type(v) == "string" and #v * 7 + (v:byte() or 1) or v or 3)) % 1000003 end end
+  local function m1(s, p) local a = s:match(p) return a end
+  local function m3(s, p, i) local a, b, c = s:match(p, i) return a, b, c end
+  local function f2(s, p, i) local a, b = s:find(p, i) return a, b end
+  local function f5(s, p) local a, b, c, d, e = s:find(p) return a, b, c, d, e end
+  local function g1(s, p, r) local a = s:gsub(p, r) return a end
+  local function g2(s, p, r, n) local a, b = s:gsub(p, r, n) return a, b end
+  for k, p in ipairs(pats) do
+    for j, s in ipairs(texts) do
+      local t, r = 0, subs[(k + j) % #subs + 1]
+      for i = 1, 90 do
+        local a, b, c = s:match(p) local x, y = s:find(p, i % 12 - 3) local g, n = s:gsub(p, r)
+        t = t + (a and 1 or 0) + (b and 2 or 0) + (c and 4 or 0) + (x or 0) + (y or 0) * 3 + #g + n
+        if a == "x" then t = t + 5 end
+      end
+      add(t) for i = 1, 3 do add(m1(s, p)) add(m3(s, p, i * 3 - 5)) add(f2(s, p, i * 4 - 6)) add(f5(s, p)) add(g1(s, p, r)) add(g2(s, p, r, i)) end
+    end
+    print(p, h)
+  end
+  -- The pattern changes in the loop, also between ones with and without special characters; and new strings until a collection comes.
+  local t = 0
+  for i = 1, 3000 do local p, s = pats[i % #pats + 1], texts[i % #texts + 1] local a, b = s:find(p) local c = s:match(p) t = (t * 3 + (a or 0) + (b or 0) * 2 + #tostring(c)) % 1000003 end
+  for i = 1, 40000 do local a, b = ("item " .. i .. " of"):match("(%d+) (%a+)") t = (t + a + #b + #(("n" .. i):gsub("%d", "%0,"))) % 1000003 end
+  print(t)
+  for _, p in ipairs { "(", "a%", "[a", "(()", "a)", "%1", "a%2" } do local ok, e for i = 1, 80 do ok, e = pcall(m1, "xaab", p) end print(p, ok) end
+  for _, r in ipairs { "%2", "%9" } do local ok for i = 1, 80 do ok = pcall(g1, "aab", "(a)", r) end print(r, ok) end
+end

@@ -315,6 +315,8 @@ pub struct Vm {
     pub side: Vec<u32>
     pub side_tries: Vec<u8>
     pub uds: Vec<Udata>
+    /// Translated patterns, by the pattern's number: `PLANS` of them. native/ffi.c looks for them right before `s`.
+    pub plans: Vec<Plan>
     pub s: Strs
     /// Where the C library's math functions are. 1 stands for none, 0 for not looked up yet.
     pub libm: [u64; 12]
@@ -387,6 +389,8 @@ pub struct Vm {
     pub texts: Vec<(u64, u64, u32)>
 }
 
+pub const PLANS: u64 = 128
+
 // Metamethod numbers; the first six can be known absent (`Table.absent`).
 pub const M_INDEX: u64 = 0
 pub const M_NEWINDEX: u64 = 1
@@ -444,6 +448,7 @@ pub fn Vm.blank(stack: u64) -> Vm {
         buf: std.bytes.Bytes.new()
         found: Match.new()
         spare: std.bytes.Bytes.new(), texts: []
+        plans: no_plans()
         starts: [Start.new(), Start.new(), Start.new(), Start.new(), Start.new(), Start.new(), Start.new(), Start.new()]
         protos: [], thrs: [], uds: []
         free_clos: [], free_ups: [], free_uds: [], free_thrs: [], lent: Vec.filled<u32>(64, 0), lender: 0, free_protos: [], free_code: [], free_k: [], free_info: [], info: [], ties: [], free_ties: []

@@ -109,11 +109,18 @@ fn Vm.s_dump(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
 
 /// Runs the matcher, which leaves the captures in `vm.found`, and turns a bad pattern into a Lua error.
 fn Vm.try_match(mut vm: Vm, s: Value, p: Value, si: u64, pi: u64) -> Option<u64> fails { Throw } {
+    let at = p.bits % PLANS
+    if vm.plans[at].knows(p.bits * 2 + pi + 2, vm.s.view(p.bits), pi) { return vm.found.by(vm.s.view(s.bits), vm.plans[at], si) catch { BadPattern { why } => fail vm.error(why) } }
     vm.found.at(vm.s.view(s.bits), vm.s.view(p.bits), si, pi) catch { BadPattern { why } => fail vm.error(why) }
 }
+/// Whether pattern `p`, from `pi` on, is translated.
+@inline
+pub fn Vm.planned(mut vm: Vm, p: u64, pi: u64) -> bool { vm.plans[p % PLANS].knows(p * 2 + pi + 2, vm.s.view(p), pi) }
 /// The first place from `si` on where pattern `p`, from `pi` on, can match in `s`; past the end if there is none, and
 /// `ANYWHERE` if any place will do. Only for a pattern that has been tried, so that its errors have come up.
 fn Vm.skip(mut vm: Vm, s: u64, p: u64, si: u64, pi: u64) -> u64 {
+    let g = p % PLANS
+    if vm.plans[g].ready && vm.plans[g].key == p * 2 + pi + 2 { return vm.plans[g].skip(vm.s.view(s), si) }
     vm.starts[p & 7].skip(vm.s.view(s), vm.s.view(p), si, pi)
 }
 
@@ -130,30 +137,39 @@ pub fn Vm.s_find(mut vm: Vm, a: Args, find: bool) -> u64 needs { Sys } fails { T
         if at + lp > ls || at == ls { return vm.ret(a, VNIL) }
         return vm.ret2(a, Value.int(at.to_i64() + 1), Value.int((at + lp).to_i64()))
     }
+    let .Some((si, e)) = vm.search(s, p, init)? else { return vm.ret(a, VNIL) }
+    let to = a.base - 1
+    // The captures go over the arguments, which `s` keeps no hold on: collect nothing here.
+    if find {
+        let n = vm.found.level
+        for i in 0..n { let v = vm.capture(i, s, si, e)?; vm.put(to + 2 + i, v) }
+        vm.put(to, Value.int(si.to_i64() + 1))
+        vm.put(to + 1, Value.int(e.to_i64()))
+        return n + 2
+    }
+    let n = std.num.max(vm.found.level, 1)
+    for i in 0..n { let v = vm.capture(i, s, si, e)?; vm.put(to + i, v) }
+    n
+}
+/// Where the first match of pattern `p` in string `s` from `init` on begins and ends, with the captures in `vm.found`.
+pub fn Vm.search(mut vm: Vm, s: Value, p: Value, init: u64) -> Option<(u64, u64)> fails { Throw } {
+    let ls = vm.s.len(s.bits)
     let anchor = vm.s.len(p.bits) > 0 && vm.s.view(p.bits)[0] == '^'
     let pi: u64 = if anchor { 1 } else { 0 }
     let si = init
     let any = false
+    // Such a pattern has no mistakes that a miss would hide.
+    if !anchor && vm.planned(p.bits, 0) {
+        let next = vm.skip(s.bits, p.bits, si, 0)
+        if next == ANYWHERE { any = true } else if next > ls { return .None } else { si = next }
+    }
     loop {
-        if vm.try_match(s, p, si, pi)? is .Some(e) {
-            let to = a.base - 1
-            // The captures go over the arguments, which `s` keeps no hold on: collect nothing here.
-            if find {
-                let n = vm.found.level
-                for i in 0..n { let v = vm.capture(i, s, si, e)?; vm.put(to + 2 + i, v) }
-                vm.put(to, Value.int(si.to_i64() + 1))
-                vm.put(to + 1, Value.int(e.to_i64()))
-                return n + 2
-            }
-            let n = std.num.max(vm.found.level, 1)
-            for i in 0..n { let v = vm.capture(i, s, si, e)?; vm.put(to + i, v) }
-            return n
-        }
+        if vm.try_match(s, p, si, pi)? is .Some(e) { return .Some((si, e)) }
         si += 1
-        if si > ls || anchor { return vm.ret(a, VNIL) }
+        if si > ls || anchor { return .None }
         if !any {
             let next = vm.skip(s.bits, p.bits, si, pi)
-            if next == ANYWHERE { any = true } else if next > ls { return vm.ret(a, VNIL) } else { si = next }
+            if next == ANYWHERE { any = true } else if next > ls { return .None } else { si = next }
         }
     }
 }
@@ -192,7 +208,9 @@ pub fn Vm.gmatch_step(mut vm: Vm, f: u64, to: u64, want: u64) -> bool {
     // Words are mostly one space apart: not worth a search.
     let first = si
     while si <= ls {
-        let r = vm.found.at(vm.s.view(s), vm.s.view(p), si, 0) catch { BadPattern { .. } => return false }
+        let g = p % PLANS
+        let r = if vm.plans[g].knows(p * 2 + 2, vm.s.view(p), 0) { vm.found.by(vm.s.view(s), vm.plans[g], si) catch { BadPattern { .. } => return false } }
+            else { vm.found.at(vm.s.view(s), vm.s.view(p), si, 0) catch { BadPattern { .. } => return false } }
         if r is .Some(e) && e != last {
             let n = std.num.max(vm.found.level, 1)
             for i in 0..vm.found.level { if vm.found.len[i] == OPEN { return false } }
@@ -267,7 +285,7 @@ fn Vm.s_gsub(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     // A replacement without `%` is copied as it is.
     let literal = r.tag == STR && std.bytes.find_byte_opt(vm.s.view(r.bits), '%') is .None
     // Most often a set of what has to be escaped, and nothing has: the matcher would find no more, nor give an error.
-    if !anchor && vm.s.len(p.bits) > 0 && vm.s.view(p.bits)[0] == '[' {
+    if !anchor && (vm.planned(p.bits, 0) || (vm.s.len(p.bits) > 0 && vm.s.view(p.bits)[0] == '[')) {
         let next = vm.skip(s.bits, p.bits, 0, 0)
         if next == ANYWHERE { any = true } else if next > ls { max = 0 } else { si = next }
     }

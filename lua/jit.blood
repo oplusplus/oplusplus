@@ -68,8 +68,8 @@ pub const VM_HITS: i64 = 4480
 pub const VM_SIDE: i64 = 4504
 /// The userdata, of 64 bytes each.
 pub const VM_UDS: i64 = 4552
-pub const VM_ENTS: i64 = 4576
-pub const VM_BLOB: i64 = 4600
+pub const VM_ENTS: i64 = 4600
+pub const VM_BLOB: i64 = 4624
 pub const VM_DONE: i64 = 32
 /// The highest `rbp` and `r14` that leave room.
 pub const VM_STACK_LIMIT: i64 = 16
@@ -2149,7 +2149,7 @@ pub fn Vm.jit_compile(mut vm: Vm, p: u64, base: u64, cl: u64, guess: bool) needs
         lazy: [], made: [], lost: [], final: false, edges: [], raw: [], stops: [], early: false, cold: [], misses: []
     }
     for f in 0..12 { gen.libm[f] = vm.libm_at(f) }
-    for k in 0u32..20 { gen.helpers.push(Native.b_at(k)) }
+    for k in 0u32..23 { gen.helpers.push(Native.b_at(k)) }
     for i in 0..n { gen.code.push(vm.code[gen.first + i]); gen.redone.push(vm.code[gen.first + i]); gen.orig.push(i); gen.way_in.push(true); gen.call.push(0); gen.was.push(NO_VALUES) }
     // The function itself.
     gen.inl.push(Inl { up: 0, at: 0, a: 0, n: 0, want: 0, proto: p, first: gen.first, kb: 0, cl, exact: true, ups: [], tail: false, from: 0 })
@@ -2480,7 +2480,7 @@ priv fn inline_id(name: [u8]) -> u32 {
     else if name == b"pairs" { N_PAIRS } else if name == b"ipairs" { N_EACH } else if name == b"assert" { N_ASSERT } else if name == b"type" { N_TYPE }
     else if name == b"put" { N_PUT } else if name == b"tostring" { N_TOSTRING } else if name == b"tonumber" { N_TONUMBER }
     else if name == b"char" { N_CHAR } else if name == b"rep" { N_REP } else if name == b"upper" { N_UPPER } else if name == b"lower" { N_LOWER }
-    else if name == b"getmetatable" { N_GETMETATABLE } else if name == b"rawget" { N_RAWGET } else if name == b"len" { N_LEN } else if name == b"unpack" { N_UNPACK } else if name == b"find" { N_FIND } else if name == b"format" { N_FORMAT }
+    else if name == b"getmetatable" { N_GETMETATABLE } else if name == b"rawget" { N_RAWGET } else if name == b"len" { N_LEN } else if name == b"unpack" { N_UNPACK } else if name == b"find" { N_FIND } else if name == b"match" { N_MATCH } else if name == b"gsub" { N_GSUB } else if name == b"format" { N_FORMAT }
     else { NONE }
 }
 
@@ -5195,7 +5195,9 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
         N_CHAR => b >= 2 && b <= 7 && want == 1,
         N_TONUMBER => (b == 2 || b == 3) && want == 1,
         N_RAWGET | N_REP => b == 3 && want == 1,
-        N_FIND => b >= 3 && b <= 5 && (want == 1 || want == 2) && !tail,
+        N_FIND => b >= 3 && !tail && ((b <= 5 && (want == 1 || want == 2)) || (b <= 4 && want > 2 && want <= 8 && a + 8 < 256)),
+        N_MATCH => (b == 3 || b == 4) && want >= 1 && want <= 8 && !tail && a + 8 < 256,
+        N_GSUB => (b == 4 || b == 5) && want >= 0 && want <= 2 && !tail && s.saw(a + 3).tag == STR,
         N_FORMAT => b >= 2 && b <= 6 && want == 1,
         N_LEN => b == 2 && want == 1,
         N_UNPACK => b == 2 && want <= 8 && (!tail || s.call[s.pc] == 0),
@@ -5542,13 +5544,44 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
             s.helper(4)
             s.made_text(a)
         }
+        N_MATCH | N_FIND if id == N_MATCH || want > 2 => {
+            // loop_match of native/ffi.c puts the results in place.
+            s.need(a + 1, STR)
+            s.need(a + 2, STR)
+            if b == 4 { s.need(a + 3, INT); s.get(RAX, a + 3); s.pass_r(4, RAX) } else { s.pass_k(4, 1) }
+            s.pass_k(5, (if id == N_FIND { 1 } else { 0 }) + (if s.old { 2 } else { 0 }))
+            s.get(RAX, a + 1)
+            s.pass_r(2, RAX)
+            s.get(RAX, a + 2)
+            s.pass_r(3, RAX)
+            s.pass_k(1, VM_ENTS - VM_AREA - CALL.to_i64() * 8)
+            s.j.lea(RAX, RBP, rb(a))
+            s.pass_r(6, RAX)
+            s.pass_k(7, want)
+            s.helper(20)
+            s.j.ld(RAX, RBX, VM_AREA + CALL.to_i64() * 8)
+            s.j.ri(true, X_CMP, RAX, -1)
+            s.leave(CC_E)
+        }
+        N_GSUB => {
+            s.need(a + 1, STR)
+            s.need(a + 2, STR)
+            s.need(a + 3, STR)
+            if b == 5 { s.need(a + 4, INT); s.get(RAX, a + 4); s.pass_r(5, RAX) } else { s.pass_k(5, 1 << 40) }
+            for i in 1u64..4 { s.get(RAX, a + i); s.pass_r(i.to_i64() + 1, RAX) }
+            s.pass_k(6, if s.old { 2 } else { 0 })
+            s.pass_k(1, VM_ENTS - VM_AREA - CALL.to_i64() * 8)
+            s.helper(22)
+            if want > 0 { s.made_text(a) } else { s.j.ld(RAX, RBX, VM_AREA + CALL.to_i64() * 8); s.j.test(true, RAX); s.leave(CC_E) }
+            if want == 2 { s.j.ld(RAX, RBX, VM_AREA + (CALL.to_i64() + 7) * 8); s.j.st(RBP, rb(a + 1), RAX); s.j.stwi(RBP, rt(a + 1), INT.to_i64()) }
+        }
         N_FIND => {
             s.need(a + 1, STR)
             s.need(a + 2, STR)
             if b >= 4 { s.need(a + 3, INT); s.get(RAX, a + 3); s.pass_r(4, RAX) } else { s.pass_k(4, 1) }
             // Only a plain `true` as the fourth argument, which is how it is written.
             if b == 5 { s.need(a + 4, TRUE) }
-            s.pass_k(5, (if b == 5 { 1 } else { 0 }) + (if s.old { 2 } else { 0 }) + 4)
+            s.pass_k(5, (if b == 5 { 1 } else { 0 }) + (if s.old { 2 } else { 0 }) + 12)
             s.get(RAX, a + 1)
             s.pass_r(2, RAX)
             s.get(RAX, a + 2)

@@ -555,8 +555,19 @@ each, and only 11 of the 81 programs come there. `tests/fuzz/copies.py` tests it
 Compiling less (2026-12-27; 81 programs 0.892 to 0.915, median 0.937 to 0.956; luaqrcode 1.23x, libdeflate 1.17x, heap 1.14x). A function was still compiled again whenever the code of one of its loops was
 thrown out to be recorded anew, or the loop was given up: 828 times over the 81 programs, 2.6% of the time, now 60. `Vm.free_loop` puts the fillers back where the jumps to the loop's code were, so the loop
 counts its rounds in the function's code again, and `Vm.pass_loop` jumps over that count for good. The latter only for functions whose code was made while no loop in them had code of its own (`Head.plain`).
-The first code of a function knows a little less than one made later: beholder 0.97x. And `Vm.traced` went through all loops for each recorded instruction; `Vm.begins` now says first whether there can be one.
+The first code of a function knows a little less than one made later: beholder 0.97x, and the edit distance (`leven`) 0.95x. And `Vm.traced` went through all loops for each recorded instruction; `Vm.begins` now says first whether there can be one.
 What is left is flat: first compiles 4%, side paths 3% (5,700, 164,000 cycles each; only 14% of them run less than 30 times).
+
+Patterns (2026-12-27; 81 programs 0.922 to 0.968, median 0.963 to 1.050; md 1.59x, xml 1.51x, smallfolk and lua-utf8-simple 1.38x, 13 others 1.05 to 1.34x, none slower). The matcher itself took 35 to 50% of
+the programs with most patterns, and what is around a call most of the rest. Now a pattern is translated once it has been tried twice (`Plan` in `lua/pattern.blood`: steps, and a bit for each byte of a set), for 128 patterns, until
+strings are freed; one with a mistake stays with the old matcher, which gives the error when it gets there. And `loop_match`, `loop_got` and `loop_gsub` in `native/ffi.c` go through the same steps for compiled functions and
+loops: `match`, `find` with captures, and `gsub` with a string. -1 (0 for `gsub`) says that the interpreter has to do it. `match` of a word 58 to 23 ns (LuaJIT 42), `gsub` that finds nothing 49 to 11 (87).
+Traps: sets made by trying all 256 bytes made i18n-lua 1.33x slower, as patterns that share a place in the table are translated again and again. Blood puts larger fields of a struct first, whatever the order they are written in,
+so C has to declare them that way. And a loop that was recorded with a plain pattern takes the end of a match from the pattern's length: it needs `loop_find` to refuse others. `tests/fuzz/patterns.py` finds that now.
+Left: `gsub` with a function or a table, `gmatch` outside of a `for`, and calls as `return s:match(p)` still leave.
+
+Closures made in loops, estimated and not built (2026-12-27): recording stops at them 369 times in 37 of 81 programs, but one costs 12 to 20 ns here and 25 to 56 in LuaJIT. If all of them took 20 ns less, the average would
+go up by 0.008. Copies of three libraries without the closures: lua-simple-xml-parser 47.6 to 48.6 ms, lua-colors 39.5 to 38.5, lua-fsm 78 to 63 (that is without making them at all). LuaJIT gains more from that, 93 to 49.
 
 Looked at and not built: a write barrier in loops, which leave while the collector marks. A build that ignored marking altogether gained 0.775 to 0.781 with 100,000 tables in memory on batches 7 and 8 (hump
 1.17x, no other above 5%), and nothing without them. What a full memory costs there is the marking itself. `FULL=1 out/goal/all.sh` measures with a full memory.

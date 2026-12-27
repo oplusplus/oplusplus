@@ -2349,7 +2349,8 @@ fn Vm.rec_find_text(mut vm: Vm, at: u64, args: Vec<u32>, to: u64, want: i32) nee
     let p = vm.at(at + 1)
     let plain = n == 4 && vm.at(at + 3).tag == TRUE
     let single = p.tag == STR && !plain && is_single(vm.s.view(p.bits))
-    if p.tag != STR || (n >= 3 && vm.at(at + 2).tag != INT) || (n == 4 && !plain) || (!plain && !single && !is_plain(vm.s.view(p.bits))) || want > 2 {
+    if p.tag == STR && n <= 3 && !single && !is_plain(vm.s.view(p.bits)) { vm.rec_match(at, args, to, want, true); return }
+    if p.tag != STR || (n >= 3 && vm.at(at + 2).tag != INT) || (n == 4 && !plain) || want > 2 {
         vm.tr.stop("built-in function $N_FIND")
         return
     }
@@ -2388,6 +2389,73 @@ fn Vm.rec_find_text(mut vm: Vm, at: u64, args: Vec<u32>, to: u64, want: i32) nee
     if want > 0 { vm.tr.set(to, if found { y } else { nil }) }
     if want > 1 { vm.tr.set(to + 1, e) }
     vm.tr.open = 0
+}
+/// `string.match`, or `find`, with a pattern that is translated and is the same in each round, as `rec_find_text`.
+fn Vm.rec_match(mut vm: Vm, at: u64, args: Vec<u32>, to: u64, want: i32, find: bool) needs { Native } {
+    let n = args.len()
+    let s = vm.at(at)
+    let p = vm.at(at + 1)
+    let anchor = p.tag == STR && vm.s.len(p.bits) > 0 && vm.s.view(p.bits)[0] == '^'
+    if p.tag != STR || n > 3 || (n == 3 && vm.at(at + 2).tag != INT) || !vm.planned(p.bits, if anchor { 1 } else { 0 }) { vm.tr.stop("a pattern"); return }
+    let len = vm.s.len(s.bits)
+    let init = if n == 3 { vm.at(at + 2).bits.to_i64() } else { 1 }
+    let from: u64 = if init > 0 { init.to_u64() - 1 } else if init == 0 || init < -(len.to_i64()) { 0 } else { (len.to_i64() + init).to_u64() }
+    if from > len && vm.mode.old { from = len }
+    let found = if from > len { false } else {
+        let r = vm.search(s, p, from) catch { Throw { .. } => { vm.tr.stop("a pattern"); return } }
+        r is .Some(_)
+    }
+    let level = vm.found.level
+    let places: u32 = 0
+    if found { for i in 0..level { if vm.found.len[i] == OPEN { vm.tr.stop("a pattern"); return }; if vm.found.len[i] == POSITION { places |= 1u32 << i.to_u32() } } }
+    vm.rec_same(p, args[1])
+    let text = vm.rec_made(args[0])
+    let pool = vm.tr.k(Value.int(VM_ENTS - area(CALL)))
+    let start = if n == 3 { args[2] } else { vm.tr.k(Value.int(1)) }
+    let flags = vm.tr.k(Value.int(if vm.mode.old { 2 } else { 0 }))
+    let nowhere = vm.tr.k(Value.int(0))
+    let words = [pool, text, args[1], start, flags, nowhere]
+    for i in 0..6 { let _ = vm.tr.emit(IR_CARG, 0, words[i], 0, i + 1) }
+    let y = vm.tr.emit(IR_CCALL, INT, 0, 0, Native.b_at(20))
+    let not = vm.tr.k(Value.int(-1))
+    if vm.tr.on { let _ = vm.tr.emit(IR_NE, INT, y, not, NO_TEXT) }
+    if !vm.tr.on { return }
+    vm.rec_cmp(if found { IR_GT } else { IR_EQ }, y, nowhere, true)
+    let got: Vec<u32> = []
+    if !found { got.push(vm.tr.k(VNIL)) } else {
+        if find { got.push(y); got.push(vm.rec_got(-1, INT)) }
+        let most = if find { level } else { std.num.max(level, 1) }
+        for i in 0..most {
+            if want >= 0 && got.len() >= want.to_u64() { break }
+            got.push(vm.rec_got(i.to_i64(), if places >> i.to_u32() & 1 != 0 { INT } else { STR }))
+        }
+    }
+    if vm.tr.on { vm.rec_results(to, want, got) }
+}
+/// What `loop_got` has of the last match.
+fn Vm.rec_got(mut vm: Vm, which: i64, t: u32) -> u32 needs { Native } {
+    if !vm.tr.on { return 0 }
+    let words = [vm.tr.k(Value.int(VM_ENTS - area(CALL))), vm.tr.k(Value.int(which))]
+    for i in 0..2 { let _ = vm.tr.emit(IR_CARG, 0, words[i], 0, i + 1) }
+    let y = vm.tr.emit(IR_CCALL, t, 0, 0, Native.b_at(21))
+    let zero = vm.tr.k(Value.int(0))
+    if t == STR && vm.tr.on { let _ = vm.tr.emit(IR_NE, INT, y, zero, NO_TEXT) }
+    y
+}
+/// `string.gsub` with a string to put in.
+fn Vm.rec_gsub(mut vm: Vm, at: u64, args: Vec<u32>, to: u64, want: i32) needs { Native } {
+    let p = vm.at(at + 1)
+    let anchor = p.tag == STR && vm.s.len(p.bits) > 0 && vm.s.view(p.bits)[0] == '^'
+    if p.tag != STR || vm.at(at + 2).tag != STR || (args.len() == 4 && vm.at(at + 3).tag != INT) || !vm.planned(p.bits, if anchor { 1 } else { 0 }) { vm.tr.stop("a pattern"); return }
+    let most = if args.len() == 4 { args[3] } else { vm.tr.k(Value.int(1 << 40)) }
+    let words = [vm.tr.k(Value.int(VM_ENTS - area(CALL))), vm.rec_made(args[0]), vm.rec_made(args[1]), vm.rec_made(args[2]), most, vm.tr.k(Value.int(if vm.mode.old { 2 } else { 0 }))]
+    for i in 0..6 { let _ = vm.tr.emit(IR_CARG, 0, words[i], 0, i + 1) }
+    let y = vm.tr.emit(IR_CCALL, STR, 0, 0, Native.b_at(22))
+    let zero = vm.tr.k(Value.int(0))
+    if vm.tr.on { let _ = vm.tr.emit(IR_NE, INT, y, zero, NO_TEXT) }
+    let got: Vec<u32> = [y]
+    if want != 1 { got.push(vm.rec_got(-1, INT)) }
+    if vm.tr.on { vm.rec_results(to, want, got) }
 }
 fn Vm.rec_slen(mut vm: Vm, r: u32, v: Value) -> u32 {
     if vm.tr.ir[r].op == IR_K { return vm.tr.k(Value.int(vm.s.len(v.bits).to_i64())) }
@@ -2771,6 +2839,8 @@ fn Vm.rec_call(mut vm: Vm, i: u64, f: Frame, o: u64, abs: u64) needs { Native } 
             vm.rec_find_text(abs + a + 1, args, o + a, want)
             return
         }
+        if id == N_MATCH && n >= 2 && x.tag == STR { vm.rec_match(abs + a + 1, args, o + a, want, false); return }
+        if id == N_GSUB && (n == 3 || n == 4) && x.tag == STR { vm.rec_gsub(abs + a + 1, args, o + a, want); return }
         if n >= 1 && x.tag == STR {
             v = vm.rec_string(id, abs + a, args, want)
             if vm.tr.wait != 0 || !vm.tr.on { vm.tr.want = want; if vm.tr.wait != 0 { vm.tr.wait = (o + a).to_u32() + 1 }; return }
