@@ -338,9 +338,256 @@ static int matches_one(int x, const uint8_t *p, uint64_t m) {
   }
   return !sense;
 }
+/* `Step` and `Plan` of lua/pattern.blood: patterns as `Plan.translate` leaves them. */
+enum { P_OPEN, P_PLACE, P_CLOSE, P_LAST, P_BALANCE, P_EDGE, P_SAME, P_ONE, P_MANY, P_FEW, P_MAYBE };
+typedef struct { uint64_t set; uint16_t next; uint8_t op, kind, c, d, low; } Step;
+typedef struct { Step *steps; uint64_t n, a; uint64_t *sets; uint64_t nsets, b, key, first; uint32_t tries; uint8_t ready; } Plan;
+#define PLANS 128
+#define UNSURE 256
+#define ANYWHERE (~(uint64_t)0)
+/* A match of the `len` bytes at `s`. Lengths of captures are -1 for one that is open and -2 for a place. `bad` is set for what the
+   interpreter has to do, as it gives an error there. */
+typedef struct { const uint8_t *s; uint64_t len; const Plan *g; int bad; uint32_t depth, opens; uint64_t level, from[32]; int64_t cap[32]; } Matching;
+static inline int fits_step(const Plan *g, const Step *x, uint8_t c) {
+  if (x->kind == 0) return x->c == c;
+  return x->kind == 1 || (g->sets[x->set + (c >> 6)] >> (c & 63) & 1);
+}
+static int in_plan(const Plan *g, uint64_t set, uint8_t c) { return g->sets[set + (c >> 6)] >> (c & 63) & 1; }
+static int64_t go_on(Matching *m, uint64_t si, uint64_t k);
+static int64_t or_back(Matching *m, uint64_t si, uint64_t k) {
+  uint64_t level = m->level;
+  uint32_t opens = m->opens;
+  int64_t r = go_on(m, si, k);
+  if (r < 0) {
+    m->level = level;
+    for (uint32_t shut = opens & ~m->opens, l = 0; shut; shut >>= 1, l++) if (shut & 1) m->cap[l] = -1;
+    m->opens = opens;
+  }
+  return r;
+}
+/* `Match.go_on`: the end of the match from `si` on with the steps from `k` on, or -1. */
+static int64_t go_on(Matching *m, uint64_t si, uint64_t k) {
+  const Plan *g = m->g;
+  const uint8_t *s = m->s;
+  uint64_t len = m->len, n = g->n;
+  int64_t r;
+  if (++m->depth > 200) { m->bad = 1; goto no; }
+  while (k < n) {
+    const Step *x = g->steps + k++;
+    switch (x->op) {
+    case P_ONE:
+      if (si >= len || !fits_step(g, x, s[si])) goto no;
+      si++;
+      break;
+    case P_MANY: {
+      uint64_t i = si, low = si + x->low;
+      if (x->kind == 1) i = len; else while (i < len && fits_step(g, x, s[i])) i++;
+      if (i < low) goto no;
+      if (k == n) { si = i; goto yes; }
+      for (;; i--) {
+        if (x->next == UNSURE || (i < len && s[i] == x->next)) { r = or_back(m, i, k); if (r >= 0 || m->bad) goto out; }
+        if (i == low) goto no;
+      }
+    }
+    case P_FEW:
+      for (;; si++) {
+        if (x->next == UNSURE || (si < len && s[si] == x->next)) { r = or_back(m, si, k); if (r >= 0 || m->bad) goto out; }
+        if (si >= len || !fits_step(g, x, s[si])) goto no;
+      }
+    case P_MAYBE:
+      if (si < len && fits_step(g, x, s[si])) { r = or_back(m, si + 1, k); if (r >= 0 || m->bad) goto out; }
+      break;
+    case P_OPEN: case P_PLACE:
+      if (m->level >= 32) { m->bad = 1; goto no; }
+      m->from[m->level] = si;
+      m->cap[m->level] = x->op == P_PLACE ? -2 : -1;
+      if (x->op == P_OPEN) m->opens |= 1u << m->level;
+      m->level++;
+      break;
+    case P_CLOSE: {
+      uint64_t l = m->level;
+      while (l && m->cap[l - 1] != -1) l--;
+      if (!l) { m->bad = 1; goto no; }
+      m->cap[l - 1] = (int64_t)(si - m->from[l - 1]);
+      m->opens &= ~(1u << (l - 1));
+      break;
+    }
+    case P_LAST:
+      if (si != len) goto no;
+      goto yes;
+    case P_BALANCE: {
+      uint64_t i = si, deep = 1;
+      if (si >= len || s[si] != x->c) goto no;
+      while (++i < len) {
+        if (s[i] == x->d) { if (!--deep) break; } else if (s[i] == x->c) deep++;
+      }
+      if (i >= len) goto no;
+      si = i + 1;
+      break;
+    }
+    case P_EDGE:
+      if (in_plan(g, x->set, si ? s[si - 1] : 0) || !in_plan(g, x->set, si < len ? s[si] : 0)) goto no;
+      break;
+    default: {
+      uint64_t l = (uint64_t)x->c - '1';
+      if (l >= m->level || m->cap[l] == -1) { m->bad = 1; goto no; }
+      /* A place has no text: the interpreter knows what comes of that. */
+      if (m->cap[l] < 0) { m->bad = 1; goto no; }
+      uint64_t size = (uint64_t)m->cap[l];
+      if (len - si < size || memcmp(s + m->from[l], s + si, size)) goto no;
+      si += size;
+    }
+    }
+  }
+yes:
+  r = (int64_t)si;
+  goto out;
+no:
+  r = -1;
+out:
+  m->depth--;
+  return r;
+}
+/* The end of the first match from `*si` on, which is where it begins then, or -1. */
+static int64_t find_from(Matching *m, uint64_t *si, int anchor) {
+  const Plan *g = m->g;
+  uint64_t i = *si;
+  for (;; i++) {
+    if (!anchor && g->first != ANYWHERE) {
+      const Step *x = g->steps + g->first;
+      if (i >= m->len) return -1;
+      if (x->kind == 0) {
+        const uint8_t *q = memchr(m->s + i, x->c, m->len - i);
+        if (!q) return -1;
+        i = (uint64_t)(q - m->s);
+      } else { while (i < m->len && !fits_step(g, x, m->s[i])) i++; if (i == m->len) return -1; }
+    }
+    m->level = m->opens = m->depth = 0;
+    int64_t e = go_on(m, i, 0);
+    if (m->bad) return -1;
+    if (e >= 0) {
+      /* An unfinished capture is an error. */
+      if (m->opens) { m->bad = 1; return -1; }
+      *si = i;
+      return e;
+    }
+    if (anchor || i >= m->len) return -1;
+  }
+}
+/* The plan of string `p`, or none if it is not translated. */
+static const Plan *plan_of(Strs *s, uint64_t p, int *anchor) {
+  *anchor = s->ents[p].len && s->blob[s->ents[p].off] == '^';
+  const Plan *g = ((Plan **)s)[-3] + p % PLANS;
+  return g->ready && g->key == p * 2 + 2 + (uint64_t)*anchor ? g : NULL;
+}
+/* What the last match in a loop was, for `loop_got`. */
+static __thread struct { uint64_t text, from, to, level, at[32]; int64_t cap[32]; } last_match;
+/* Capture `i` of a match of string `text` from `si` to `e`: its bits, and the type in `*tag`, or 0 there without room. */
+static uint64_t capture(Strs *s, uint64_t text, uint64_t si, uint64_t e, uint64_t level, const uint64_t *from, const int64_t *cap, uint64_t i, uint32_t *tag) {
+  uint64_t at = si, n = e - si;
+  if (level) {
+    at = from[i];
+    if (cap[i] == -2) { *tag = 3; return at + 1; }
+    n = (uint64_t)cap[i];
+  }
+  *tag = 5;
+  if (n == s->ents[text].len) return text;
+  uint64_t id = text_id(s, s->blob + s->ents[text].off + at, n);
+  if (!id) *tag = 0;
+  return id;
+}
+/* `string.match` of string `c[2]` with pattern `c[3]` from place `c[4]` on; the pool is `c[1]` bytes from `c`. In `c[5]`: 1 for `string.find`,
+   2 for the old versions. With an address in `c[6]` the `c[7]` results go there, as values of 16 bytes, with nil for those that
+   there are not. -1 if the interpreter has to do it, with nothing done; else where the match begins, or 0. */
+static void loop_match(uint64_t *c) {
+  Strs *s = (Strs *)((char *)c + (int64_t)c[1]);
+  Matching m;
+  int anchor;
+  c[0] = (uint64_t)-1;
+  if (!(m.g = plan_of(s, c[3], &anchor))) return;
+  uint64_t n = s->ents[c[2]].len, want = c[7], si, count = 0;
+  int64_t init = (int64_t)c[4], e = -1;
+  m.s = s->blob + s->ents[c[2]].off; m.len = n; m.bad = 0;
+  si = init > 0 ? (uint64_t)init - 1 : init == 0 || init < -(int64_t)n ? 0 : n + (uint64_t)init;
+  if (si > n && c[5] & 2) si = n;
+  if (si <= n) { e = find_from(&m, &si, anchor); if (m.bad) return; }
+  if (!c[6]) {
+    c[0] = e < 0 ? 0 : si + 1;
+    if (e < 0) return;
+    last_match.text = c[2]; last_match.from = si; last_match.to = (uint64_t)e; last_match.level = m.level;
+    memcpy(last_match.at, m.from, m.level * 8); memcpy(last_match.cap, m.cap, m.level * 8);
+    return;
+  }
+  uint64_t bits[8];
+  uint32_t tag[8];
+  if (e >= 0) {
+    if (c[5] & 1) { bits[0] = si + 1; bits[1] = (uint64_t)e; tag[0] = tag[1] = 3; count = 2; }
+    for (uint64_t i = 0; i < m.level + (!m.level && !(c[5] & 1)) && count < want; i++, count++) {
+      bits[count] = capture(s, c[2], si, (uint64_t)e, m.level, m.from, m.cap, i, tag + count);
+      if (!tag[count]) return;
+    }
+  }
+  for (uint64_t i = 0; i < want; i++) {
+    uint64_t *to = (uint64_t *)(uintptr_t)c[6] + 2 * i;
+    to[0] = i < count ? bits[i] : 0;
+    *(uint32_t *)(to + 1) = i < count ? tag[i] : 0;
+  }
+  c[0] = e < 0 ? 0 : si + 1;
+}
+/* What `loop_match` or `loop_gsub` found last: its capture `c[2]`, or 0 if there is no room for that; its end for -1. */
+static void loop_got(uint64_t *c) {
+  uint32_t tag;
+  if ((int64_t)c[2] == -1) { c[0] = last_match.to; return; }
+  c[0] = capture((Strs *)((char *)c + (int64_t)c[1]), last_match.text, last_match.from, last_match.to, last_match.level, last_match.at, last_match.cap, c[2], &tag);
+}
+/* `string.gsub` of string `c[2]` with pattern `c[3]` and string `c[4]`, at most `c[5]` times; the pool is `c[1]` bytes from `c`, and
+   `c[6]` is 2 for the old versions. The string, or 0 if the interpreter has to do it, and in `c[7]` how often. */
+static void loop_gsub(uint64_t *c) {
+  Strs *s = (Strs *)((char *)c + (int64_t)c[1]);
+  Matching m;
+  int anchor;
+  c[0] = 0;
+  if (!(m.g = plan_of(s, c[3], &anchor))) return;
+  uint64_t n = s->ents[c[2]].len, rn = s->ents[c[4]].len, end = s->end, done = 0, si = 0, times = 0, room = s->room;
+  int64_t max = (int64_t)c[5], last = -1;
+  const uint8_t *r = s->blob + s->ents[c[4]].off;
+  m.s = s->blob + s->ents[c[2]].off; m.len = n; m.bad = 0;
+#define ADD(from, size) do { uint64_t z = (size); if (room - end < z) return; if (z) memcpy(s->blob + end, (from), z); end += z; } while (0)
+  while ((int64_t)times < max) {
+    uint64_t at = si;
+    int64_t e = find_from(&m, &at, anchor);
+    if (m.bad) return;
+    if (e < 0) break;
+    if (e == last) { if (at >= n) break; si = at + 1; last = -1; if (anchor) break; continue; }
+    times++;
+    ADD(m.s + done, at - done);
+    for (uint64_t i = 0; i < rn;) {
+      const uint8_t *q = memchr(r + i, '%', rn - i);
+      uint64_t k = q ? (uint64_t)(q - r) : rn;
+      ADD(r + i, k - i);
+      if (k == rn) break;
+      uint8_t d = k + 1 < rn ? r[k + 1] : 0;
+      i = k + 2;
+      if (d == '%') ADD("%", 1);
+      else if (d == '0' || (d == '1' && !m.level)) ADD(m.s + at, (uint64_t)e - at);
+      else if (d >= '1' && d <= '9' && (uint64_t)(d - '1') < m.level && m.cap[d - '1'] >= 0) ADD(m.s + m.from[d - '1'], (uint64_t)m.cap[d - '1']);
+      else return;
+    }
+    done = (uint64_t)e;
+    /* As `Vm.after_match`. */
+    if (c[6] & 2 && (uint64_t)e == at) { si = done + 1; last = -1; } else { si = done; last = c[6] & 2 ? -1 : e; }
+    if (si > n || anchor) break;
+  }
+  c[7] = times;
+  last_match.to = times;
+  if (!times) { c[0] = c[2]; return; }
+  ADD(m.s + done, n - done);
+  if (end - s->end > 0x7fffffff) return;
+  c[0] = text_id(s, s->blob + s->end, end - s->end);
+}
 /* `string.find` of string `c[3]` in string `c[2]` from place `c[4]` on, without patterns, or with a 4 in `c[5]` for one of a
    single class: the start, or 0 if it is not there, and the end
-   in `c[2]`. -1 if the pattern has magic characters and `c[5]` has no 1. With a 2 in `c[5]` as in the old versions. */
+   in `c[2]`. -1 if the pattern has magic characters and `c[5]` has no 1; with an 8 there `loop_match` has a try. With a 2 in `c[5]` as in the old versions. */
 static void loop_find(uint64_t *c) {
   Strs *s = (Strs *)((char *)c + (int64_t)c[1]);
   const uint8_t *t = s->blob + s->ents[c[2]].off, *p = s->blob + s->ents[c[3]].off;
@@ -350,7 +597,14 @@ static void loop_find(uint64_t *c) {
   int one = 0;
   if (!(c[5] & 1))
     for (uint64_t i = 0; i < m; i++) if (p[i] && strchr("^$*+?.([%-", p[i])) {
-      if (!(c[5] & 4) || !is_one(p, m)) return;
+      if (!(c[5] & 4) || !is_one(p, m)) {
+        /* Loops take the end from the length of the pattern. */
+        if (!(c[5] & 8)) return;
+        c[6] = 0;
+        loop_match(c);
+        c[2] = last_match.to;
+        return;
+      }
       one = 1;
       break;
     }
@@ -533,7 +787,7 @@ static void loop_shift(uint64_t *c) {
   memcpy(p + last, none, size);
 }
 uint64_t opp_b_at(uint32_t which) {
-  static void (*const all[])(uint64_t *) = { loop_put, loop_int, loop_skip, loop_reset, loop_text, loop_num, loop_join, loop_rep, loop_key, loop_case, loop_tonumber, loop_find, loop_concat, loop_format, loop_base, loop_chars, loop_move, loop_spot, loop_order, loop_shift };
+  static void (*const all[])(uint64_t *) = { loop_put, loop_int, loop_skip, loop_reset, loop_text, loop_num, loop_join, loop_rep, loop_key, loop_case, loop_tonumber, loop_find, loop_concat, loop_format, loop_base, loop_chars, loop_move, loop_spot, loop_order, loop_shift, loop_match, loop_got, loop_gsub };
   return (uint64_t)(uintptr_t)all[which];
 }
 

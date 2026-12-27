@@ -115,7 +115,7 @@ fn Vm.try_match(mut vm: Vm, s: Value, p: Value, si: u64, pi: u64) -> Option<u64>
 }
 /// Whether pattern `p`, from `pi` on, is translated.
 @inline
-fn Vm.planned(mut vm: Vm, p: u64, pi: u64) -> bool { vm.plans[p % PLANS].knows(p * 2 + pi + 2, vm.s.view(p), pi) }
+pub fn Vm.planned(mut vm: Vm, p: u64, pi: u64) -> bool { vm.plans[p % PLANS].knows(p * 2 + pi + 2, vm.s.view(p), pi) }
 /// The first place from `si` on where pattern `p`, from `pi` on, can match in `s`; past the end if there is none, and
 /// `ANYWHERE` if any place will do. Only for a pattern that has been tried, so that its errors have come up.
 fn Vm.skip(mut vm: Vm, s: u64, p: u64, si: u64, pi: u64) -> u64 {
@@ -137,6 +137,23 @@ pub fn Vm.s_find(mut vm: Vm, a: Args, find: bool) -> u64 needs { Sys } fails { T
         if at + lp > ls || at == ls { return vm.ret(a, VNIL) }
         return vm.ret2(a, Value.int(at.to_i64() + 1), Value.int((at + lp).to_i64()))
     }
+    let .Some((si, e)) = vm.search(s, p, init)? else { return vm.ret(a, VNIL) }
+    let to = a.base - 1
+    // The captures go over the arguments, which `s` keeps no hold on: collect nothing here.
+    if find {
+        let n = vm.found.level
+        for i in 0..n { let v = vm.capture(i, s, si, e)?; vm.put(to + 2 + i, v) }
+        vm.put(to, Value.int(si.to_i64() + 1))
+        vm.put(to + 1, Value.int(e.to_i64()))
+        return n + 2
+    }
+    let n = std.num.max(vm.found.level, 1)
+    for i in 0..n { let v = vm.capture(i, s, si, e)?; vm.put(to + i, v) }
+    n
+}
+/// Where the first match of pattern `p` in string `s` from `init` on begins and ends, with the captures in `vm.found`.
+pub fn Vm.search(mut vm: Vm, s: Value, p: Value, init: u64) -> Option<(u64, u64)> fails { Throw } {
+    let ls = vm.s.len(s.bits)
     let anchor = vm.s.len(p.bits) > 0 && vm.s.view(p.bits)[0] == '^'
     let pi: u64 = if anchor { 1 } else { 0 }
     let si = init
@@ -144,28 +161,15 @@ pub fn Vm.s_find(mut vm: Vm, a: Args, find: bool) -> u64 needs { Sys } fails { T
     // Such a pattern has no mistakes that a miss would hide.
     if !anchor && vm.planned(p.bits, 0) {
         let next = vm.skip(s.bits, p.bits, si, 0)
-        if next == ANYWHERE { any = true } else if next > ls { return vm.ret(a, VNIL) } else { si = next }
+        if next == ANYWHERE { any = true } else if next > ls { return .None } else { si = next }
     }
     loop {
-        if vm.try_match(s, p, si, pi)? is .Some(e) {
-            let to = a.base - 1
-            // The captures go over the arguments, which `s` keeps no hold on: collect nothing here.
-            if find {
-                let n = vm.found.level
-                for i in 0..n { let v = vm.capture(i, s, si, e)?; vm.put(to + 2 + i, v) }
-                vm.put(to, Value.int(si.to_i64() + 1))
-                vm.put(to + 1, Value.int(e.to_i64()))
-                return n + 2
-            }
-            let n = std.num.max(vm.found.level, 1)
-            for i in 0..n { let v = vm.capture(i, s, si, e)?; vm.put(to + i, v) }
-            return n
-        }
+        if vm.try_match(s, p, si, pi)? is .Some(e) { return .Some((si, e)) }
         si += 1
-        if si > ls || anchor { return vm.ret(a, VNIL) }
+        if si > ls || anchor { return .None }
         if !any {
             let next = vm.skip(s.bits, p.bits, si, pi)
-            if next == ANYWHERE { any = true } else if next > ls { return vm.ret(a, VNIL) } else { si = next }
+            if next == ANYWHERE { any = true } else if next > ls { return .None } else { si = next }
         }
     }
 }

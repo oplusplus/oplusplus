@@ -315,6 +315,8 @@ pub struct Vm {
     pub side: Vec<u32>
     pub side_tries: Vec<u8>
     pub uds: Vec<Udata>
+    /// Translated patterns, by the pattern's number: `PLANS` of them. native/ffi.c looks for them right before `s`.
+    pub plans: Vec<Plan>
     pub s: Strs
     /// Where the C library's math functions are. 1 stands for none, 0 for not looked up yet.
     pub libm: [u64; 12]
@@ -381,8 +383,6 @@ pub struct Vm {
     pub heads: Vec<Head>
     /// For `Vm.skip`, by the pattern's number.
     pub starts: Vec<Start>
-    /// Translated patterns, by the pattern's number: `PLANS` of them.
-    pub plans: Vec<Plan>
     /// What the last `gsub` built its result in; empty while one is running.
     pub spare: std.bytes.Bytes
     /// The last texts that `load` got, with their names and functions, until a collection ends.
