@@ -416,3 +416,36 @@ do
   end
   print(n, tostring(keep[3]), keep[1] == a + 0, keep[1] - a)
 end
+
+-- In functions without a loop, with fields and elements of several types, too.
+do
+  local S = ffi.metatype("struct { int8_t a; uint32_t b; float c; double d; int64_t w; struct { int x, y; } in_; const char *text; bool yes; }", { __index = { sum = function(s, k) return s.a + s.b * k end } })
+  local E = ffi.typeof "struct { double x; int32_t n; uint16_t h; uint8_t b; uint8_t rest[4]; }"
+  local s, e, bytes = S(), ffi.new(ffi.typeof("$[4]", E)), ffi.new("uint8_t[16]")
+  local n = 0
+  local function get(x, k) return x[k] end
+  local function set(x, k, v) x[k] = v end
+  local function move(i, k) e[i] = e[k] end
+  local function ups(i) s.a = i s.b = i / 2 s.c = i / 4 s.d = -i s.w = i s.in_.x = i * 2 s.text = "text" n = n + s.a + s.b + s.c + s.d + s.in_.x + s:sum(2) + s.text[1] end
+  local function walk(p, k) if k == 0 then return p end return walk(p + 1, k - 1) end
+  local function go(i, k)
+    if i > k then return end
+    ups(i) set(bytes, i % 16, i) set(bytes, (i % 16) + 0.0, i / 2) set(s, "d", i) set(s, "b", i)
+    e[i % 4].x = i e[i % 4].n = -i e[i % 4].h = i * 1000 e[i % 4].rest[3] = i move((i + 1) % 4, i % 4)
+    n = n + get(bytes, i % 16) + get(s, "d") + get(s, "b") + walk(bytes, i % 9)[0] + tonumber(get(s, "w") + 1)
+    return go(i + 1, k)
+  end
+  go(1, 300)
+  print(n, s.a, s.b, s.c, s.d, s.w, walk(bytes, 7) - bytes, s.yes)
+  for i = 0, 3 do print(e[i].x, e[i].n, e[i].h, e[i].b, e[i].rest[3]) end
+  -- The same code with something else.
+  print(get({ 5 }, 1), pcall(get, s, "none"), get("x", "len") == string.len, (pcall(set, s, "b", "no")), (pcall(set, s, "in_", 5)))
+  set(s, "yes", true) set(s, "w", -2LL) set(s, "a", 300) set(bytes, 3LL, 9) print(s.yes, s.w, s.a, bytes[3], get(bytes, 3ULL))
+  -- Nil finds nothing, but `__index` sees it.
+  local none, some = { [s] = 1, 2 }, setmetatable({}, { __index = function(_, k) return k == nil and "nil" end })
+  local function look(i) if i > 100 then return end local a, b, c = get(none, nil), get(none, s), get(some, nil) if i == 100 then print(a, b, c) end return look(i + 1) end look(1)
+end
+-- Numbers of C data.
+for _, x in ipairs { ffi.new("int8_t", -5), ffi.cast("uint8_t", 250), ffi.cast("uint32_t", -1), ffi.new("bool", true), -3LL, 5ULL, -1ULL, 2LL ^ 53 + 1, -(2LL ^ 60), ffi.new("float", 1.5), ffi.new("int[1]"), -0LL } do
+  local v = tonumber(x) print(v, v and 1 / v)
+end
