@@ -11,11 +11,12 @@ one() { # kind, number, interpreters
   # A traceback ends at C code whose name depends on how the interpreter itself was written.
   # How deep a stack overflow is differs a little.
   # One that never ends may take all memory: it gets 2 GB, and is then as one that takes too long.
-  run() { (ulimit -v 2097152; exec -a lua timeout "$1" "$2" $([ "$2" = "${LUAJIT:-}" ] || echo $mode) "$f") >"$3" 2>&1; echo "exit $?" >>"$3"; sed -i -E "s|^\S*/?$(basename "$2"): |lua: |; s/\[C\]: in (\?|function 'xpcall')$/[C]/; s/skipping [0-9]{6,} levels/skipping levels/" "$3"; }
+  run() { (ulimit -v 2097152; exec -a lua timeout "$1" "$2" $([ "$2" = "${LUAJIT:-}" ] && echo $4 || echo $mode) "$f") >"$3" 2>&1; echo "exit $?" >>"$3"; sed -i -E "s|^\S*/?$(basename "$2"): |lua: |; s/\[C\]: in (\?|function 'xpcall')$/[C]/; s/skipping [0-9]{6,} levels/skipping levels/" "$3"; }
   run 5 "$ref" want
   if [ "$(tail -1 want)" = "exit 124" ] || grep -aqE 'arena_out_of_memory|not enough memory' want; then echo "$kind slow"; else
     result=same
-    for b; do run 25 "$b" got; cmp -s want got || { result="DIFFERENT out/fuzz/$f with $b"; cp "$f" "$root/out/fuzz/"; }; done
+    # LuaJIT's compiler has mistakes of its own (notes/upstream.md): its interpreter decides.
+    for b; do run 25 "$b" got; cmp -s want got || { [ "$ref" = "${LUAJIT:-}" ] && run 5 "$ref" want -joff && cmp -s want got; } || { result="DIFFERENT out/fuzz/$f with $b"; cp "$f" "$root/out/fuzz/"; }; done
     echo "$kind $result"
   fi
   rm -rf "$w"

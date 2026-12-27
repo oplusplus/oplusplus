@@ -200,7 +200,8 @@ fn Vm.c_string(mut vm: Vm, at: u64, n: u64) -> Value needs { Sys } {
 /// Where C can read string `id`, for as long as that string lives.
 fn Vm.c_text(mut vm: Vm, id: u64) -> u64 needs { Sys } {
     vm.c_tidy()
-    while vm.s.copies.len() <= id { vm.s.copies.push(0) }
+    // Room for all strings at once: compiled code gives up where there is none.
+    if vm.s.copies.len() <= id { while vm.s.copies.len() < vm.s.ents.len() + 1024 { vm.s.copies.push(0) } }
     if vm.s.copies[id] == 0 {
         vm.s.copies[id] = Native.c_copy(vm.s.view(id))
         vm.s.fresh += vm.s.len(id)

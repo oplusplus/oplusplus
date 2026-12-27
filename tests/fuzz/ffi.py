@@ -84,15 +84,24 @@ def stmt(d=0):
         lambda: f'set({pick([f"a{j}", f"p{j}"])}, {index()}, {small()})', lambda: f'set({pick(["s", "sa[n % 8]"])}, "{f}", {wide(1) if is_wide(t) else small()})',
         lambda: f'local z = add({pick([near(), wide(1), "i"])}, {pick(["i % 3", "2", "1LL"])}) {pick(["kept = z", "keep[2] = z", "m = m + (tonumber(z) or 0) % 5"])}',
         lambda: f'move(sa, {pick(["i % 8", "n % 8"])}, sa, {pick(["i % 3", "2"])})', lambda: f'local z = keys[{pick(["nil", "s", "kept", "i % 3", "i % 2 == 0"])}] m = m + (z or 1)']
+    # Strings as C pointers, strings made of memory, and constants of a struct.
+    text = lambda: pick(['"abcdef"', '("text " .. i)', 'texts[i % 5 + 1]', '("ab"):rep(i % 9 + 1)', 'texts[2]'])
+    c += [lambda: f'local z = {text()} m = m + {pick(["cc(z)[i % 3]", "(cc(z) - 1)[#z]", "uc(z)[1]", "byte1(cc, z)", "byte1(i % 7 == 0 and uc or cc, z)", "ffi.cast(cc, z)[0]"])} % 11',
+        lambda: f'local z = {text()} ffi.copy(str, z, {pick(["#z % 8", "2", "math.min(#z + 1, 8)"])}) str[7] = 0',
+        lambda: f'texts[i % 5 + 1] = {pick(["ffi.string(str, i % 5) .. " + chr(34) + "xyz" + chr(34), "ffi.string(str + 1, 3)", "back(str, i % 6 + 2)", "back(cc(texts[1]), 3)"])}',
+        lambda: f'n = n + {pick(["K.A", "K.B", "K.A * K.f", "const(K)", "const(i % 9 == 0 and other or K)"])}']
     if d < 2: c += [lambda: f'if {cond()} then {stmt(d+1)} else {stmt(d+1)} end'] * 3
     return pick(c)()
 p('local int64 = ffi.typeof "int64_t" local T0, T1, T2, T3, T4, T5 = ffi.typeof "int8_t", ffi.typeof "uint8_t", ffi.typeof "int16_t", ffi.typeof "uint16_t", ffi.typeof "int32_t", ffi.typeof "uint32_t"')
+p('ffi.cdef [[ struct K { static const int A = 3; static const int B = -2; int f; }; ]] local K, other = ffi.new("struct K", 4), { A = 1, B = 2, f = 3 }')
+p('local cc, uc, texts = ffi.typeof "const unsigned char *", ffi.typeof "const char *", { "one", "three", "seven", "eleven", "a longer text than those" }')
+p('local function byte1(f, z) return f(z)[0] end local function back(q, k) return ffi.string(q, k) end local function const(q) return q.A + q.B + q.f end')
 p('local last, kept local keep, g = {}, a1 + 0')
 p('local function get(x, k) return x[k] end local function set(x, k, y) x[k] = y end local function add(x, y) return x + y end local function move(x, i, y, k) x[i] = y[k] end')
 p('local keys = { [s] = 5, [true] = 6, [2] = 7 }')
 p('local function way(x, y, z) if x then return y end return z end')
 p('local function show(...) local r = {...} for i = 1, select("#", ...) do local x = r[i] if tostring(x):find "^cdata<%w+ ?%w*>" and tonumber(x) then x = tonumber(x) end if type(x) == "number" then x = ("%.10g"):format(x) if x:find "nan" then x = "nan" end end io.write(tostring(x), " ") end print() end')
-p('local function state() show(n, m, w, u, v.x, v.y, ffi.string(str))')
+p('local function state() show(n, m, w, u, v.x, v.y, ffi.string(str)) show(unpack(texts))')
 p('  show(%s)' % ', '.join(f's.{n}, t["in"].{n}' for n, _ in fields))
 p('  if last then show(%s) end' % ', '.join(f'last.{n}' for n, _ in fields))
 p('  for i = 0, 3 do local z = keep[i] or kept or 0 show(type(z), type(z) == "cdata" and tostring(ffi.typeof(z)):gsub("struct %d+", "struct"), type(z) == "cdata" and tonumber(z)) end show(tostring(g - a1))')

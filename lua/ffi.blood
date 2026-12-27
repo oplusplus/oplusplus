@@ -458,9 +458,11 @@ priv fn Vm.keep_spot(mut vm: Vm, s: Spot, v: Value, key: Value) {
 }
 
 /// `v.key` where `key` is a `static const` of its struct type, or nil.
-pub fn Vm.c_const(vm: Vm, v: Value, key: Value) -> Value {
-    if key.tag != STR || !vm.is_cdata(v) { return VNIL }
-    let all = vm.t.v[vm.uds[v.bits].meta].get_int(C_CONSTS)
+pub fn Vm.c_const(vm: Vm, v: Value, key: Value) -> Value { if vm.is_cdata(v) { vm.const_in(vm.uds[v.bits].meta, key) } else { VNIL } }
+/// The same for C data of type `ct`.
+pub fn Vm.const_in(vm: Vm, ct: u32, key: Value) -> Value {
+    if key.tag != STR { return VNIL }
+    let all = vm.t.v[ct].get_int(C_CONSTS)
     if all.tag != TAB { return VNIL }
     vm.t.v[all.bits].get_str(key.bits)
 }
@@ -584,6 +586,9 @@ pub fn Vm.method_table(vm: Vm, ct: u32, key: Value) -> u32 {
     if m.tag != TAB || vm.t.v[m.bits].get_str(vm.mm[M_INDEX].to_u64()).tag != TAB { return 0 }
     m.bits.to_u32()
 }
+/// Whether a string can be made a pointer of type `t` by calling the type, and whether `ffi.string` takes such data with a length.
+pub fn Vm.takes_text(vm: Vm, t: u32) -> bool { vm.t.v[t].get_int(C_TEXT).tag == TRUE }
+pub fn Vm.has_items(vm: Vm, t: u32) -> bool { vm.t.v[t].get_int(C_ITEM).tag == INT }
 /// Whether C data of type `ct` is a 64-bit integer.
 pub fn Vm.is_wide(vm: Vm, ct: u32) -> bool { vm.t.v[ct].get_int(C_WIDE_INT).tag == INT }
 
@@ -785,9 +790,9 @@ pub fn Vm.own_index(vm: Vm, v: Value, key: Value) -> Value {
 }
 
 /// Its data is an address: a pointer, an array or a struct.
-fn Vm.has_address(vm: Vm, v: Value) -> bool {
-    if !vm.is_cdata(v) { return false }
-    let t = vm.uds[v.bits].meta
+fn Vm.has_address(vm: Vm, v: Value) -> bool { vm.is_cdata(v) && vm.type_has_address(vm.uds[v.bits].meta) }
+/// The same for C data of type `t`.
+pub fn Vm.type_has_address(vm: Vm, t: u32) -> bool {
     vm.t.v[t].get_int(C_POINTER).tag == TRUE || vm.t.v[t].get_int(C_ITEM).tag == INT || vm.fields_of(t) != 0
 }
 priv const C_COMPLEX: i64 = 18

@@ -34,3 +34,32 @@ print(pcall(get, nil, "a")) print(pcall(set, 5, 1, 1)) print("done")
 do local a, b = ffi.new("uint8_t[32]"), ffi.new("uint8_t[32]") for i = 0, 31 do b[i] = i end
   for i = 1, 100 do ffi.copy(a, b, i % 32 + 0.0) ffi.fill(a + 3, 2.0, 9) ffi.copy(a + 8, "hello", 3.0) end
   print(ffi.string(a, 12):byte(1, -1)) end
+-- Constants of C structs, strings as C pointers, ffi.copy and ffi.string in hot code.
+do
+  local ffi = require "ffi"
+  ffi.cdef[[struct Q { static const int A = 7; static const int B = -3; int f; };]]
+  local cc, uc, copy, str = ffi.typeof "const unsigned char *", ffi.typeof "const char *", ffi.copy, ffi.string
+  local Q = ffi.new("struct Q", 5)
+  local buf = ffi.new("uint8_t[?]", 4000)
+  local function first(s) local p = cc(s) - 1 return p[1], p[#s] end
+  local function consts(q) return q.A + q.B + q.f end
+  local function viaup() return Q.A * 2 + Q.f end
+  local function put(s, n) copy(buf + 3, s, n) return str(buf + 3, n) end
+  local function put2(p, n) copy(buf + 200, p, n) return str(buf + 200, n) end
+  local function cast(s) return ffi.cast("const char *", s)[0] end
+  local n, out = 0, {}
+  for i = 1, 3000 do
+    local s = "text " .. i .. ("x"):rep(i % 40)
+    local a, b = first(s) n = n + a + b + consts(Q) + viaup() + cast(s)
+    assert(put(s, #s) == s) assert(put2(cc(s), #s) == s) assert(put2(buf, 0) == "") assert(put(s, 2) == "te")
+    if i % 500 == 0 then collectgarbage() out[#out + 1] = n end
+  end
+  print(n, table.concat(out, " "))
+  -- Other types and values than before, and errors.
+  print(pcall(consts, { A = 1, B = 2, f = 3 }), pcall(consts, setmetatable({ B = 2, f = 3 }, { __index = { A = 9 } })))
+  print(pcall(first, 5), (select(2, pcall(put, "abc", 4)):gsub("0x%x+", "")))
+  local conv = uc for i = 1, 200 do local function f(t, s) return t(s) end if i == 150 then conv = cc end assert(ffi.istype(i < 150 and "const char *" or cc, f(conv, "abc"))) end
+  local function g(t, s) return tonumber(t(s)[0]) end
+  for i = 1, 400 do local t = i % 100 < 50 and cc or uc assert(g(t, "\200") == (t == cc and 200 or -56), i) end
+  print((pcall(function() return Q.nope end)))
+end

@@ -61,3 +61,65 @@ do
   for k = 1, 5 do local t = {} print(pcall(forever, t, 1) == false, t.c > 1000) print(pcall(fails, t, 1)) end
   print(select(2, debug.traceback("x"):gsub("\n", "")))
 end
+do
+-- Loops in coroutines that read and write variables on the stacks of others.
+local wrap, yield = coroutine.wrap, coroutine.yield
+local function run(kind, n)
+  local t, sum, k, s = { v = 1 }, 0, 2, "a"
+  local function add() sum = sum + 1 end
+  local function body()
+    for i = 1, n do
+      sum = sum + t.v * k
+      if i % 40 == 0 then t = { v = i % 3 } end
+      if i % 50 == 0 then yield(sum) end
+      if kind == 2 then add() end
+      if i == n - 5 then s = nil k = 2.5 end
+      if s == nil and i % 2 == 0 then s = "b" end
+    end
+    return sum, s, k
+  end
+  if kind == 3 then return wrap(body), function() return sum end end
+  local co, last = wrap(body), {}
+  for i = 1, math.floor(n / 50) + 1 do sum = sum + i last = { co() } k = k + 1 end
+  return last[1], last[2], last[3], sum, t.v
+end
+for r = 1, 6 do print(run(1, 400 + r), run(2, 300 + r)) end
+-- The function that has the variables returns, or its coroutine is dropped, while the loop goes on.
+for r = 1, 5 do local co, get = run(3, 500) local x for i = 1, 11 do x = co() end print(x, get()) end
+local out = {}
+for r = 1, 60 do
+  local co = wrap(function() local a, b = r, 0
+    local inner = wrap(function() for i = 1, 200 do b = b + a if i % 70 == 0 then a = a + 1 yield(b) end end return b end)
+    for i = 1, 3 do inner() a = a * 2 end yield(inner) end)
+  local inner = co() co = nil if r % 9 == 0 then collectgarbage() end out[#out + 1] = inner == nil and "nil" or type(inner)
+end
+print(#out, out[60])
+-- Many coroutines, so that the list of them moves, and a deep stack that does too.
+local function deep(n, f) if n == 0 then return f() end local r = deep(n - 1, f) return r end
+local x, total = { v = 3 }, 0
+for r = 1, 40 do
+  local list = {}
+  total = total + wrap(function() local y = { v = r } return deep(r * 20, function() return wrap(function() local n = 0
+    for i = 1, 100 do n = n + x.v + y.v if i % 30 == 0 then list[#list + 1] = coroutine.create(print) x = { v = i } end end return n end)() end) end)()
+end
+print(total)
+end
+do
+-- The same text loaded again across collections: a new function each time, with variables of its own.
+local load = loadstring or load
+do
+  local weak, last, out = setmetatable({}, { __mode = "v" }), nil, {}
+  for i = 1, 3000 do
+    local text = "local n = 0 return function(k) for i = 1, k do n = n + i % " .. (i % 20 + 1) .. " end return n end"
+    local f = weak[text] or load(text)() weak[text] = f
+    assert(f ~= last) last = f
+    out[i % 20 + 1] = load(text)()(50) + load(text)()(3)
+    local junk = {} for k = 1, 20 do junk[k] = { k } end
+  end
+  print(table.concat(out, " "))
+  -- Nothing stays after the program asks for a collection.
+  local gone = setmetatable({}, { __mode = "k" })
+  for i = 1, 20 do local f = load("return function() return 1 end")() f() gone[f] = true end
+  last, weak = nil collectgarbage() collectgarbage() print(next(gone))
+end
+end

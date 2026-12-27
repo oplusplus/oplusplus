@@ -389,8 +389,8 @@ pub struct Vm {
     pub starts: Vec<Start>
     /// What the last `gsub` built its result in; empty while one is running.
     pub spare: std.bytes.Bytes
-    /// The last texts that `load` got, with their names and functions, until a collection ends.
-    pub texts: Vec<(u64, u64, u32)>
+    /// The last texts that `load` got, with their names and functions, and how many more collections each of them stays for.
+    pub texts: Vec<(u64, u64, u32, u32)>
 }
 
 pub const PLANS: u64 = 128

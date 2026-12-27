@@ -94,6 +94,7 @@ pub fn Vm.fits(mut vm: Vm, n: u64, top: u64) needs { Sys } fails { Throw } {
 
 @inline(never)
 fn Vm.make_room(mut vm: Vm, n: u64, top: u64) needs { Sys } fails { Throw } {
+    vm.texts.clear()
     vm.collect(top)
     if vm.gc.ready.len() > 0 && !vm.gc.busy {
         // What waits for its finalizer is only free after it.
@@ -530,6 +531,14 @@ fn Vm.atomic(mut vm: Vm, top: u64) {
         for i in 0..old[l].len() { if vm.t.v[old[l][i]].mark != AGAIN { vm.gc.gray.push(Value.obj(TAB, old[l][i])) } }
     }
     vm.mark_roots(top)
+    let texts = std.mem.replace(mut vm.texts, [])
+    for (text, name, p, left) in texts {
+        if left == 0 || vm.s.len(text) >= 1 << 16 { continue }
+        vm.texts.push((text, name, p, left - 1))
+        vm.mark(Value.string(text.to_u32()))
+        vm.mark(Value.string(name.to_u32()))
+        vm.mark_proto(p)
+    }
     // A closure may be the only one left to hold a variable of a coroutine that ran after the closure was looked at.
     for i in 0..vm.thrs.len() {
         if !vm.thrs[i].live || vm.thrs[i].mark == vm.gc.mark { continue }
@@ -557,7 +566,6 @@ fn Vm.atomic(mut vm: Vm, top: u64) {
     vm.clear_weak(true)
     // Types may go now, and their numbers to other tables.
     for i in SPOTS..SPOTS + 128 { vm.area[i] = 0 }
-    vm.texts.clear()
     vm.t.phase = GC_SWEEP
     vm.t.black = NO_MARK
     vm.t.born = vm.gc.mark

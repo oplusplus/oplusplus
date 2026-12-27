@@ -586,6 +586,17 @@ Small copies of jumper's heap pointed at the recursion, but a heap with loops in
 - A side path that found a list full by chance was never tried again; now once more, later.
 Slower: libdeflate 0.95, lua-class-system and luafun 0.96, and with 5.5 semantics leven 0.93 and events 0.94. Left in lua-graph: about 60% is compiling, 556 pieces for 80 loops, many short algorithms, no single cause.
 
+strung-lua and utf8-lua (2026-12-27, branch `cdata`; strung 263 to 129 ms, LuaJIT 50; utf8-lua 256 to 162, LuaJIT 101; 81 programs 0.986 to 1.005, csv 1.16x, the 20 known ones 1.01x, the 29 benchmarks 1.00x,
+the 15 newer libraries 1.116 to 1.120).
+- C data in compiled functions and loops: calling a type such as `const char *` with a string (`loop_ctext`; 166 to 17 ns), `ffi.copy` and `ffi.string` with a length (`SP_COPY`, `SP_STRING`, `loop_bytes`), and constants of a struct
+  (`SP_CONST`). `Vm.call_spot` finds such calls. `loop_ctext` gives up when copies of dead strings wait to be freed, as only the interpreter does that. Left in strung: `C.malloc`, new structs with `__gc`, `p == nil`.
+- `Gen.c_data` believed that a register has a table if one was in it when the function was compiled, also where `spots` knew better. Which one was in it depends on when that is: bitser got 1.25 times as slow by an unrelated change.
+- Loops in a coroutine that read or write a variable on the stack of another one stopped the recording: 5 times as fast now (`Vm.elsewhere`, `IR_UPAT`). utf8-lua alone got 10% slower by that, as its loops died with their functions.
+- utf8-lua keeps functions that it makes with `load` in a weak table, so each collection cost it all of them. LuaJIT keeps a function for as long as a trace knows it (`gc_traverse_trace`); we do not, and doing so gave only 233 ms. Now
+  `Vm.texts` outlives three collections after its last use, with the code of the functions, unless the program itself calls `collectgarbage()`. The functions are new ones, so a program cannot see it.
+- `tests/fuzz.sh` asks LuaJIT's interpreter where its compiler disagrees with us: the C data programs hit mistakes of LuaJIT's compiler about once in 500.
+- Not as LuaJIT, found on the way: `collectgarbage("setpause", n)` changes nothing here.
+
 **How to measure small gains**: a new binary alone can move the average of the 81 programs by 0.006 and one program by 5%. An identical copy gives the same average to 0.001. So compare with
 the same code that has the change turned off by one condition, not with the build before.
 
