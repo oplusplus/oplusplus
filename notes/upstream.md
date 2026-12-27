@@ -8,7 +8,8 @@ An entry needs: the version, what happens and what should, the shortest program 
 |---|---|---|
 | LuaJIT | [Tables filled from several results get a chain of traces](#luajit-tables-filled-from-several-results-get-a-chain-of-traces) | probably [#606](https://github.com/LuaJIT/LuaJIT/issues/606), open; a comment could add to it |
 | LuaJIT | [Large `uint64_t` numbers can become the wrong float](#luajit-large-uint64_t-numbers-can-become-the-wrong-float) | not reported; no issue found |
-| LuaJIT | [Compiled code says that two C data objects are not the same](#luajit-compiled-code-says-that-two-c-data-objects-are-not-the-same) | not reported; issues not searched yet |
+| LuaJIT | [A pointer into an array of bytes loses its address](#luajit-a-pointer-into-an-array-of-bytes-loses-its-address): a crash | not reported; no issue found; a fix is there |
+| LuaJIT | [Compiled code says that two C data objects are the same](#luajit-compiled-code-says-that-two-c-data-objects-are-the-same) | not reported; no issue found; may be on purpose |
 | Blood | [A list that grows past 32 MB is copied](#blood-a-list-that-grows-past-32-mb-is-copied) | not reported; [#6020](https://github.com/anomalyco/blood/issues/6020), open, is about the same setting |
 | Blood | [Code for Intel Macs doesn't compile in pieces](#blood-code-for-intel-macs-doesnt-compile-in-pieces) | not reported; no short program yet |
 | Lua-Simple-XML-Parser | [The list of a node's properties has no values](#lua-simple-xml-parser-the-list-of-a-nodes-properties-has-no-values) | not reported; no issue found |
@@ -88,11 +89,73 @@ print(m) --> -1712, and -5808 with -joff
 Found by a random program (ffi, 700003278). `tests/fuzz.sh` compares with LuaJIT as it is, so this shows up as a difference now and then: try `-joff` first. Another one
 (ffi, 700000965) was `ffi.copy` between places that overlap, which C leaves open.
 
-## LuaJIT: compiled code says that two C data objects are not the same
+## LuaJIT: a pointer into an array of bytes loses its address
 
-Version: `b82d612f`, x86-64 Linux. Not tried with a newer one.
+State: not reported. A search of the issues on 27 December 2026 found none about it; #1563 (a stale value from a union) is another problem.
+Version: `b82d612f` (28 November 2026, the newest on 27 December), x86-64 Linux.
 
-**What happens.** The program prints 515, and 596 with `-joff`. O++ prints 596.
+**What happens.** The program crashes with a segmentation fault, every time. With `-joff` it prints 7, as O++ does.
+
+```lua
+local ffi = require "ffi"
+local a = ffi.new("uint8_t[16]", 7)
+local function f(k)
+  local m
+  for i = 1, k do
+    local p = a + i % 8
+    m = p[0]
+  end
+  return m
+end
+print(f(200)) --> 7
+```
+
+It also crashes with `p[1]`, with a store to `p[0]`, and with `i % 8 + a`. It does not with `uint16_t`, `int32_t` or `double`, nor with any one of `-O-fold`, `-O-cse` or `-O-fwd`.
+What is read or written is at address 0 to 7: the index alone.
+
+**Cause**, tried with a changed build. `crec_reassoc_ofs` in `src/lj_crecord.c` (line 717) takes a sum with a constant apart, so that the constant goes into the offset. `a` is always the same array, so `a + i % 8` is a
+sum with a constant too: the address of the array (`IR_KPTR` or `IR_KKPTR`). The function knows only `IR_KINT64` and takes anything else for an `IR_KINT`, whose number it reads. For an address that is not the address, which is lost.
+
+```
+0009 rbp      p64 ADD    0008  [0x7ffbb318d028]
+0011 rbp    + u8  XLOAD  0008                      <- should be 0009
+```
+
+**Fix.** Only take numbers. With this the program and three random ones that crashed are right:
+
+```diff
+-      (ir->o == IR_ADD || ir->o == IR_ADDOV || ir->o == IR_SUBOV)) {
++      (ir->o == IR_ADD || ir->o == IR_ADDOV || ir->o == IR_SUBOV) &&
++      (IR(ir->op2)->o == IR_KINT || IR(ir->op2)->o == IR_KINT64)) {
+```
+
+LuaJIT's own tests were not run with it.
+
+**Way around it.** `a[i % 8]` instead of a pointer, or `-O-fold`.
+
+Found by random programs (ffi, 1920624357, 1920624631 and 2923510655, with `tests/fuzz/ffi.py` as of `111b084`).
+
+## LuaJIT: compiled code says that two C data objects are the same
+
+State: not reported. A search of the issues on 27 December 2026 found none about it.
+Version: `b82d612f` (28 November 2026, the newest on 27 December), x86-64 Linux.
+
+**What happens.** Reading a pointer from a struct makes a new object each time, so `z` is the same as `kept` only in the rounds that have just stored it: 100 of 300. With the compiler the program prints 180.
+O++ and `-joff` print 100.
+
+```lua
+local ffi = require "ffi"
+ffi.cdef "typedef struct { int *to; } T;"
+local t, n, kept = ffi.new "T", 0, nil
+for i = 1, 300 do
+  local z = t.to
+  if i % 3 == 0 then kept = z end
+  n = n + (rawequal(z, kept) and 1 or 0)
+end
+print(n) --> 100
+```
+
+Another one, with a sum: 515, and 596 with `-joff`.
 
 ```lua
 local ffi = require "ffi"
@@ -108,9 +171,20 @@ end
 print(n)
 ```
 
-**Cause.** Not known. It is right with any one of `-O-fold`, `-O-cse`, `-O-fwd` or `-O-loop`, and wrong with `-O-dce`, `-O-dse`, `-O-narrow`, `-O-abc`, `-O-sink` or `-O-fuse`. A guess: two `p + 1` become one instruction, so what are two objects count as one.
+Both are right with any one of `-O-fold`, `-O-cse`, `-O-fwd` or `-O-loop`.
 
-**Also seen**, not made shorter: LuaJIT crashes on the program that `tests/fuzz/ffi.py 920001001` makes (with the generator of 27 December 2026). With the generator as it is since the strings of C data were added to it (same day), it also crashes each time on 1920624357 and 1920624631, and not with `-joff`.
+**Cause**, tried with a changed build. `IR_CNEWI`, which makes C data from a number or an address, counts as an ordinary instruction (`src/lj_ir.h`, line 124: "CSE is ok, not marked as A"). If the address does not change, the
+loop optimizer takes it out of the loop, and all rounds share one object.
+
+This seems to be on purpose, and the manual says that C data is unsuitable as table keys. But it also says that "the same value *may* be boxed in different cdata objects", so LuaJIT may answer that both ways are fine. It is a
+question for the project more than a clear mistake.
+
+**Fix**, if it is one: `AW` instead of `NW` for `CNEWI` in `lj_ir.h`, and `LJFOLD(CNEWI any any)` next to the rule for `CNEW` in `lj_opt_fold.c`. Neither is enough alone; with both, the programs above and two random ones are right.
+It makes more objects, and what that costs was not measured properly.
+
+Found by random programs (ffi, 1492919204 and 2923510768, with the same generator).
+
+**Also seen, and gone:** LuaJIT crashed on what `tests/fuzz/ffi.py 920001001` made on 27 December 2026, but not on what the two versions of that day that are in git make. It may have been the lost address above.
 
 ## Blood: a list that grows past 32 MB is copied
 
