@@ -2193,3 +2193,68 @@ do -- closures of one function that end in calls of each other, below a call of 
   for i = 1, 200 do s = s + (o + 1) * i + o[3] + (o .. 2) if o < o then s = s + 1 end end
   print(s)
 end
+
+-- Loops that are left where a table or a part of a string is not made yet go on in code that has only the parts of it.
+do
+  local kept = {}
+  local function trim(s) local n = 0 while #s > 0 do if s:sub(1, 1) == "a" then s = s:sub(2) n = n + 1 else s = s:sub(3) n = n + 100 end end return n end
+  local s = 0
+  for i = 1, 60 do s = s + trim(("aab"):rep(i % 7) .. "aaaa" .. ("b"):rep(i % 5)) end
+  print("strings", s)
+  -- The table has to stay the same one, with what was changed in it.
+  local function count(n, m)
+    local t, p = { x = 0, y = 1 }, nil
+    for i = 1, n do
+      if i % m == 0 then t.x = t.x + 1 p = t else t.y = t.y + 2 end
+      if i % 50 == 0 then kept[#kept % 9 + 1] = t if p then assert(rawequal(p, t)) end t = { x = t.x, y = 0 } p = nil end
+    end
+    return t.x * 1000 + t.y
+  end
+  for m = 1, 5 do print("tables", m, count(400 + m, m)) end
+  s = 0
+  for i = 1, 600 do
+    local o = setmetatable({ n = i, at = { i, i + 1 } }, kept) local q = o
+    if i % 3 == 0 then s = s + o.at[2] q = o.at elseif i % 7 == 0 then kept[i % 4 + 10] = o s = s + (kept[i % 4 + 10] == q and 1 or 0) end
+    if i % 2 == 0 then s = s + (rawequal(q, o) and o.n or #q) end
+  end
+  print("objects", s, kept[11].n, getmetatable(kept[12]) == kept, #kept[10].at)
+end
+
+do
+  -- Recursion that ends with a tail call of another function: what comes after that in the function pasted into itself.
+  local function inc(i) return i + 1 end
+  local function twice(f, n) if n == 0 then return f(n) end return twice(f, n - 1) + twice(f, n - 1) end
+  local function other(n) if n == 0 then return inc(n) end return other(n - 1) + other(n - 1) end
+  local function split(f, lo, hi) if lo == hi then return f(lo) end local mid = (lo + hi - (lo + hi) % 2) / 2 return (split(f, lo, mid) + split(f, mid + 1, hi)) % 1000003 end
+  local function last(f, n) if n > 0 then return last(f, n - 1) - last(f, n - 1) + n end return f(n) end
+  local function mid(f, n) if n == 0 then return f(n) elseif n == 1 then return inc(n) end local a = mid(f, n - 1) if a > 1e6 then return inc(a) end return a + mid(f, n - 1) end
+  print("recursion", twice(inc, 14), other(14), split(inc, 1, 20000) + 0.5, last(inc, 14), mid(inc, 14))
+end
+
+do
+  -- The same, where each round has new closures of the function and it is entered again in the middle.
+  local fuel, out = 0, {}
+  local function num(x) if type(x) == "number" then return x end return 1 end
+  local function inc(x) return num(x) + 1 end
+  local function make(up)
+    local function f(n, m)
+      fuel = fuel - 1 if fuel < 0 then return 1 end
+      n, m = n or 1, m or 2
+      if n <= 3.5 then return up end
+      if m == 3.5 then return inc(n) end
+      local v = f(m - 1, n - 1)
+      up = up + n
+      return (f(n - 1, up))
+    end
+    return f
+  end
+  local a = make(3)
+  for i = 1, 120 do
+    fuel = 150 local _, x = pcall(a, 2, 7)
+    fuel = 150 local _, y = pcall(a, 4, 0, 2^53)
+    if i % 7 == 0 then fuel = 150 pcall(a, -1, -1, 0) end
+    if i % 29 == 0 then out[#out + 1] = ("%d %d"):format(x, y) end
+    if i % 10 == 0 then a = make(i) end
+  end
+  print("closures", table.concat(out, ", "))
+end

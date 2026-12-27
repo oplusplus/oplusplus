@@ -534,6 +534,19 @@ Another one, new in 0.4 (from `800de84` on): `cdst`, which `Gen.passes` uses for
 with r13 at that closure's upvalues. Tail calls to anything but the running closure clear it now, in `Gen.tail_call` and twice in `lua/run.blood`. `tests/fuzz/recurse.py` found it, 3 times in 3,750 programs.
 Whatever puts another function into a frame has to do that.
 
+Ways out of loops that make something (2026-12-27, after 0.4.1; 81 programs 0.852 to 0.859 of LuaJIT's speed, median 0.875 to 0.893). A loop left where C data, a table or a part of a string
+is not made yet went through the interpreter each time and was never counted. Now such ways out are counted, and the code after them gets only the parts, in stack slots from `PARTS` on
+(`bare`, `parts`, `Vm.again`), as `lj_snap_replay` does; an open list of values at a way out no longer stops that either. C data that is really needed is made in machine code (`IR_BOX`).
+A pointer walk with a condition 1,351 to 16 ms, knife 1.33x, lua-class-system 1.24x, heap 1.22x, luafun 1.19x. What to mind: one object in two variables has to stay one, and when code after a
+way out goes round by itself, the parts have to go round too (`Trace.next_parts`). A threshold of 200 instead of 25 for ways out with tables gave less.
+
+**How to measure small gains**: a new binary alone can move the average of the 81 programs by 0.006 and one program by 5%. An identical copy gives the same average to 0.001. So compare with
+the same code that has the change turned off by one condition, not with the build before.
+
+A crash, in 0.4 and older: a function that calls itself more than once and also ends with a tail call of another function, as `if n == 0 then return f(n) end return d(f, n - 1) + d(f, n - 1)`.
+A function pasted for a tail call is not `within` the one that makes it, so the span in which `Gen.settle` leaves out the store of the called function ended too early, and the frame for the next real
+call had no function. `tests/fuzz/recurse.py` has such calls now. The first fix gave wrong results: without a span, the look at the function before the call must stay.
+
 `tests/fuzz.sh` gives each random program 2 GB: one of `mixed` adds to the list that it goes over, for ever. Without `LUAJIT` set, O++ is its own reference there, and three crashes count as "same".
 
 The loss had two causes: `Vm.in_place` was tried for every call of a built-in
