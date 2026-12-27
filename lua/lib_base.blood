@@ -18,6 +18,7 @@ fn Vm.b_collectgarbage(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw }
     match op {
         0 | 4 => {
             if op == 4 { let _ = vm.opt_int(a, 2, 0)? }
+            vm.texts.clear()
             vm.collect(vm.x.top)
             vm.finalize()
             vm.ret(a, if op == 0 { Value.int(0) } else { Value.bool(true) })
@@ -112,6 +113,9 @@ fn Vm.load_mode(mut vm: Vm, a: Args, i: u64) -> Value fails { Throw } {
     m
 }
 
+/// Programs that keep what they load in a weak table load it again after each collection. Until then the code stays, unless the
+/// program itself asks for a collection.
+const TEXT_STAYS: u32 = 3
 fn Vm.b_load(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     let mode = vm.load_mode(a, 3)?
     let src = std.bytes.Bytes.new()
@@ -122,8 +126,10 @@ fn Vm.b_load(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
         let n = if vm.arg(a, 2).none_or_nil() { v } else { vm.need_str(a, 2)? }
         // Templates and the like load the same text again and again: that is another function with the same code.
         if mode.is_nil() || std.bytes.find_byte_opt(vm.bytes(mode), 't') is .Some(_) {
-            for (text, name, p) in vm.texts {
+            for i in 0..vm.texts.len() {
+                let (text, name, p, _) = vm.texts[i]
                 if text != v.bits || name != n.bits { continue }
+                vm.texts[i].3 = TEXT_STAYS
                 if vm.t.phase == GC_MARK { vm.mark_proto(p) }
                 let f = vm.main_fn(p)
                 vm.with_env(f, vm.arg(a, 4))
@@ -150,8 +156,8 @@ fn Vm.b_load(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     let binary = src.len() > 0 && src.byte(0) == 27
     let n = try { vm.finish_load(a, move src, name, mode, vm.arg(a, 4))? } catch { Throw { .. } => { let e = vm.err; return vm.ret2(a, VNIL, e) } }
     if known.0 != 0 && !binary {
-        if vm.texts.len() == 16 { vm.texts.clear() }
-        vm.texts.push((known.0, known.1, vm.clos[vm.at(a.base - 1).bits].proto))
+        if vm.texts.len() == 16 { let _ = vm.texts.remove(0) ?? (0, 0, 0, 0) }
+        vm.texts.push((known.0, known.1, vm.clos[vm.at(a.base - 1).bits].proto, TEXT_STAYS))
     }
     n
 }

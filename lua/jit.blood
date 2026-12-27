@@ -127,7 +127,7 @@ priv const TH_BASE: i64 = 192
 /// `VM_COPY` when the thread began to wait in machine code, and its limits.
 priv const TH_EPOCH: i64 = 200
 priv const TH_LIMITS: i64 = 208
-priv const TH_SIZE: i64 = 224
+pub const TH_SIZE: i64 = 224
 pub const VM_X: i64 = 64
 priv const X_FRAMES: i64 = 24
 /// Two lists of 24 bytes.

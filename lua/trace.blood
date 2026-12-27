@@ -1253,10 +1253,9 @@ pub fn Vm.record(mut vm: Vm, fi: u64) needs { Native } {
             let v = vm.at(abs + a)
             let r = vm.tr.get(o + a, v)
             let u = vm.rec_cap(f, i_b(i))
-            if vm.moves(f, i_b(i), u) { let at = vm.rec_up_at(f, i_b(i)); let _ = vm.tr.emit(IR_SETUP, 0, at, r, 0); return }
+            if vm.moves(f, i_b(i), u) || vm.elsewhere(u) { let at = vm.rec_up_at(f, i_b(i)); let _ = vm.tr.emit(IR_SETUP, 0, at, r, 0); return }
             if vm.ups[u].thr == NONE { let _ = vm.tr.emit(IR_SETUP, 0, 0, r, u.to_u64()); return }
             let at = vm.ups[u].idx.to_u64()
-            if vm.ups[u].thr != vm.cur { vm.tr.stop("another coroutine's variable"); return }
             if at >= vm.tr.base { vm.tr.set(at - vm.tr.base, r); return }
             let _ = vm.tr.emit(IR_SETUP, 0, 0, r, u.to_u64() | (at + 1) << 32)
         }
@@ -1717,6 +1716,8 @@ pub fn Vm.note_up(mut vm: Vm, p: u32, n: u32, u: u32) {
     vm.ups_of.push((p, n, u))
 }
 fn Vm.varies(vm: Vm, p: u32, n: u32) -> bool { for x in vm.ups_of { if x.0 == p && x.1 == n { return x.2 == VARIES } }; false }
+/// Whether upvalue `u` is on the stack of another coroutine: `IR_UPAT` finds that.
+fn Vm.elsewhere(vm: Vm, u: u32) -> bool { vm.ups[u].thr != NONE && vm.ups[u].thr != vm.cur }
 /// Whether upvalue `n` of the function in frame `f`, now `u`, is another one in other closures, and has to be found through this one.
 fn Vm.moves(vm: Vm, f: Frame, n: u64, u: u32) -> bool {
     !(vm.ups[u].thr == vm.cur && vm.ups[u].idx.to_u64() >= vm.tr.base) && vm.varies(vm.clos[f.cl].proto, n.to_u32())
@@ -1729,7 +1730,6 @@ fn Vm.rec_up_at(mut vm: Vm, f: Frame, n: u64) -> u32 {
 }
 fn Vm.rec_up(mut vm: Vm, f: Frame, n: u64, u: u32) -> u32 {
     if vm.moves(f, n, u) {
-        if vm.ups[u].thr != NONE && vm.ups[u].thr != vm.cur { vm.tr.stop("another coroutine's variable"); return 0 }
         let at = vm.rec_up_at(f, n)
         return vm.tr.emit(IR_UP, vm.get_up(u).tag, at, 0, 0)
     }
@@ -1742,6 +1742,7 @@ fn Vm.rec_up(mut vm: Vm, f: Frame, n: u64, u: u32) -> u32 {
         // Machine code keeps the value alive, which for a table could be seen.
         if (v.tag != TAB || v.bits == vm.globals.to_u64()) && v.tag != UDATA && v.tag != THR { vm.tr.fixed.push(u); return vm.tr.k(v) }
     }
+    if vm.elsewhere(u) { let at = vm.rec_up_at(f, n); return vm.tr.emit(IR_UP, vm.get_up(u).tag, at, 0, 0) }
     if vm.ups[u].thr != NONE { return vm.rec_open(u) }
     let v = vm.ups[u].v
     vm.tr.emit(IR_UP, v.tag, 0, 0, u.to_u64())
@@ -1749,7 +1750,6 @@ fn Vm.rec_up(mut vm: Vm, f: Frame, n: u64, u: u32) -> u32 {
 /// An upvalue that is still a variable on the stack: the loop's own, or one below it.
 fn Vm.rec_open(mut vm: Vm, u: u32) -> u32 {
     let at = vm.ups[u].idx.to_u64()
-    if vm.ups[u].thr != vm.cur { vm.tr.stop("another coroutine's variable"); return 0 }
     let v = vm.at(at)
     if at >= vm.tr.base { return vm.tr.get(at - vm.tr.base, v) }
     vm.tr.emit(IR_UP, v.tag, 0, 0, u.to_u64() | (at + 1) << 32)
