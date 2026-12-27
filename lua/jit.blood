@@ -4394,7 +4394,8 @@ priv fn Vm.find_spots(mut vm: Vm, mut s: Gen) {
                     // A pointer, or a 64-bit integer from a number.
                     let from = if i_k(c) { 0u32 } else { has[d] }
                     if x.how == 1 { if from != 0 && vm.fits_in(from - 1, x.ty) { one.to = from } else if from == 0 && vm.is_wide(x.ty) { one.how = 0 } else { fine = false } }
-                    if x.how == 2 || x.fixed { fine = false }
+                    if x.how == 2 { if from != 0 && x.step <= 128 && vm.copies_type(x, from - 1) { one.to = from } else { fine = false } }
+                    if x.fixed { fine = false }
                 }
                 if fine { s.spots[i] = one }
             }
@@ -4509,7 +4510,28 @@ priv fn Gen.c_place(mut s: Gen, key: Src, field: bool, v: Option<Src>, a: u64) {
     s.j.ld(RAX, RAX, 8)
     if !field && key is .Reg(_) { s.j.rr(true, X_ADD, RAX, RCX) }
     if v is .Some(x) {
-        if spot.how == 1 {
+        if spot.how == 2 {
+            // The bytes of another one.
+            match x {
+                .K(_) => s.j.jmp(other),
+                .Reg(k) => {
+                    s.guard(k, UDATA, other)
+                    s.j.mov(RCX, RAX)
+                    s.data_of(k)
+                    s.is_c(spot.to, other)
+                    s.j.ld(RAX, RAX, 8)
+                    let i: i64 = 0
+                    while i < step {
+                        let left = step - i
+                        if left >= 16 { s.j.m(0, false, 0x0f10, 0, RAX, i); s.j.m(0, false, 0x0f11, 0, RCX, at + i); i += 16; continue }
+                        let (n, kind) = if left >= 8 { (8i64, 7u64) } else if left >= 4 { (4i64, 6u64) } else if left >= 2 { (2i64, 4u64) } else { (1i64, 2u64) }
+                        s.j.peek(kind, RDX, RAX, i)
+                        s.j.poke(kind, RDX, RCX, at + i)
+                        i += n
+                    }
+                }
+            }
+        } else if spot.how == 1 {
             // A pointer, from other C data.
             match x {
                 .K(_) => s.j.jmp(other),
@@ -4746,13 +4768,13 @@ priv fn Gen.whole_key(mut s: Gen, r: u64, odd: u32) {
     s.j.jcc(CC_NE, odd)
     s.j.ri(true, X_SUB, RCX, 1)
 }
-/// `rsi`, `r9d` and `edi` = the key in register `r`, its tag and its hash. Leaves for floats and nil.
-priv fn Gen.any_key(mut s: Gen, r: u64) {
+/// `rsi`, `r9d` and `edi` = the key in register `r`, its tag and its hash. Leaves for floats, and for nil if it is `stored`:
+/// a look for nil finds nothing.
+priv fn Gen.any_key(mut s: Gen, r: u64, stored: bool) {
     s.load_tag(R9, r)
     s.j.ri(false, X_CMP, R9, FLT.to_i64())
     s.leave(CC_E)
-    s.j.test(false, R9)
-    s.leave(CC_E)
+    if stored { s.j.test(false, R9); s.leave(CC_E) }
     s.get(RSI, r)
     s.j.movi(RDI, 0x9E3779B97F4A7C15)
     s.j.r(0, true, 0x0faf, RDI, RSI)
@@ -5655,7 +5677,7 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
                 s.j.jmp(done)
             }
             s.j.bind(other)
-            s.any_key(a + 2)
+            s.any_key(a + 2, true)
             s.raw_key()
             s.got(a)
             s.j.bind(done)
@@ -6918,9 +6940,9 @@ priv fn Gen.one(mut s: Gen, i: u64) {
                 s.j.shift(true, 5, RDI, 32)
                 s.j.jmp(look)
                 s.j.bind(odd)
-                s.any_key(c)
+                s.any_key(c, false)
                 s.j.bind(look)
-            } else { s.any_key(c) }
+            } else { s.any_key(c, false) }
             s.shared_call(s.g.chain)
             s.j.ri(false, X_CMP, RDX, -1)
             s.leave(CC_E)
@@ -6949,7 +6971,7 @@ priv fn Gen.one(mut s: Gen, i: u64) {
                 s.j.bind(odd)
             }
             s.wrote(RAX)
-            s.any_key(b)
+            s.any_key(b, true)
             s.j.ri(false, X_CMP, R9, INT.to_i64())
             s.leave(CC_E)
             s.tag_of(v)

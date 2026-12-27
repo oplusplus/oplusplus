@@ -501,9 +501,13 @@ pub fn Vm.fits_in(vm: Vm, from: u32, ty: u32) -> bool {
 /// Whether `x` is a struct that goes into element `s` byte for byte: one of the same type. Its value and its reference
 /// types have the same table of field names, and so have pointers to it.
 pub fn Vm.copies_struct(vm: Vm, s: Spot, x: Value) -> bool {
-    if !s.item || !vm.is_cdata(x) { return false }
+    vm.is_cdata(x) && vm.copies_type(s, vm.uds[x.bits].meta)
+}
+/// The same for C data of type `ct`.
+pub fn Vm.copies_type(vm: Vm, s: Spot, ct: u32) -> bool {
+    if !s.item { return false }
     let fields = vm.t.v[s.ty].get_int(C_FIELDS)
-    let from = vm.t.v[vm.uds[x.bits].meta]
+    let from = vm.t.v[ct]
     let same = from.get_int(C_FIELDS)
     fields.tag == TAB && same.tag == TAB && same.bits == fields.bits && from.get_int(C_POINTER).tag != TRUE
 }
@@ -812,6 +816,16 @@ fn Vm.new_complex(mut vm: Vm, t: u32, x: u64, y: u64) -> Value needs { Sys } fai
     let v = vm.new_udata(UD_CDATA, at, t)
     vm.uds[v.bits].size = 16
     v
+}
+/// The number in C data `v`, or nil if it is not a whole one.
+pub fn Vm.c_number_in(vm: Vm, v: Value) -> Value {
+    let x = match vm.whole_value(v) { .Some(q) => q, .None => { return VNIL } }
+    let wide = vm.wide_type(v)
+    if vm.is_unsigned(wide) { return Value.float(x.to_f64()) }
+    let n = x.to_i64()
+    if vm.mode.old && n >= -9007199254740992 && n <= 9007199254740992 { return Value.int(n) }
+    if wide != 0 && !vm.mode.old { return VNIL }
+    Value.float(n.to_f64())
 }
 /// `v` as an address or 64-bit integer of type `t`.
 pub fn Vm.c_cast(vm: Vm, t: u32, v: Value) -> Option<u64> {
