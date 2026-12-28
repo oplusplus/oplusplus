@@ -4,6 +4,8 @@ priv shareable extern service Page {
     /// Shows output; `fd` is 1, or 2 for errors.
     priv fn page_write(fd: i32, bytes: [u8]) = "page_write";
     priv fn page_wall_ms() -> f64 = "page_wall_ms";
+    /// Microseconds since the page's worker started.
+    priv fn page_clock_us() -> f64 = "page_clock_us";
     /// Seconds east of UTC at `ms`.
     priv fn page_zone(ms: f64) -> f64 = "page_zone";
     /// Does not return.
@@ -35,14 +37,33 @@ priv layer PageProcess: std.sys.Process needs { Page } {
     fn exit(code: u8) { Page.page_exit(code.to_i32()) }
 }
 
+priv layer Web: opp.Native needs { opp.Native, Page } {
+    fn clock() -> i64 { Page.page_clock_us().to_i64() }
+    ..
+}
+
 /// Runs a program in a new interpreter: 0, or 1 after an error, which it has shown with its traceback.
+/// `how` is 0 for Lua 5.5, 1 for 5.1 or 2 for LuaJIT, plus 4 to compile nothing. `name` is the
+/// chunk's name, or "=playground" if empty, and then the arguments, with a zero before each.
 @export("opp_run")
-pub fn opp_run(source: [u8]) -> i32 {
-    provide { Page } { provide { PageStdio, PageClock, PageProcess, std.sys.MemFs(), std.sys.Env.Empty, opp.Host.None, opp.Native.Off } {
+pub fn opp_run(source: [u8], how: u32, name: [u8]) -> i32 {
+    provide { Page } { provide { PageStdio, PageClock, PageProcess, std.sys.MemFs(), std.sys.Env.Empty, opp.Host.None, opp.Native.Off } { provide { Web } {
         let vm = opp.Vm.new()
+        let _ = try { std.sys.Fs.create_dir("/tmp")?; true } catch { std.sys.IoError { .. } => false }
         // Before the page itself runs out.
         vm.limit_memory(512 << 20)
-        let ok = try { let _ = vm.eval(source, "=playground")?; true } catch { opp.Throw { .. } => false }
+        vm.jit.off = how & 4 != 0
+        let words = std.text.split(std.text.from_utf8_lossy(name), "\0")
+        let ok = try {
+            vm.use_mode(if how & 3 == 1 { opp.LUA51 } else if how & 3 == 2 { opp.LUAJIT } else { opp.LUA55 })?
+            let text = std.bytes.Bytes.with_capacity(source.len())
+            text.push_bytes(source)
+            let f = vm.load(move text, if words[0] == "" { "=playground" } else { words[0].clone() }, true, false)?
+            let args: Vec<opp.Value> = []
+            for i in 1..words.len() { args.push(vm.str(words[i])) }
+            let _ = vm.call(f, args)?
+            true
+        } catch { opp.Throw { .. } => false }
         vm.flush_all()
         if !ok {
             let msg = std.bytes.Bytes.new()
@@ -51,5 +72,5 @@ pub fn opp_run(source: [u8]) -> i32 {
             Page.page_write(2, msg)
         }
         if ok { 0 } else { 1 }
-    } }
+    } } }
 }
