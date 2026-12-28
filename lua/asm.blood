@@ -83,6 +83,8 @@ pub fn Asm.here(mut j: Asm) -> u32 { let l = j.label(); j.bind(l); l }
 
 /// Room for a jump that is put there later: an instruction of 5 bytes that does nothing.
 pub fn Asm.gap(mut j: Asm) { j.i32(0x00441f0f); j.b(0) }
+/// 8 bytes that count in `Vm.area`, see `Done.turn`, or do nothing.
+pub fn Asm.turn(mut j: Asm, on: bool) { if on { j.mi(true, X_ADD, RBX, VM_AREA + TURNS.to_i64() * 8, 1) } else { j.i64(0x00000000841f0f) } }
 pub fn Asm.b(mut j: Asm, x: u8) { j.buf.push(x) }
 @overflow(wrap)
 pub fn Asm.i32(mut j: Asm, v: i64) { j.buf.push_u32_le(v.to_u32()) }

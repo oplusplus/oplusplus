@@ -56,7 +56,7 @@ for b in out/opp out/opp-eager; do timeout 60 $b tests/cmod.lua 2>&1 | cmp - "$W
 unset LUA_CPATH
 for b in out/opp out/opp-eager; do for m in "" --lua51 --luajit; do timeout 60 $b $m tests/bytecode.lua || { echo "FAIL bytecode.lua $m with $b"; bad=1; }; done; done
 tests/interrupt.sh out/opp out/opp-eager || bad=1
-for b in out/opp out/opp-eager; do for t in memory gc peak; do timeout 60 $b tests/$t.lua || bad=1; done; timeout 60 $b -m 64 tests/limit.lua || bad=1; done
+for b in out/opp out/opp-eager; do for t in memory gc peak restock; do timeout 60 $b tests/$t.lua || bad=1; done; timeout 60 $b -m 64 tests/limit.lua || bad=1; done
 # Compiled loops look strings up with a hash of their own, `loop_text`. If it is not that of `hash_bytes`, all is right but 10 times slower.
 cat > "$W/hash.lua" <<'E'
 local text, sub = ("ACGTTGCAAC"):rep(3000), string.sub

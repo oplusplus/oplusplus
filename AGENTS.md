@@ -647,10 +647,17 @@ cdx of Luau's benchmarks (2026-12-28, branch `cdx`; quick builds, `--luajit`: 1,
 call `loop_order` now, as compiled functions did. `math.modf` with one result (`N_MODF`) is done as `floor` is. `tests/order.lua` and `tests/fuzz/order.py` test both; each finds a build with a wrong comparison. Left in cdx: closures made for each motion, and
 about a fifth of the time for compiling. Not as LuaJIT, in the interpreter too: `math.floor`, `ceil` and `modf` give 0 where LuaJIT gives -0.
 
-life of Luau's benchmarks (branch `life-rounds`, not merged; 281M to 204M cycles, LuaJIT 189M): `Vm.usual` records the loop anew for a rare way through it. It goes by how often the first round leaves at a condition, but the first round runs again each time a later one
-has left, and rounds that go on are not counted. The branch has loops in doubt count them (`Vm.put_turn`: 8 bytes in the loop that do nothing until then), and refuses a new recording that goes the rare way again. The 81 programs 0.991 to 0.998, cron-lua 1.40x,
-tween-lua 1.11x, heap 1.08x, but classic 0.79x and ecs 0.88x, for reasons not found; both also depend on whether a list is full when a side path is recorded ("no room", then again after exactly 200 exits: a list of 100 is full again).
+Loops that found no more tables (2026-12-28, branch `tables`): `IR_MAKE` takes a free table of the size recorded in its `k`. When a later recording asks for a larger one at the same place (`vm.real`), the interpreter refills only the free tables of that size, so the
+older loop left at each object, for ever (143,000 times in `classic`, not counted because of `UNCOUNTED`). `Vm.trace_exit` now refills the size that the loop wants. classic 1.29x, a variant of it 2x. `tests/restock.lua` measures it: a build without the fix takes 3 times as long.
+
+life of Luau's benchmarks (2026-12-28, branch `life-rounds`; tuned builds, 280M to 203M cycles, LuaJIT 190M): `Vm.usual` recorded the loop anew for a rare way through it. It went by how often the first round leaves at a condition, but the first round runs again each time a
+later one has left, and rounds that go on were not counted. Now a loop in doubt counts them first (`Vm.put_turn`: 8 bytes in the loop that do nothing until then) and is only recorded anew if fewer than `GOES_ROUND` went on while that way was taken `HOT_EXIT` times. A new
+recording that goes the rare way again is refused up to 8 times (`Vm.is_rare`; events needs it). cron-lua 1.41x, tween-lua 1.11x, heap 1.08x, libdeflate 1.06x, the 81 programs 1.009 to 1.018, the known `life` 1.13x.
+ecs is 0.89x. Two systems go through one loop, which is made for one of them, and the other leaves it in each round. Before, the loop happened to be recorded again for the better one; with the systems swapped in the program it was always as slow. A loop for each would solve that.
+LuaJIT does not record a loop anew for a more common way either (`trace_hotside` only adds side traces).
+fannkuch is 0.95x with `--luajit`: other loops are chosen, 24 traces instead of 68. The 8 bytes in each loop cost nothing that can be measured there.
 Tried before that: only looking at how often later rounds leave. classic (22 of 25) and life (21 to 25) look the same then, and events, md5 and nsieve got slower.
+Before believing that a rule is better or worse for a program, change the program a little (swap two branches, other sizes): classic and ecs were fast by luck.
 
 **How to measure small gains**: a new binary alone can move the average of the 81 programs by 0.006 and one program by 5%. An identical copy gives the same average to 0.001. So compare with
 the same code that has the change turned off by one condition, not with the build before.

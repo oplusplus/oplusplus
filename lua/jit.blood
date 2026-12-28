@@ -63,13 +63,13 @@ pub const SPOTS: u64 = 310
 pub const BOXES: u64 = 438
 /// In `Vm.area`: a node of no table, for a nil that is stored where nothing is.
 priv const NOWHERE: i64 = VM_AREA + 275 * 8
-pub const VM_CONT: i64 = 4456
-pub const VM_HITS: i64 = 4480
-pub const VM_SIDE: i64 = 4504
+pub const VM_CONT: i64 = 4464
+pub const VM_HITS: i64 = 4488
+pub const VM_SIDE: i64 = 4512
 /// The userdata, of 64 bytes each.
-pub const VM_UDS: i64 = 4552
-pub const VM_ENTS: i64 = 4600
-pub const VM_BLOB: i64 = 4624
+pub const VM_UDS: i64 = 4560
+pub const VM_ENTS: i64 = 4608
+pub const VM_BLOB: i64 = 4632
 pub const VM_DONE: i64 = 32
 /// The highest `rbp` and `r14` that leave room.
 pub const VM_STACK_LIMIT: i64 = 16
