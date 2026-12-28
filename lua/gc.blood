@@ -14,6 +14,8 @@ namespace opp
 priv const GC_SMALL: u64 = 1 << 20
 /// Allocations until the first collection, at least.
 priv const GC_MIN: u64 = 1 << 20
+/// Allocations until the next collection for each slot, at least. More of them would make so many new slots that memory grows.
+priv const SLOT_PAUSE: u64 = 16
 /// Allocations between two steps.
 priv const GC_STEP: u64 = 1 << 16
 /// For tests: marks everything a second time in each `atomic`, and stops the program if the first time missed something.
@@ -22,6 +24,8 @@ priv const GC_CHECK: bool = false
 pub const GC_PIECE: u64 = 4096
 /// How often what has changed is looked at again before the pause does it for good.
 priv const GC_ROUNDS: u32 = 3
+/// Empty slots at the end are only given back if there are more than this, and more than half of all.
+pub const TRIM: u64 = 1 << 14
 priv const GC_ALL: u64 = 1 << 62
 pub const NO_LIMIT: u64 = 1 << 62
 
@@ -443,7 +447,9 @@ fn Vm.clear_table(mut vm: Vm, id: u64, keys: bool, values: bool) {
 /// The next cycle is due when memory is at 250%, as with the reference's `LUAI_GCPAUSE`. Steps have to begin earlier.
 pub fn Vm.pause(mut vm: Vm) {
     let more = vm.gc.lasting / 4 * (if vm.gc.lasting < GC_SMALL { 6 } else { 5 })
-    vm.s.limit = std.num.max(more, GC_MIN)
+    // A sweep looks at every slot there is, used or not. After a peak that would be most of the work.
+    let slots = vm.t.v.len() + vm.clos.len() + vm.ups.len() + vm.uds.len() + vm.s.ents.len() + vm.thrs.len() * 16
+    vm.s.limit = std.num.max(std.num.max(more, slots * SLOT_PAUSE), GC_MIN)
     vm.t.limit = vm.s.limit
     vm.near_limit()
 }
@@ -465,7 +471,7 @@ fn Vm.step(mut vm: Vm, top: u64) {
     }
     let got = vm.s.fresh + vm.t.fresh - vm.gc.seen
     if vm.t.phase == GC_SWEEP {
-        if vm.sweep(got / 4 + 1) { vm.end() }
+        if vm.clean(got / 4 + 1) { vm.end() }
     } else if vm.trace_gray(got * 10 + 1) {
         if vm.gc.rounds == 0 { vm.atomic(top) } else { vm.gc.rounds -= 1; vm.mark_roots(top) }
     }
@@ -475,10 +481,10 @@ fn Vm.step(mut vm: Vm, top: u64) {
 pub fn Vm.collect(mut vm: Vm, top: u64) {
     // One that has begun does not free what has died since.
     if vm.t.phase == GC_MARK { vm.atomic(top) }
-    if vm.t.phase == GC_SWEEP { let _ = vm.sweep(GC_ALL); vm.end() }
+    if vm.t.phase == GC_SWEEP { let _ = vm.clean(GC_ALL); vm.end() }
     vm.begin()
     vm.atomic(top)
-    let _ = vm.sweep(GC_ALL)
+    let _ = vm.clean(GC_ALL)
     vm.end()
 }
 
@@ -609,6 +615,14 @@ fn Vm.end(mut vm: Vm) {
     vm.pause()
 }
 
+/// As `sweep`, and gives back what is empty at the end of the kinds that are done. In `sweep` itself that made its loop slower.
+fn Vm.clean(mut vm: Vm, most: u64) -> bool {
+    let from = vm.gc.kind
+    let done = vm.sweep(most)
+    for k in from..vm.gc.kind { vm.trim(k) }
+    done
+}
+
 /// Frees what is dead among the next `most` objects. True if those were the last.
 fn Vm.sweep(mut vm: Vm, most: u64) -> bool {
     let m = vm.gc.mark
@@ -705,6 +719,52 @@ fn Vm.sweep(mut vm: Vm, most: u64) -> bool {
         if to == size { vm.gc.kind += 1; vm.gc.at = 0 }
     }
     false
+}
+
+/// Whether to cut `size` slots down to the `top` that are in use.
+pub fn is_loose(top: u64, size: u64) -> bool { size - top > TRIM && top < size / 2 }
+
+/// Without the numbers from `top` on.
+fn cut_free(mut free: Vec<u32>, top: u64) {
+    let old = std.mem.replace(mut free, [])
+    for i in 0..old.len() { if old[i].to_u64() < top { free.push(old[i]) } }
+}
+
+/// Gives back the empty slots at the end after a peak, right after the sweep of this kind of object, before new ones take them.
+@inline(never)
+fn Vm.trim(mut vm: Vm, kind: u8) {
+    if kind == 0 {
+        let size = vm.t.v.len()
+        if size <= TRIM { return }
+        let top = size
+        while top > 1 && !vm.t.v[top - 1].live { top -= 1 }
+        if !is_loose(top, size) { return }
+        let v = Vec.with_capacity<Table>(top + top / 4 + 64)
+        for i in 0..top { v.push(std.mem.replace(mut vm.t.v[i], Table.new())) }
+        vm.t.v = move v
+        for k in 0..5 { cut_free(mut vm.t.free[k], top) }
+    } else if kind == 1 {
+        let size = vm.clos.len()
+        if size <= TRIM { return }
+        let top = size
+        // Machine code may know the numbers of the others.
+        while top > 1 && !vm.clos[top - 1].live && !vm.clos[top - 1].traced && !vm.clos[top - 1].pasted { top -= 1 }
+        if !is_loose(top, size) { return }
+        let v = Vec.with_capacity<Closure>(top + top / 4 + 64)
+        for i in 0..top { v.push(std.mem.replace(mut vm.clos[i], Closure { up: [], proto: 0, mark: 0, live: false, traced: false, pasted: false })) }
+        vm.clos = move v
+        cut_free(mut vm.free_clos, top)
+    } else if kind == 3 {
+        let size = vm.ups.len()
+        if size <= TRIM { return }
+        let top = size
+        while top > 1 && !vm.ups[top - 1].live { top -= 1 }
+        if !is_loose(top, size) { return }
+        let v = Vec.with_capacity<Upval>(top + top / 4 + 64)
+        for i in 0..top { v.push(vm.ups[i]) }
+        vm.ups = move v
+        cut_free(mut vm.free_ups, top)
+    } else if kind == 6 { vm.s.trim() }
 }
 
 /// Runs the finalizers that are due, above `x.top`.

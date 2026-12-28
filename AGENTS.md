@@ -615,8 +615,14 @@ raytrace of Luau's benchmarks (2026-12-27, branch `raytrace`; 5.5 mode 412 to 33
   count as giving one result. Two traps, both found by `tests/fuzz/nested.py`: a way through `Gen.natives` that returns early skips what a `LONE` call has to do at the end, and a `LONE` call of an object with `__call` has to leave.
 - Older: `math.max` and `math.min` did not make numbers of strings in the old modes.
 - Without gain and taken out: pasting `g` in `f(g(x))` (small tests 1.3 to 1.8x, the 81 programs 0.981 to 0.980), keeping pasted functions once guesses are dropped, and reading ahead while marking (the wait only moved to the read).
-Left: the collector takes about a third of the time once warm, 85 ms a round against LuaJIT's 35, though both collect about equally often. In 5.5 mode, coordinates mix integers and floats, and each mix gets a side path of its own; loads that take
+Left: the collector takes about a third of the time once warm, 85 ms a round, but LuaJIT's takes about as much (78, of which `free` is half; a stripped LuaJIT hid that). We collect 1.9 times as often, as we allocate 1.7 times as much
+(307 against 178 MB a round): LuaJIT leaves out more short-lived tables. Per freed object ours costs no more (about 190 cycles against 235). So look at the allocations, not at the collector.
+In 5.5 mode, coordinates mix integers and floats, and each mix gets a side path of its own; loads that take
 either are only possible in the old modes, as a program can see the type in 5.5.
+
+After a memory peak (2026-12-27, branch `peak`): a sweep looks at every slot there ever was, and slots were never given back. After 3 million small tables a loop that makes tables took 6.4 s instead of 0.09, for each collection of 1 MB walked
+over 3 million empty slots; peaks of strings and functions slowed down tables too. Now `Vm.pause` waits for `SLOT_PAUSE` bytes per slot at least, and `Vm.trim` cuts off the empty slots at the end after each sweep, if they are more than half. With 32 instead of 16 bytes
+the longer pause made so many new slots that memory grew. One live object at the end still keeps all slots before it; then only the pause helps (0.24 s, LuaJIT 0.37). `Vm.trim` is called after `Vm.sweep`, not in it: that made the sweep's loop slower (8% in a loop that only makes tables). To test such changes: a build with `TRIM` 0, `GC_CHECK`, and `GC_MIN`, `GC_SMALL` and `GC_STEP` of some KB.
 
 **How to measure small gains**: a new binary alone can move the average of the 81 programs by 0.006 and one program by 5%. An identical copy gives the same average to 0.001. So compare with
 the same code that has the change turned off by one condition, not with the build before.

@@ -259,6 +259,23 @@ pub fn Strs.sweep_some(mut s: Strs, m: u8, from: u64, to: u64) -> u64 {
     live
 }
 
+/// As `Vm.trim`.
+pub fn Strs.trim(mut s: Strs) {
+    let size = s.ents.len()
+    if size <= TRIM { return }
+    let top = size
+    while top > BYTES + 1 && !s.ents[top - 1].live { top -= 1 }
+    if !is_loose(top, size) { return }
+    let v = Vec.with_capacity<StrEnt>(top + top / 4 + 64)
+    s.free = 0
+    for id in 0..top {
+        let e = s.ents[id]
+        if id > 0 && !e.live { e.next = s.free; s.free = id.to_u32() }
+        v.push(e)
+    }
+    s.ents = move v
+}
+
 /// Moves the strings together if more than half of the `bytes` that they have and once had is unused.
 /// shortcut: all at once, which only happens when most of the text is gone and new text does not fit the holes.
 pub fn Strs.pack(mut s: Strs, bytes: u64) {
