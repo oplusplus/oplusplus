@@ -10,6 +10,9 @@ In this order. Background is in [`notes/status.md`](notes/status.md).
   - [ ] Publish, then update the README, install page, website and article.
 - [ ] **Compile loops that read files line by line** (`io.lines()`, `gmatch`). The slowest benchmark against LuaJIT, `sum-file` (0.49x), needs this.
 - [ ] **Other benchmarks far behind LuaJIT:** `ray` 0.53x, `revcomp` 0.54x, `md5` 0.55x, `recursive-ack` 0.55x, `coroutine-ring` 0.56x, `scimark-sor` 0.62x.
+- [ ] **Make `ecs` fast again with a separate loop for each system.** It is 0.89x since 28 December (`life-rounds`). Its systems `move` and `life` go through one loop in tiny-ecs. The compiled loop is made for one of them, and the other leaves it in every round.
+  - [ ] Keep one compiled loop for each function that the loop calls, and choose on the way in, since the function stays the same until the loop ends.
+  - [ ] Check that it no longer matters which system comes first: `tiny.world(move, life, draw)` took 257M cycles before and 295M now, `tiny.world(life, move, draw)` 295M both times.
 
 ## LuaJIT-gap implementation plan
 
