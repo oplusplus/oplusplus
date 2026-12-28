@@ -264,6 +264,14 @@ do -- how deep calls may go: Lua counts a function's real registers, 20 slots fo
   local function tail(k) if k == 0 then return "end" end return tail(k - 1) end
   local function near() n = n + 1 if n == 333320 then return tail(5000) end local r = near() return r end
   n = 0 print(coroutine.wrap(near)())
+  -- But it needs room above its caller's registers first, so that can be where the calls stop.
+  local o = { x = 1 }
+  function o:a(p) n = n + 1 return (self:b(p + self.x)) end
+  function o:b(p) n = n + 1 local x, y, z = p, p, p return self:c(x, y, z) end
+  function o:c(p) n = n + 1 return self:a(p + 1) end
+  for _, f in ipairs { "a", "b", "c" } do
+    for i = 1, 2 do n = 0 print(n, coroutine.resume(coroutine.create(o[f]), o, 1)) print(n) end
+  end
 end
 do -- calls at a depth where the stack has to grow, the ends of lists that go away, and fields that are cleared and set again
   local S = { l = {}, m = { 1, 2, 3, nil, 5 }, moved = 0 }

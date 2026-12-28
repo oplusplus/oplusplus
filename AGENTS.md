@@ -659,6 +659,15 @@ fannkuch is 0.95x with `--luajit`: other loops are chosen, 24 traces instead of 
 Tried before that: only looking at how often later rounds leave. classic (22 of 25) and life (21 to 25) look the same then, and events, md5 and nsieve got slower.
 Before believing that a rule is better or worse for a program, change the program a little (swap two branches, other sizes): classic and ecs were fast by luck.
 
+ecs and lualinq, 13% and 5% slower in 0.5 than in 0.4.1 (2026-12-28, branch `cleanups`):
+- Strings get numbers in the order in which they are first seen, and a field's node goes by that number. So a few names more in the program or in O++ itself move fields, and objects from two constructors have the same layout or not, by chance.
+  The same build takes 266 to 307M cycles for ecs that way, and 403 to 436M for lualinq. **Compare builds over several numberings**: `out/goal/luck.sh NEW OLD 0 5` runs the 81 programs with that many strings more, `luck.py` averages.
+  Over 20 of them lualinq had lost 1%, so nothing, but ecs 13%.
+- ecs: the loop of a system was made for one layout and had a side path of its own for each condition in the other. `Vm.shapes` had seen both by then, but only a new recording uses that, and `life-rounds` refuses the one that used to come by luck. Now
+  a side path from a layout check makes the loop anew (`Vm.spread`), if objects with the same metatable differ there. With that switched off by one condition: ecs 1.12x, flux 1.04x, jumper 1.03x, the 81 programs 1.001x, algorithm-implementations 0.97x.
+- That its systems share one loop, as `TODO.md` said, was not the reason. At first glance the numbers fitted.
+- A stack overflow: Lua looks for room for a tail call above the caller's registers, before it moves the arguments down. We looked after that and got one call further.
+
 **How to measure small gains**: a new binary alone can move the average of the 81 programs by 0.006 and one program by 5%. An identical copy gives the same average to 0.001. So compare with
 the same code that has the change turned off by one condition, not with the build before.
 

@@ -4,18 +4,20 @@ Last updated on 28 December 2026. Replace this page when it's out of date, inste
 
 ## Now
 
-- **Newest release: [0.5](https://github.com/lutvzn/oplusplus/releases/tag/v0.5)**, published on 28 December 2026 from `a99b892`. It adds ARM64 on Linux, Windows and Macs. The README and the website are up to date with it, the article isn't.
+- **Newest release: [0.5](https://github.com/lutvzn/oplusplus/releases/tag/v0.5)**, published on 28 December 2026 from `a99b892`. It adds ARM64 on Linux, Windows and Macs. The README, the website and the [article](https://lutvzn.com/blog/catching-up-with-luajit/) are up to date with it.
 - **Speed against LuaJIT**, typical (median) on the 61 published benchmarks, measured with 0.5: 0.95 on x86-64, 0.90 on ARM64 (GitHub's Neoverse V3). On 20 larger programs, x86-64: 1.21 times. On 15 libraries that nobody had tuned for, shortly before 0.4.1: 1.09 times.
 - **Tests before the release:** the full suite on the exact Linux programs for both processors, 9,900 new random programs without a mistake in O++, LuaJIT's own tests, and all six archives opened on their own systems.
+
+- **On `main` since 0.5:** a stack overflow after tail calls comes where Lua has it, and loops are made anew when objects have their fields in different places (`ecs` 1.12x).
 
 ## Next
 
 Nothing is decided. Candidates:
 
 - **The slowest libraries and programs:** `inspect`, Dijkstra and the word counter among ours, and those in [`AGENTS.md`](../AGENTS.md).
-- **A smaller program:** the Linux one is 3.2 MB without the names of its functions, LuaJIT 0.6. The Mac one still has those names.
+- **A smaller program:** the Linux one is 3.5 MB without the names of its functions, LuaJIT 0.6. The Mac one still has those names.
 
-[`TODO.md`](../TODO.md) is older than 0.4.
+More are in [`TODO.md`](../TODO.md).
 
 ## Smaller things that are known
 
