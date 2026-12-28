@@ -41,7 +41,7 @@ priv fn File.new(kind: u8) -> File {
 
 pub fn errno_of(k: std.sys.IoKind) -> i32 {
     match k {
-        .NotFound => 2, .Denied => 13, .Exists => 17, .NotDir => 20, .IsDir => 21, .Invalid => 22, .Other { code } => code,
+        .NotPermitted => 1, .NotFound => 2, .Denied => 13, .Exists => 17, .NotDir => 20, .IsDir => 21, .Invalid => 22, .Other { code } => code,
         .NotEmpty => 39, .TimedOut => 110, .BrokenPipe => 32, .UnexpectedEof => 5, .WouldBlock => 11,
     }
 }

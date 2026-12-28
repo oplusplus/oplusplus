@@ -18,7 +18,7 @@ jobs:
       - name: Install Blood
         run: |
           curl -fsSLO https://github.com/anomalyco/blood/raw/a2333671b53670202f42d7a5d3d2ff7fe78319be/tools/install/install.sh
-          sh install.sh --version 0.0.23
+          sh install.sh --version 0.0.25
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - name: Get Lua
         run: git clone -q https://github.com/lua/lua ../lua && git -C ../lua checkout -q febad3d2
@@ -38,7 +38,7 @@ jobs:
       - name: Install Blood
         run: |
           curl -fsSLO https://github.com/anomalyco/blood/raw/a2333671b53670202f42d7a5d3d2ff7fe78319be/tools/install/install.sh
-          sh install.sh --version 0.0.23
+          sh install.sh --version 0.0.25
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - run: tests/cross.sh
       - uses: actions/upload-artifact@v4
