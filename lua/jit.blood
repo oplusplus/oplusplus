@@ -5029,6 +5029,7 @@ priv fn Gen.set_slot(mut s: Gen, v: Src, raw: bool) {
     s.put_elem(v, RSI)
     s.j.jmp(done)
     s.j.bind(push)
+    s.j.compared()
     s.leave(CC_NE)
     if packed { s.j.testb(RAX, T_BITS, T_ODD); s.leave(CC_NE); s.j.ld(RDX, RAX, T_LEN) }
     s.j.rm(true, X_CMP, if packed { RDX } else { RCX }, RAX, T_CAP)

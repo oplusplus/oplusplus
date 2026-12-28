@@ -2310,7 +2310,7 @@ pub fn Vm.trace_compile(mut vm: Vm) needs { Native } {
             o.j.jmp(l)
         } else { o.one(i); if vm.tr.from != 0 { o.overwrote(i) } }
     }
-    if o.ir[o.ir.len() - 1].op != IR_LINK && o.ir[o.ir.len() - 1].op != IR_POP {
+    if vm.tr.loop_at != 0 && o.ir[o.ir.len() - 1].op != IR_LINK && o.ir[o.ir.len() - 1].op != IR_POP {
         // A few rounds in a row for each look at whether to stop.
         let size = ir.len() - vm.tr.loop_at.to_u64()
         let rounds: u64 = if size <= 28 { 8 } else if size <= UNROLL { 2 } else { 1 }

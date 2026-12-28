@@ -46,6 +46,8 @@ priv fn Asm.e(mut j: Asm, x: u32) { j.buf.push_u32_le(x) }
 priv fn Asm.set_flags(mut j: Asm, f: u8, r: u32) { j.flags = f; j.flag_reg = r.to_u8(); j.flag_at = j.buf.len() }
 /// The flags will be those of `a` if a jump follows right away. What a function returned in a register is one use.
 pub fn Asm.flags_of(mut j: Asm, a: u8) { j.set_flags(F_VALUE_W, gpr(a)) }
+/// The flags are still those of the comparison before the jumps to here.
+pub fn Asm.compared(mut j: Asm) { j.set_flags(F_SUB, 0) }
 priv fn sf(w: bool) -> u32 { if w { 1 << 31 } else { 0 } }
 
 fn Asm.arm_nop(mut j: Asm) { j.e(0xd503201f) }
