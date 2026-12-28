@@ -1,0 +1,32 @@
+name: arm64
+on:
+  push:
+    branches: [main, arm64-ci]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/a2333671b53670202f42d7a5d3d2ff7fe78319be/tools/install/install.sh
+          sh install.sh --version 0.0.23
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Get Lua
+        run: git clone -q https://github.com/lua/lua ../lua && git -C ../lua checkout -q febad3d2
+      - run: uname -a; getconf PAGESIZE; nproc; clang --version | head -1; blood --version
+      - run: tests/run.sh ../lua
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: arm64-linux
+          path: |
+            out/fuzz
+            out/opp
+            out/opp-eager
+          if-no-files-found: ignore
