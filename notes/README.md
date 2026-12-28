@@ -33,7 +33,9 @@ One engine has three modes: Lua 5.5, Lua 5.1 (`--lua51`) and LuaJIT (`--luajit`)
 | `lua/meta.blood` | arithmetic and comparisons that aren't simple |
 | `lua/gc.blood` | the garbage collector |
 | `lua/jit.blood` | compiles functions, one instruction at a time |
-| `lua/trace.blood`, `tcode.blood` | records hot loops, and makes machine code from the recording |
+| `lua/trace.blood`, `loops.blood` | records hot loops, and decides when to, what to make of a recording, and what happens when its code is left |
+| `lua/tcode.blood` | makes machine code from a recording |
+| `lua/wloop.blood`, `wasm.blood` | the same for WebAssembly, and the bytes of its instructions |
 | `lua/asm.blood` | writes x86-64 instructions |
 | `lua/lib_*.blood`, `native.blood`, `pattern.blood` | the standard library |
 | `lua/mode.blood`, `ready.blood` | the modes, and their library code in compiled form |

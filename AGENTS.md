@@ -749,6 +749,13 @@ The playground's module (`web/`). `web/opp.mjs` runs it as `opp`, in Node or in 
 - The interpreter's loop leaves its fast part for each round that is counted: only one of about 7 is (`SKIPPED`). And `Vm.run` returns now and then (`REENTER`), as browsers have a better version of a function only for its next call: brain and life 1.6x from that alone,
   also with nothing recorded. So a build that never records is the fair one to compare with, not `-joff`.
 - The same build took 535 or 1,010 ms for one program, by the path that it was started with: check a surprising number with another path.
+- `lua/loops.blood` has what is about loops and not about a processor: when one is recorded, what is done to the recording, what happens when its code is left. `tcode.blood` and `wloop.blood` make code of it. Moving it there left x86-64's code as it was
+  (`out/goal/arm/bytes.sh`; `cmp rdi, imm32` with the address of a C function of ours still shows up as a difference).
+- **A module that the engine refuses turns the compiler off without a word**, and all tests still pass, as the interpreter does the rest. For the first days addresses (`is_place`, 32 bits) were stored and added as if they had 64, in 15 of 65 tests. Now
+  `web/opp.mjs` stops there (`OPP_DEBUG`), the page still goes on. `Web.bits` widens addresses: use it, not `Web.val`, where 64 bits are wanted.
+- When the code area was full (32 MB, 256 KB in the eager build) nothing got code any more, as it is `jit_compile` that empties it on processors. Now the next recording does (`Vm.trace_start`, `tests/area.lua`).
+- Node loses what was written to a pipe when it exits: send the output of a build that explains itself to a file. Without that a count of the instructions that tests reach was wrong. All that can be reached now are, by fixed tests, but `IR_TRUNC`.
+- What loops still lose against x86-64 there is not in the recorder, which stops at the same places: x86-64 has compiled functions around them (fannkuch, tictactoe: 4.7 times as fast). Counting rounds and calls less often gained nothing.
 - `tests/encode.mjs` runs 483 small modules, one for each instruction and constant size. The normal build records too late for random programs: test those with the eager one, and one with only `WEB_FIRST` and `WEB_PURSE` changed.
 - **Run nothing without a memory limit**: a test runner that did so used up 16 GB.
 
