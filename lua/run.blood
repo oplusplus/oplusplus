@@ -900,7 +900,7 @@ pub fn Vm.run(mut vm: Vm) needs { Sys } fails { Throw } {
                     vm.mark_tbc(base + a)?
                     break
                 }
-                OP_JMP => { pc += i_sbx(i).to_u64(); if jt && i_sbx(i) < 0 { warm = true; keep = true; break } }
+                OP_JMP => { pc += i_sbx(i).to_u64(); if (jt || vm.jc[JC_STOP] != 0) && i_sbx(i) < 0 { warm = true; keep = true; break } }
                 OP_EQ => {
                     let b = i_rb(i).to_u64()
                     let x = Value { tag: r[a].tag, bits: r[a].bits }
@@ -1198,7 +1198,7 @@ pub fn Vm.run(mut vm: Vm) needs { Sys } fails { Throw } {
                             let idx = r[(a + 2) & 255].bits + r[(a + 1) & 255].bits
                             r[(a + 2) & 255].bits = idx
                             pc += i_sbx(i).to_u64()
-                            if jt { warm = true; keep = true; break }
+                            if jt || vm.jc[JC_STOP] != 0 { warm = true; keep = true; break }
                         }
                     } else {
                         let step = std.f64.from_bits(r[(a + 1) & 255].bits)
@@ -1207,7 +1207,7 @@ pub fn Vm.run(mut vm: Vm) needs { Sys } fails { Throw } {
                         if (if step > 0.0 { idx <= lim } else { lim <= idx }) {
                             r[(a + 2) & 255].bits = idx.to_bits()
                             pc += i_sbx(i).to_u64()
-                            if jt { warm = true; keep = true; break }
+                            if jt || vm.jc[JC_STOP] != 0 { warm = true; keep = true; break }
                         }
                     }
                 }
@@ -1315,7 +1315,7 @@ pub fn Vm.run(mut vm: Vm) needs { Sys } fails { Throw } {
                     if vm.s.fresh > vm.s.limit && vm.x.frames.len() == fi + 1 { vm.collect_at(func + i_c(i))? }
                     break
                 }
-                OP_TFORLOOP => { if r[(a + 3) & 255].tag != NIL { pc += i_sbx(i).to_u64(); if jt { warm = true; keep = true; break } } }
+                OP_TFORLOOP => { if r[(a + 3) & 255].tag != NIL { pc += i_sbx(i).to_u64(); if jt || vm.jc[JC_STOP] != 0 { warm = true; keep = true; break } } }
                 OP_SETLIST => {
                     let n = i_b(i)
                     if n == 0 { n = vm.x.top - (base + a) - 1 }

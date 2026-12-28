@@ -3,11 +3,11 @@
 # command, and `os.clock` must count only the program's own time.
 dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT; n=0
 while read -r code; do
-  for opp; do
+  for opp; do for o in "" -joff; do
     n=$((n + 1))
-    (timeout --foreground -k 5 -s INT 1 "$opp" -e "local ok, e = pcall(function() $code end) print(ok, e)" > "$dir/$n" 2>&1
-     grep -q '^false.*interrupted!$' "$dir/$n" || echo "FAIL $opp does not stop in: $code") &
-  done
+    (timeout --foreground -k 5 -s INT 1 "$opp" $o -e "local ok, e = pcall(function() $code end) print(ok, e)" > "$dir/$n" 2>&1
+     grep -q '^false.*interrupted!$' "$dir/$n" || echo "FAIL $opp $o does not stop in: $code") &
+  done; done
 done > "$dir/log" <<'L'
 while true do end
 for i = 1, math.huge do end

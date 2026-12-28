@@ -30,7 +30,13 @@ done
 # These print what the C library's `sin` and `%a` make of numbers, so only the two builds have to agree.
 for f in tests/numbers.lua tests/loops.lua; do "out/opp$exe" $f > "$W/want" 2>&1 || fail $f; "out/opp-eager$exe" $f 2>&1 | cmp - "$W/want" || fail "$f with opp-eager"; done
 for t in luajit bit buffer syntax callbacks loops51 nans; do for b in opp opp-eager; do
-  "out/$b$exe" --luajit tests/$t.lua 2>&1 | tr -d '\r' > "$W/got"; cmp -s tests/$t.txt "$W/got" || { fail "$t.lua in LuaJIT mode with $b"; diff tests/$t.txt "$W/got" | head -20; }; done; done
+  "out/$b$exe" --luajit tests/$t.lua 2>&1 | tr -d '\r' > "$W/got"; w=tests/$t.txt; case $arch in *arm64*|*aarch64*) [ -f tests/$t.arm64.txt ] && w=tests/$t.arm64.txt ;; esac; cmp -s $w "$W/got" || { fail "$t.lua in LuaJIT mode with $b"; diff $w "$W/got" | head -20; }; done; done
+# Random C functions, called through the FFI.
+python=$(command -v python || command -v python3)
+for s in 1 2 3 4 $RANDOM $RANDOM; do
+  mkdir "$W/abi$s"; "$python" tests/abi.py $s "$W/abi$s" && clang -O1 -w $arch -shared $([ $os = macos ] || echo -fuse-ld=lld) "$W/abi$s/abi.c" -o "$W/abi$s/abi.dll" || bad=1
+  for b in opp opp-eager; do "out/$b$exe" --luajit "$W/abi$s/abi.lua" "$W/abi$s/abi.dll" > "$W/got" 2>&1 || { fail "abi.py $s with $b"; head -5 "$W/got"; }; done
+done
 for b in opp opp-eager; do "out/$b$exe" -m 64 tests/limit.lua || fail "limit.lua with $b"; done
 
 loops=("while true do end" "local s = 0.5 while true do s = s + math.sin(s) end" "local function f(n) if n > 0 then return f(n - 1) + 1 end return 0 end while true do f(50) end")
