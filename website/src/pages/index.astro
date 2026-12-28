@@ -83,7 +83,7 @@ const stars = Array.from({length: 280}, () => ({
       <div data-engine hidden>
         <p>In its own {luajit[0].results.length} benchmarks, O++ is <strong>ahead of LuaJIT in {luajit[0].ahead}</strong> and behind in {luajit[0].behind}.</p>
         <p>In LuaJIT’s own {luajit[1].results.length}, it’s <strong>behind in {luajit[1].behind}</strong> and typically {luajit[1].typical.toFixed(2)}× as fast. Grey bars show where O++ is slower.</p>
-        <p>O++ has been tuned on both sets. In <a href="https://github.com/lutvzn/oplusplus/tree/main/bench/programs">20 larger programs</a>, it’s typically 1.19× as fast as LuaJIT. In 19 other libraries that we had never looked at, it was typically 0.89× as fast, and 0.34× in the slowest.</p>
+        <p>O++ has been tuned on both sets. In <a href="https://github.com/lutvzn/oplusplus/tree/main/bench/programs">20 larger programs</a>, it’s typically 1.22× as fast as LuaJIT. In 15 other libraries that we had never looked at, it was typically 1.09× as fast, and 0.52× in the slowest.</p>
       </div>
       <button id="expand" aria-expanded="false" aria-controls="chart">View all benchmarks ↓</button>
     </div>
@@ -104,7 +104,7 @@ const stars = Array.from({length: 280}, () => ({
               </div>
             ); })}
           </>)}
-          <small>CPU cycles of {e.full} divided by those of O++ 0.4. Median of 3 to 5 runs on an Intel Core i7-13620H. Logarithmic scale.</small>
+          <small>CPU cycles of {e.full} divided by those of O++ 0.4.1. Median of 3 to 5 runs on an Intel Core i7-13620H. Logarithmic scale.</small>
         </div>
       ))}
     </div>
