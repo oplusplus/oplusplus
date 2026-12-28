@@ -5,7 +5,7 @@
 # whose small area for that is often full. It collects garbage all the time, in tiny steps, and checks each collection.
 cd "$(dirname "$0")/.."; root=$PWD; src=$(realpath "${1:?usage: tests/run.sh LUA_SOURCE_DIR}"); bad=0
 export root W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
-mkdir -p out; export BLOOD_CPU=$([ "$(uname -m)" = x86_64 ] && echo x86-64-v2 || echo armv8-a)
+mkdir -p out; export BLOOD_CPU=$([ "$(uname -m)" = x86_64 ] && echo x86-64-v2 || echo generic)
 [ -x out/opp ] || blood build cli --export-rt -o out/opp || exit 1
 tests/eager.sh "$W/eager" || exit 1
 (cd "$W/eager" && blood build cli --export-rt -o "$root/out/opp-eager") || exit 1
