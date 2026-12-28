@@ -628,6 +628,12 @@ the longer pause made so many new slots that memory grew. One live object at the
 A crash, in 0.4 and older, that `tests/fuzz/nested.py` found once in about 8,000 programs: a function pasted into itself calls a built-in function in place, as `return add(a, 1)` with `add = math.max`, and `add` becomes a Lua function later.
 `Gen.call` then made a real call from the pasted code, without the frames of the pasted functions. In pasted code it leaves now, which makes them. A call that is not `OP_CALL` with k has to be one of a built-in function there.
 
+sieve of Luau's benchmarks (2026-12-28, branch `sieve`; 2,027M to 1,631M cycles in untuned builds, LuaJIT 1,061M): it is a chain of up to 168 coroutines, not a sieve over a list. `Vm.mark_exec` cleared the unused slots of each
+coroutine's stack, 1,200 of them, in every round of marking. Only the last round needs that (`Gc.last`, `Vm.wipe`), also for coroutines that were marked in an earlier round and did not run since. Without those, random programs on a build that
+stops at a freed table in a stack found nothing in 2,100 tries, so the slots below where a coroutine waits seem to be always written; do not count on it. In tuned builds 2,586M to 1,645M (0.4.1 was slower than an untuned build: training made that loop slow); the 81 programs 1.014 to 1.015, `coil` 1.07x, the 29 benchmarks 1.00x.
+Switches are level with LuaJIT. Left: about 3,000 cycles in the interpreter for each new coroutine, which leaves compiled code 4 or 5 times, and 19 KB of stack for each.
+To test the collector: `collectgarbage("step")` is always a full collection here, and below 1 MB in use so is every other one (`GC_SMALL`).
+
 **How to measure small gains**: a new binary alone can move the average of the 81 programs by 0.006 and one program by 5%. An identical copy gives the same average to 0.001. So compare with
 the same code that has the change turned off by one condition, not with the build before.
 

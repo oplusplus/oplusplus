@@ -42,6 +42,8 @@ pub struct Gc {
     /// What was stored in big tables after they had been looked at.
     pub held: Vec<Value>
     pub rounds: u32
+    /// Whether this is the last look at everything, right before objects are freed.
+    last: bool
     /// Bytes of objects gone through in this step.
     pub work: u64
     /// `fresh` of both pools at the end of the last step.
@@ -79,7 +81,7 @@ pub struct Gc {
 }
 
 pub fn Gc.new() -> Gc {
-    Gc { mark: 1, gray: [], big: [], again: [], held: [], rounds: 0, work: 0, seen: 0, kind: 0, at: 0, sum: 0, tabs: 0, was: 0, kept: 0, checking: false, weak: [], ephemerons: [], fin: [], ready: [], stopped: false, closing: false, busy: false, generational: false, params: [20, 50, 68, 200, 200, 9600], live: 0, lasting: 0, found: 0, max: NO_LIMIT, pins: [] }
+    Gc { mark: 1, gray: [], big: [], again: [], held: [], rounds: 0, last: false, work: 0, seen: 0, kind: 0, at: 0, sum: 0, tabs: 0, was: 0, kept: 0, checking: false, weak: [], ephemerons: [], fin: [], ready: [], stopped: false, closing: false, busy: false, generational: false, params: [20, 50, 68, 200, 200, 9600], live: 0, lasting: 0, found: 0, max: NO_LIMIT, pins: [] }
 }
 
 pub fn Vm.memory(vm: Vm) -> u64 { vm.gc.live + vm.s.fresh + vm.t.fresh }
@@ -228,18 +230,27 @@ pub fn Vm.mark_proto(mut vm: Vm, p: u32) {
     for i in 0..vm.ties[t].pasted.len() { let one = vm.ties[t].pasted[i]; vm.mark_proto(one) }
 }
 
-/// Marks a thread's stack up to what its frames use and clears the rest.
+/// How many slots of a thread that is not running its frames use.
+fn Vm.used(vm: Vm, id: u64) -> u64 {
+    let top = vm.thrs[id].x.top
+    let n = vm.thrs[id].x.frames.len()
+    if n > 0 {
+        let f = vm.thrs[id].x.frames[n - 1]
+        if f.kind == K_LUA { top = std.num.max(top, f.base.to_u64() + vm.hot[vm.clos[f.cl].proto].stack.to_u64()) }
+    }
+    std.num.min(top, vm.thrs[id].x.stk.len())
+}
+/// Clears the slots that such a thread does not use.
+fn Vm.wipe(mut vm: Vm, id: u64) {
+    let top = vm.used(id)
+    let size = vm.thrs[id].x.stk.len()
+    std.slice.fill(mut vm.thrs[id].x.stk[top..size], VNIL)
+}
+
+/// Marks a thread's stack up to what its frames use. The last time in a cycle it clears the rest, which may hold what is freed next.
 fn Vm.mark_exec(mut vm: Vm, id: u32, top0: u64) {
     let here = id == vm.cur
-    let top = top0
-    if !here {
-        top = vm.thrs[id].x.top
-        let n = vm.thrs[id].x.frames.len()
-        if n > 0 {
-            let f = vm.thrs[id].x.frames[n - 1]
-            if f.kind == K_LUA { top = std.num.max(top, f.base.to_u64() + vm.hot[vm.clos[f.cl].proto].stack.to_u64()) }
-        }
-    }
+    let top = if here { top0 } else { vm.used(id.to_u64()) }
     let size = if here { vm.x.stk.len() } else { vm.thrs[id].x.stk.len() }
     if top > size { top = size }
     for i in 0..top {
@@ -247,7 +258,7 @@ fn Vm.mark_exec(mut vm: Vm, id: u32, top0: u64) {
         vm.mark(v)
     }
     if here {
-        for i in top..size { vm.x.stk[i] = VNIL }
+        if vm.gc.last { std.slice.fill(mut vm.x.stk[top..size], VNIL) }
         // A deep recursion's stack does not stay forever.
         if size > SLACK * 8 && top + SLACK * 2 < size / 4 { vm.x.stk.truncate(size / 2) }
         vm.mark(vm.x.hook)
@@ -261,7 +272,7 @@ fn Vm.mark_exec(mut vm: Vm, id: u32, top0: u64) {
                 vm.thrs[id].x.stk = move stk
             }
         } else {
-            for i in top..size { vm.thrs[id].x.stk[i] = VNIL }
+            if vm.gc.last { vm.wipe(id.to_u64()) }
             vm.thrs[id].idle = true
         }
         vm.mark(vm.thrs[id].x.hook)
@@ -495,6 +506,7 @@ fn Vm.begin(mut vm: Vm) {
     vm.gc.weak.clear()
     vm.gc.ephemerons.clear()
     vm.gc.rounds = GC_ROUNDS
+    vm.gc.last = false
     vm.t.phase = GC_MARK
     vm.gc.tabs = 0
     vm.gc.was = vm.t.fresh
@@ -521,7 +533,9 @@ fn Vm.mark_roots(mut vm: Vm, top: u64) {
     for i in 0..vm.gc.pins.len() { vm.mark(vm.gc.pins[i]) }
     for i in 0..vm.gc.ready.len() { vm.mark(vm.gc.ready[i]) }
     for i in 0..vm.thrs.len() {
-        if vm.thrs[i].live && vm.thrs[i].mark == m && !vm.thrs[i].idle && i.to_u32() != vm.cur { vm.mark_exec(i.to_u32(), 0) }
+        if !vm.thrs[i].live || vm.thrs[i].mark != m || i.to_u32() == vm.cur { continue }
+        // One that was looked at before the last time, and did not run since, still has all its slots.
+        if !vm.thrs[i].idle { vm.mark_exec(i.to_u32(), 0) } else if vm.gc.last { vm.wipe(i) }
     }
     for i in 0..vm.gc.again.len() {
         let id = vm.gc.again[i]
@@ -533,6 +547,7 @@ fn Vm.mark_roots(mut vm: Vm, top: u64) {
 
 /// The end of marking, all in one go.
 fn Vm.atomic(mut vm: Vm, top: u64) {
+    vm.gc.last = true
     // Whether a table is weak may have changed as well.
     let old = [std.mem.replace(mut vm.gc.weak, []), std.mem.replace(mut vm.gc.ephemerons, [])]
     for l in 0..2 {
