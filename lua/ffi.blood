@@ -33,7 +33,7 @@ pub fn Vm.ffi_hook(mut vm: Vm, name: str) -> Value needs { Sys } fails { Throw }
         let f = vm.load_ffi()?
         // It runs once: compiling it takes longer than all it does.
         vm.hot[vm.clos[f.bits].proto].flags |= F_SLOW
-        let hooks = vm.call1(f, Value.obj(TAB, b.to_u32()), VNIL)?
+        let hooks = vm.call1(f, Value.obj(TAB, b.to_u32()), Value.int(Native.target().to_i64()))?
         vm.set_field(vm.registry.to_u64(), "ffi", hooks)
         vm.area[CALL_BACKS + 1] = vm.field(hooks.bits, "types").bits
         let name = vm.str("__new")
@@ -284,7 +284,7 @@ fn Vm.ffi(mut vm: Vm, a: Args, op: u32) -> u64 needs { Sys } fails { Throw } {
 }
 
 /// `call(address, signature, wait, words…)`. The signature starts with what comes back: a kind of memory, v for nothing, or
-/// for a struct I, D or x: then the four result registers as integers. The rest is as in native/ffi.c, and f is a d of 4 bytes.
+/// for a struct I, D, H or x: then the four result registers as integers. The rest is as in native/ffi.c, and f is a g that is still a number.
 /// With `wait` C may call Lua.
 fn Vm.ffi_call(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     let at = vm.need_int(a, 1)?.to_u64()
@@ -297,14 +297,14 @@ fn Vm.ffi_call(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     let k: u64 = 0
     if len > 256 || a.n > 131 { fail vm.error("NYI: cannot call this C function (yet)") }
     let back = vm.s.view(s.bits)[0]
-    sig[0] = if back == 'I' || back == 'D' { back } else if back == (48 + M_F32).to_u8() || back == (48 + M_F64).to_u8() { 'D' } else { 'x' }
+    sig[0] = if back == 'I' || back == 'D' || back == 'H' { back } else if back == (48 + M_F32).to_u8() || back == (48 + M_F64).to_u8() { 'D' } else { 'x' }
     for i in 1..len {
         let c = vm.s.view(s.bits)[i]
-        if c == '2' { sig[i] = c; continue }
+        if c >= '1' && c <= '4' || c == 'e' || c == 'v' { sig[i] = c; continue }
         let v = vm.arg(a, k + 4)
         // An integer for a floating-point register is what is to be in there.
         w[k] = if c == 'f' { Native.f_single(to_float(if v.is_num() { v } else { Value.int(as_whole(v)) }).to_bits()) } else if v.tag == FLT { v.bits } else { as_whole(v).to_u64() }
-        sig[i] = if c == 'f' { 'd' } else { c }
+        sig[i] = if c == 'f' { 'g' } else { c }
         k += 1
     }
     let out: [u64; 4] = [0; 4]
@@ -320,7 +320,7 @@ fn Vm.ffi_call(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
         Native.f_result(mut out)
     } else { let _ = Native.f_call(at, sig[0..len + 1], w[0..k], mut out, false) }
     if back == 'v' { return 0 }
-    if back == 'I' || back == 'D' || back == 'x' {
+    if back == 'I' || back == 'D' || back == 'H' || back == 'x' {
         vm.ensure(a.base + 4)?
         for i in 0..4 { vm.put(a.base - 1 + i, Value.int(out[i].to_i64())) }
         return 4

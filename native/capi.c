@@ -4,6 +4,7 @@
    `opp_c_run`'s caller, which does it and runs the function on; see lua/capi.blood. So an error need not jump over
    anybody's frames: the interpreter just never runs that stack again. */
 #define _GNU_SOURCE
+#pragma STDC FP_CONTRACT OFF
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -12,6 +13,7 @@
 #ifndef _WIN32
 #include <dlfcn.h>
 #include <sys/mman.h>
+#include <unistd.h>
 #endif
 
 #pragma GCC visibility push(default)
@@ -35,7 +37,6 @@ enum { N_COLLECT = 1, N_WARN = 12, N_DUMP = 26, N_GETINFO = 121, N_GETLOCAL = 12
   N_UPVALUEID = 127, N_SETLOCAL = 130, N_SETUPVALUE = 132 };
 
 #define STACK (1u << 20)
-#define PAGE 4096u
 #define MAX_TBC 32
 
 typedef struct Ctx {
@@ -60,37 +61,54 @@ static __thread lua_State *viewed;
 static __thread Ctx *pool;
 
 /* swap(&save, to): saves the stack and goes on where `to` stopped. With a jump, as the processor would guess a `ret` wrong. */
-#if defined(__x86_64__) && !defined(_WIN32)
 #ifdef __APPLE__
-#define SWAP "_opp_c_swap"
-#define SWAP_START ".private_extern " SWAP "\n"
-#define SWAP_END ""
+#define SYM(name) "_" name
+#define ASM_START(name) ".text\n.p2align 4\n.private_extern _" name "\n.globl _" name "\n_" name ":\n"
+#elif defined(_WIN32)
+#define SYM(name) name
+#define ASM_START(name) ".text\n.p2align 4\n.globl " name "\n" name ":\n"
 #else
-#define SWAP "opp_c_swap"
-#define SWAP_START ".hidden " SWAP "\n.type " SWAP ",@function\n"
-#define SWAP_END ".size " SWAP ",.-" SWAP "\n"
+#define SYM(name) name
+#define ASM_START(name) ".text\n.p2align 4\n.hidden " name "\n.type " name ",%function\n.globl " name "\n" name ":\n"
 #endif
+#if (defined(__x86_64__) || defined(__aarch64__)) && !defined(_WIN32)
 void opp_c_swap(void **save, void *to);
+#ifdef __aarch64__
 __asm__(
-  ".text\n.p2align 4\n" SWAP_START ".globl " SWAP "\n" SWAP ":\n"
+  ASM_START("opp_c_swap")
+  "stp x19,x20,[sp,#-160]!\nstp x21,x22,[sp,#16]\nstp x23,x24,[sp,#32]\nstp x25,x26,[sp,#48]\nstp x27,x28,[sp,#64]\nstp x29,x30,[sp,#80]\n"
+  "stp d8,d9,[sp,#96]\nstp d10,d11,[sp,#112]\nstp d12,d13,[sp,#128]\nstp d14,d15,[sp,#144]\n"
+  "mov x9,sp\nstr x9,[x0]\nmov sp,x1\n"
+  "ldp x21,x22,[sp,#16]\nldp x23,x24,[sp,#32]\nldp x25,x26,[sp,#48]\nldp x27,x28,[sp,#64]\nldp x29,x16,[sp,#80]\n"
+  "ldp d8,d9,[sp,#96]\nldp d10,d11,[sp,#112]\nldp d12,d13,[sp,#128]\nldp d14,d15,[sp,#144]\nldp x19,x20,[sp],#160\nbr x16\n");
+static void *fresh(Ctx *c, void (*start)(void)) {
+  void **top = (void **)(c->stack + STACK) - 22;
+  memset(top, 0, 22 * sizeof(void *));
+  top[11] = (void *)start;
+  return top;
+}
+#else
+__asm__(
+  ASM_START("opp_c_swap")
   "pushq %rbp\npushq %rbx\npushq %r12\npushq %r13\npushq %r14\npushq %r15\n"
   "movq %rsp,(%rdi)\nmovq %rsi,%rsp\n"
-  "popq %r15\npopq %r14\npopq %r13\npopq %r12\npopq %rbx\npopq %rbp\npopq %rcx\njmpq *%rcx\n" SWAP_END);
+  "popq %r15\npopq %r14\npopq %r13\npopq %r12\npopq %rbx\npopq %rbp\npopq %rcx\njmpq *%rcx\n");
 static void *fresh(Ctx *c, void (*start)(void)) {
   void **top = (void **)(c->stack + STACK);
   memset(top - 8, 0, 8 * sizeof(void *));
   top[-2] = (void *)start;
   return top - 8;
 }
+#endif
 #define SUPPORTED 1
-#elif defined(__x86_64__)
+#elif defined(__x86_64__) || defined(__aarch64__)
 /* With fibers, for the callbacks of ffi. shortcut: no modules yet, as those want a lua55.dll. */
 void opp_win_swap(void **save, void *to), *opp_win_fiber(void *old, void (*start)(void));
 #define opp_c_swap opp_win_swap
 static void *fresh(Ctx *c, void (*start)(void)) { return opp_win_fiber(c->sp, start); }
 #define SUPPORTED 1
 #else
-/* shortcut: only x86-64. Others need their own `opp_c_swap`. */
+/* shortcut: only x86-64 and ARM64. Others need their own `opp_c_swap`. */
 static void opp_c_swap(void **save, void *to) { (void)save; (void)to; }
 static void *fresh(Ctx *c, void (*start)(void)) { (void)c; (void)start; return NULL; }
 #define SUPPORTED 0
@@ -112,7 +130,7 @@ static char *new_stack(void) {
 #endif
   char *p = mmap(NULL, STACK, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_STACK, -1, 0);
   if (p == MAP_FAILED) return NULL;
-  mprotect(p, PAGE, PROT_NONE);
+  mprotect(p, (size_t)sysconf(_SC_PAGESIZE), PROT_NONE);
   return p;
 #endif
 }

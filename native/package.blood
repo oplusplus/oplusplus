@@ -4,5 +4,5 @@
 Package {
     name: "opp.native"
     deps: [Dep { name: "opp", source: .Path { path: "../lua" } }]
-    ffi: Ffi { symbols: ["opp_s_*", "opp_c_*", "opp_f_*", "opp_b_*", "@indirect"], common: Link { c_sources: ["sys.c", "capi.c", "lua/lauxlib.c"], c_flags: ["-std=gnu11", "-Wall", "-ffp-contract=off"] } }
+    ffi: Ffi { symbols: ["opp_s_*", "opp_c_*", "opp_f_*", "opp_b_*", "@indirect"], common: Link { c_sources: ["sys.c", "capi.c", "lua/lauxlib.c"], c_flags: ["-std=gnu11", "-Wall"] } }
 }
