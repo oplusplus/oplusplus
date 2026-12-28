@@ -600,24 +600,24 @@ priv fn Out.load(mut o: Out, i: u64, base: u8, bits: i64) {
 /// An instruction on `reg` and what is `d` bytes into list element `e`. Uses rcx and rdx.
 priv fn Out.element(mut o: Out, op: u32, reg: u8, e: u32, d: u8) {
     let (a, b, at) = o.spot(e, d)
-    if b == NO_REG { o.j.m(op, reg, a, at) } else { o.j.md(op, reg, a, b, d) }
+    if b == NO_BASE { o.j.m(op, reg, a, at) } else { o.j.md(op, reg, a, b, d) }
 }
 /// Compares 4 or 8 bytes there with `v`, or stores it.
 priv fn Out.element_is(mut o: Out, w: bool, e: u32, d: u8, v: i64) {
     let (a, b, at) = o.spot(e, d)
-    if b == NO_REG { o.j.mi(w, X_CMP, a, at, v) } else { o.j.mdi(w, a, b, d, v) }
+    if b == NO_BASE { o.j.mi(w, X_CMP, a, at, v) } else { o.j.mdi(w, a, b, d, v) }
 }
 priv fn Out.element_set(mut o: Out, w: bool, e: u32, d: u8, v: i64) {
     let (a, b, at) = o.spot(e, d)
-    if b != NO_REG { o.j.md_set(w, a, b, d, v) } else if w { o.j.sti(a, at, v) } else { o.j.stwi(a, at, v) }
+    if b != NO_BASE { o.j.md_set(w, a, b, d, v) } else if w { o.j.sti(a, at, v) } else { o.j.stwi(a, at, v) }
 }
-priv const NO_REG: u8 = 255
-/// Where that is: a register, one to add to it or `NO_REG`, and a distance.
+priv const NO_BASE: u8 = 255
+/// Where that is: a register, one to add to it or `NO_BASE`, and a distance.
 priv fn Out.spot(mut o: Out, e: u32, d: u8) -> (u8, u8, i64) {
     let x = o.ir[e]
-    if x.op == IR_PUSH { return (o.gpr(e, RCX), NO_REG, d.to_i64()) }
+    if x.op == IR_PUSH { return (o.gpr(e, RCX), NO_BASE, d.to_i64()) }
     let a = o.gpr(x.a, RCX)
-    if o.ir[x.b].op == IR_K && o.ir[x.b].k < 1 << 30 { return (a, NO_REG, o.ir[x.b].k.to_i64() + d.to_i64()) }
+    if o.ir[x.b].op == IR_K && o.ir[x.b].k < 1 << 30 { return (a, NO_BASE, o.ir[x.b].k.to_i64() + d.to_i64()) }
     (a, o.gpr(x.b, RDX), d.to_i64())
 }
 
@@ -1209,14 +1209,14 @@ priv fn Out.one(mut o: Out, i: u64) {
                 o.j.mov(RDX, RCX)
                 o.j.slot(true, RDX)
                 o.j.sti(RDX, 8, -1)
-                o.j.odd(0x80, 1, T_ODD)
+                o.j.mib(X_OR, RAX, T_BITS, T_ODD)
                 o.j.jmp(done)
                 o.j.bind(have)
                 // After entries were cleared it can be any other slot, and `T_ODD` stays: the hash part may have the key after it.
                 o.j.ri(true, X_SUB, RDX, 1)
                 o.j.rr(true, X_CMP, RCX, RDX)
                 o.j.jcc(CC_NE, done)
-                o.j.odd(0x80, 4, ~T_ODD)
+                o.j.mib(X_AND, RAX, T_BITS, ~T_ODD)
                 o.j.bind(done)
             } else {
                 o.j.rm(true, X_CMP, RCX, RAX, T_LEN)
@@ -1869,7 +1869,7 @@ fn Vm.is_rare(mut vm: Vm) -> bool {
 /// From now on, or no longer, the loop counts what did not leave in its first round. There is one counter.
 fn Vm.put_turn(mut vm: Vm, t: u64, on: bool) needs { Native } {
     let at = vm.traces[t].turn.to_u64()
-    let j = Asm.new(at)
+    let j = Asm.new(at, vm.jit.arm)
     j.turn(on)
     if Native.install(vm.jc[0], at, j.buf) == 0 { vm.jit.off = true }
     vm.area[TURNS] = 0
@@ -2004,7 +2004,7 @@ pub fn Vm.aim_loop(mut vm: Vm, head: u32) -> bool needs { Native } {
         any = true
         for (at, to) in [(h.lead, vm.jat[head]), (h.top, h.save), (h.out, vm.jat[head])] {
             if at == 0 { continue }
-            let j = Asm.new(at.to_u64())
+            let j = Asm.new(at.to_u64(), vm.jit.arm)
             j.jmp_far(to.to_u64())
             if Native.install(vm.jc[0], at.to_u64(), j.buf) == 0 { vm.jit.off = true }
         }
@@ -2015,7 +2015,7 @@ pub fn Vm.aim_loop(mut vm: Vm, head: u32) -> bool needs { Native } {
 /// Puts `to`, or what does nothing if that is 0, at place `at` of the machine code, which has 5 bytes for it.
 fn Vm.put_jump(mut vm: Vm, at: u32, to: u32) needs { Native } {
     if at == 0 { return }
-    let j = Asm.new(at.to_u64())
+    let j = Asm.new(at.to_u64(), vm.jit.arm)
     if to == 0 { j.gap() } else { j.jmp_far(to.to_u64()) }
     if Native.install(vm.jc[0], at.to_u64(), j.buf) == 0 { vm.jit.off = true }
 }
@@ -2056,9 +2056,9 @@ fn Vm.redo_loop(mut vm: Vm, fi: u64, head: u32) needs { Native } {
     for k in 0..vm.traces.len() {
         // It is still the one to use if there is no new code.
         if !vm.traces[k].old || vm.traces[k].head != head || vm.traces[k].code == vm.jat[head] { continue }
-        let j = Asm.new(vm.traces[k].code.to_u64())
+        let j = Asm.new(vm.traces[k].code.to_u64(), vm.jit.arm)
         j.jmp_far(vm.jat[head].to_u64())
-        j.finish()
+        let _ = j.finish()
         if Native.install(vm.jc[0], vm.traces[k].code.to_u64(), j.buf) == 0 { vm.jit.off = true }
     }
 }
@@ -2250,7 +2250,7 @@ pub fn Vm.trace_compile(mut vm: Vm) needs { Native } {
     if ways == 0 && vm.tr.loop_at != 0 { vm.tr.why = "no way out"; return }
     let at: Vec<u8> = []
     if vm.tr.places(last, given) is .Some(p) { at = p.clone() } else { vm.tr.why = "too many values"; return }
-    let o = Out { j: Asm.new((vm.jit.used + 63) & ~63u64), ir: vm.tr.ir.clone(), at, last, full, outs: [], cold: [], pool: [], whole: [], kept: 0, packed: vm.t.packed, ways: Vec.filled<u32>(vm.tr.snaps.len() * 2, NONE), goes: Vec.filled<bool>(vm.tr.ir.len(), false), given, near: vm.tr.near(last, at), modulo: vm.jit.modulo, loose: vm.jit.loose, newer: vm.jit.newer, whole_ones: [] }
+    let o = Out { j: Asm.new((vm.jit.used + 63) & ~63u64, vm.jit.arm), ir: vm.tr.ir.clone(), at, last, full, outs: [], cold: [], pool: [], whole: [], kept: 0, packed: vm.t.packed, ways: Vec.filled<u32>(vm.tr.snaps.len() * 2, NONE), goes: Vec.filled<bool>(vm.tr.ir.len(), false), given, near: vm.tr.near(last, at), modulo: vm.jit.modulo, loose: vm.jit.loose, newer: vm.jit.newer, whole_ones: [] }
     for i in 1..o.ir.len() { if o.ir[i].op == IR_PHI { o.goes[o.ir[i].a] = true } }
     let id = vm.traces.len()
     let turn: u32 = 0
@@ -2482,7 +2482,7 @@ pub fn Vm.trace_compile(mut vm: Vm) needs { Native } {
     o.j.fill(16)
     for i in 0..o.whole.len() { let (l, k, t) = o.whole[i]; o.j.bind(l); o.j.i64(k); o.j.i64(t) }
     for i in 0..o.pool.len() { let (l, k) = o.pool[i]; o.j.bind(l); o.j.i64(k) }
-    o.j.finish()
+    if !o.j.finish() { return }
     let from = o.j.at
     if from + o.j.buf.len() > JIT_AREA { return }
     if Native.install(vm.jc[0], from, o.j.buf) == 0 { vm.jit.off = true; return }

@@ -160,6 +160,8 @@ priv const UNSEEN: u8 = 255
 pub struct Jit {
     /// There is no machine code and there will be none.
     pub off: bool
+    /// Whether this is an ARM64 processor.
+    pub arm: bool
     /// How much of the code area is used, and how much of that by the shared routines.
     pub used: u64
     pub base: u64
@@ -211,10 +213,10 @@ pub struct Jit {
     pub t_flt: u64
 }
 
-pub fn Jit.new() -> Jit { Jit { off: false, used: 0, base: 0, heat: JIT_HEAT, enter: 0, exit: 0, chain: 0, oper_at: 0, place: 0, done: 0, chain_from: 0, resume: 0, special: 0, give: 0, no_eq: 0, close: 0, capture: 0, next: 0, random: 0, tausworthe: 0, paused: false, passes: 0, stale: false, resume_co: 0, packed: false, unpack: 0, pack: 0, modulo: 0, newer: false, loose: false, yield_co: 0, tested: 0, oper: 0, object: 0, t_int: 0, t_flt: 0 } }
+pub fn Jit.new() -> Jit { Jit { off: false, used: 0, base: 0, heat: JIT_HEAT, enter: 0, exit: 0, chain: 0, oper_at: 0, place: 0, done: 0, chain_from: 0, resume: 0, special: 0, give: 0, no_eq: 0, close: 0, capture: 0, next: 0, random: 0, tausworthe: 0, paused: false, passes: 0, stale: false, resume_co: 0, packed: false, unpack: 0, pack: 0, modulo: 0, newer: false, loose: false, yield_co: 0, tested: 0, oper: 0, object: 0, t_int: 0, t_flt: 0, arm: false } }
 
 /// Whether machine code has to follow Windows' rules for calls.
-priv fn win64() -> bool { std.os.target() is .Windows }
+priv fn win64(arm: bool) -> bool { !arm && std.os.target() is .Windows }
 
 @overflow(wrap)
 pub fn hash32(bits: u64) -> i64 { ((bits * 0x9E3779B97F4A7C15) >> 32).to_i64() }
@@ -289,22 +291,22 @@ pub fn Asm.node(mut j: Asm, reg: u8) {
     j.rm(true, X_ADD, reg, RAX, T_NODES)
 }
 
-priv fn shared(mut g: Jit, ix: u64, eq: u64, fmod: u64) -> Vec<u8> {
-    let j = Asm.new(0)
+priv fn shared(mut g: Jit, ix: u64, eq: u64, fmod: u64) -> (Vec<u8>, bool) {
+    let j = Asm.new(0, g.arm)
     // Offset 0 means "no code".
     j.i64(0)
 
     g.enter = j.buf.len()
-    for r in [RBX, RBP, R12, R13, R14, R15] { j.head_push(r) }
+    if j.arm { j.arm_saves(false) } else { for r in [RBX, RBP, R12, R13, R14, R15] { j.head_push(r) } }
     // Calls of C functions need the stack pointer at a multiple of 16.
-    if win64() {
+    if win64(j.arm) {
         // Those also own 32 bytes above it there, and these registers have to stay as they are.
         j.head_push(RDI); j.head_push(RSI)
         j.ri(true, X_SUB, RSP, 200)
         for x in 6..16 { j.m(QST, x.to_u8(), RSP, x.to_i64() * 16 - 64) }
         j.mov(RDI, RCX)
         j.mov(RSI, RDX)
-    } else { j.ri(true, X_SUB, RSP, 8) }
+    } else if !j.arm { j.ri(true, X_SUB, RSP, 8) }
     j.mov(RBX, RDI)
     j.ld(RAX, RBX, VM_FRAMES + 8)
     j.times8(RAX, RAX, FRAME_SIZE.to_u8())
@@ -334,12 +336,12 @@ priv fn shared(mut g: Jit, ix: u64, eq: u64, fmod: u64) -> Vec<u8> {
     j.st(RBX, VM_FRAMES + 16, RAX)
     j.block(RDI, 0, RBX, VM_EMPTY, 112)
     j.bind(clean)
-    if win64() {
+    if win64(j.arm) {
         for x in 6..16 { j.m(QLD, x.to_u8(), RSP, x.to_i64() * 16 - 64) }
         j.ri(true, X_ADD, RSP, 200)
         j.head_pop(RSI); j.head_pop(RDI)
-    } else { j.ri(true, X_ADD, RSP, 8) }
-    for r in [R15, R14, R13, R12, RBP, RBX] { j.head_pop(r) }
+    } else if !j.arm { j.ri(true, X_ADD, RSP, 8) }
+    if j.arm { j.arm_saves(true) } else { for r in [R15, R14, R13, R12, RBP, RBX] { j.head_pop(r) } }
     j.ret()
 
     if fmod != 1 { g.modulo = j.buf.len(); if g.loose { j.loose_modulo() } else { j.modulo(fmod, g.newer) } }
@@ -541,7 +543,7 @@ priv fn shared(mut g: Jit, ix: u64, eq: u64, fmod: u64) -> Vec<u8> {
     j.jcc(CC_E, is_pcall)
     j.ri(false, X_CMP, RDX, C_TEST.to_i64())
     j.jcc(CC_A, not_here)
-    j.cmpb(R14, F_KIND - FRAME_SIZE, K_LUA)
+    j.cmpb(R14, F_KIND - FRAME_SIZE, K_LUA.to_u32())
     j.jcc(CC_NE, not_here)
     j.movi(R8, 0)
     j.movi(R9, 0)
@@ -583,9 +585,9 @@ priv fn shared(mut g: Jit, ix: u64, eq: u64, fmod: u64) -> Vec<u8> {
     j.jmp_far(g.resume)
     // `true` and the values, for the `pcall` frame below, which returns to a Lua frame.
     j.bind(is_pcall)
-    j.cmpb(R14, F_CONT - FRAME_SIZE, C_CALL)
+    j.cmpb(R14, F_CONT - FRAME_SIZE, (C_CALL).to_u32())
     j.jcc(CC_NE, not_here)
-    j.cmpb(R14, F_KIND - 2 * FRAME_SIZE, K_LUA)
+    j.cmpb(R14, F_KIND - 2 * FRAME_SIZE, (K_LUA).to_u32())
     j.jcc(CC_NE, not_here)
     j.ldw(RDX, R14, F_KB - FRAME_SIZE)
     j.stw(RBX, VM_X + X_PCALLS, RDX)
@@ -631,7 +633,7 @@ priv fn shared(mut g: Jit, ix: u64, eq: u64, fmod: u64) -> Vec<u8> {
     // Returns the rcx values from [rsi] on, from the frame at r14; eax has the instruction's number.
     g.give = j.buf.len()
     let next = j.label(); let moved = j.label(); let nils = j.label(); let ready = j.label(); let open = j.label(); let lua = j.label()
-    j.cmpb(R14, F_CONT, C_FRESH)
+    j.cmpb(R14, F_CONT, (C_FRESH).to_u32())
     let plain = j.label()
     j.jcc(CC_BE, plain)
     j.jmp_far(g.special)
@@ -669,7 +671,7 @@ priv fn shared(mut g: Jit, ix: u64, eq: u64, fmod: u64) -> Vec<u8> {
     j.rr(false, X_ADD, RAX, RCX)
     j.st(RBX, VM_TOP, RAX)
     j.bind(ready)
-    j.cmpb(R14, F_CONT, C_CALL)
+    j.cmpb(R14, F_CONT, (C_CALL).to_u32())
     j.lea(R14, R14, -FRAME_SIZE)
     j.jcc(CC_E, lua)
     j.mi(true, X_ADD, RBX, VM_DONE, 1)
@@ -854,7 +856,9 @@ priv fn shared(mut g: Jit, ix: u64, eq: u64, fmod: u64) -> Vec<u8> {
         j.movi(R8, INT.to_u64())
         j.ret()
         j.bind(other)
+        if j.arm { j.arm_inner(false) }
         j.call_far(g.unpack)
+        if j.arm { j.arm_inner(true) }
         j.movw(R8, RDX)
         j.ret()
     }
@@ -943,12 +947,13 @@ priv fn shared(mut g: Jit, ix: u64, eq: u64, fmod: u64) -> Vec<u8> {
     j.ret()
     g.object = j.buf.len()
     let _ = j.oper_code(g, true, eq)
-    j.finish()
-    j.buf
+    let good = j.finish()
+    (j.buf, good)
 }
 
-pub fn Asm.head_push(mut j: Asm, r: u8) { if r > 7 { j.b(0x41) }; j.b(0x50 | r & 7) }
-pub fn Asm.head_pop(mut j: Asm, r: u8) { if r > 7 { j.b(0x41) }; j.b(0x58 | r & 7) }
+/// Puts a register on the stack, or takes it from there. On ARM64 each has 16 bytes.
+pub fn Asm.head_push(mut j: Asm, r: u8) { if j.arm { j.ri(true, X_SUB, RSP, 16); j.st(RSP, 0, r); return }; if r > 7 { j.b(0x41) }; j.b(0x50 | r & 7) }
+pub fn Asm.head_pop(mut j: Asm, r: u8) { if j.arm { j.ld(r, RSP, 0); j.ri(true, X_ADD, RSP, 16); return }; if r > 7 { j.b(0x41) }; j.b(0x58 | r & 7) }
 
 /// Loads what depends on the frame at `r14`.
 /// How far the current stack and frames may grow in machine code.
@@ -1107,7 +1112,7 @@ pub fn Asm.switch_code(mut j: Asm, g: Jit, resume: bool) {
         j.movw(R15, RSI)
         j.times(true, RSI, R15, TH_SIZE)
         j.rm(true, X_ADD, RSI, RBX, VM_THRS)
-        j.cmpb(RSI, TH_STATUS, T_YIELDED)
+        j.cmpb(RSI, TH_STATUS, T_YIELDED.to_u32())
         j.jcc(CC_NE, no)
         j.mi(false, X_CMP, RBX, VM_DEPTH, (MAX_DEPTH_CALLS - 5).to_i64())
         j.jcc(CC_AE, no)
@@ -1180,7 +1185,7 @@ pub fn Asm.switch_code(mut j: Asm, g: Jit, resume: bool) {
     j.movw(R10, RCX)
     if !resume {
         let wrap = j.label()
-        j.cmpb(RDX, F_KIND, K_RESUME)
+        j.cmpb(RDX, F_KIND, K_RESUME.to_u32())
         j.jcc(CC_NE, wrap)
         j.movi(RAX, 0)
         j.st(RBP, 0, RAX)
@@ -1295,7 +1300,7 @@ pub fn Asm.switch_code(mut j: Asm, g: Jit, resume: bool) {
     j.times8(RBP, RBP, FRAME_SIZE.to_u8())
     j.rm(true, X_ADD, RBP, RSI, X_FRAMES)
     j.ri(true, X_SUB, RBP, FRAME_SIZE)
-    j.cmpb(RBP, F_KIND - FRAME_SIZE, K_LUA)
+    j.cmpb(RBP, F_KIND - FRAME_SIZE, (K_LUA).to_u32())
     j.jcc(CC_NE, no)
     // With `cont`, the byte after it, which has to be C_CALL: 0.
     j.m(LDH, R13, RBP, F_KIND)
@@ -2075,14 +2080,15 @@ pub fn Vm.jit_start(mut vm: Vm) needs { Native } {
     if vm.jit.used == 0 {
         let g = Jit.new()
         g.packed = vm.t.packed
-        g.newer = !OLD_CPU && Native.newer()
+        g.arm = Native.target() & 1 != 0
+        g.newer = g.arm || !OLD_CPU && Native.newer()
         g.loose = vm.mode.old
         let fmod = vm.libm_at(LM_FMOD)
-        let code = shared(mut g, vm.t.ix.to_u64(), vm.mm[M_EQ].to_u64(), fmod)
+        let (code, good) = shared(mut g, vm.t.ix.to_u64(), vm.mm[M_EQ].to_u64(), fmod)
         g.used = code.len()
         g.base = g.used
         // After `settle` the area is there already.
-        vm.jc[0] = Native.install(vm.jc[0], 0, code)
+        vm.jc[0] = if good { Native.install(vm.jc[0], 0, code) } else { 0 }
         if vm.jc[0] == 0 { vm.jit.off = true; return }
         let (x, y) = (vm.str(b"integer"), vm.str(b"float"))
         let _ = vm.pin(x)
@@ -2136,7 +2142,7 @@ pub fn Vm.jit_compile(mut vm: Vm, p: u64, base: u64, cl: u64, guess: bool) needs
     let gen = Gen {
         old: h.flags & F_OLD != 0,
         tausworthe: vm.mode.binary,
-        j: Asm.new((vm.jit.used + 63) & ~63u64), g: vm.jit
+        j: Asm.new((vm.jit.used + 63) & ~63u64, vm.jit.arm), g: vm.jit
         code: [], ks: [], first: h.code.to_u64(), pc: 0, regs, orig: [], way_in: [], call: [], inl: [], was: [], temps: regs, odd: [], unmet: [], stubs: [], deep: [], via: [], proto: p, redone: [], place: [], mm: vm.mm, traced: [], counts: [], own: false, rounds: false, entry: 0, begin: 0, kb: h.k.to_i64(), selfs: [], passes: [], mine: [], once: [], summed: [], pool: [], held: (0, NONE.to_u64(), 0), joins: [], wants: [], brings: [], floors: []
         facts: [], shared: Vec.filled<bool>(256, false), seen: [], upvals: [], names: [], count: NONE.to_u64()
         params: h.params.to_u64(), flags: h.flags
@@ -2393,7 +2399,7 @@ pub fn Vm.jit_compile(mut vm: Vm, p: u64, base: u64, cl: u64, guess: bool) needs
     for f in 1..gen.stubs.len() { gen.stub(f, false); gen.stub(f, true) }
     if gen.pool.len() > 0 { gen.j.align(16) }
     for (l, x, y) in gen.pool { gen.j.bind(l); gen.j.i64(x); gen.j.i64(y) }
-    gen.j.finish()
+    if !gen.j.finish() { return }
     let at = gen.j.at
     // It would push out the code of all others, which then push it out.
     if gen.j.buf.len() > JIT_AREA / 4 { return }
@@ -2431,7 +2437,7 @@ pub fn Vm.jit_compile(mut vm: Vm, p: u64, base: u64, cl: u64, guess: bool) needs
     for k in 0..vm.backs.len() {
         let (pc, from) = vm.backs[k]
         if pc < gen.first || pc >= gen.first + h.ncode.to_u64() || vm.jat[pc] == 0 { continue }
-        let j = Asm.new(from)
+        let j = Asm.new(from, vm.jit.arm)
         j.jmp_far(vm.jat[pc].to_u64())
         if Native.install(vm.jc[0], from, j.buf) == 0 { vm.jit.off = true; return }
     }
@@ -3220,6 +3226,8 @@ priv fn Gen.check_code(mut s: Gen) {
         if s.checks[id] == NONE { continue }
         let l = s.checks[id]
         s.j.bind(l)
+        // It may call a shared routine.
+        if s.j.arm { s.j.arm_inner(false) }
         let bad = s.j.label()
         let done: Vec<u64> = []
         for i in 0..n {
@@ -3277,9 +3285,11 @@ priv fn Gen.check_code(mut s: Gen) {
             s.out[i] = out
         }
         s.j.rr(false, X_XOR, RAX, RAX)
+        if s.j.arm { s.j.arm_inner(true) }
         s.j.ret()
         s.j.bind(bad)
         s.j.ri(false, X_OR, RAX, 1)
+        if s.j.arm { s.j.arm_inner(true) }
         s.j.ret()
     }
 }
@@ -3516,6 +3526,7 @@ priv fn Gen.load_homes(mut s: Gen) {
     let check = s.checks[s.loops[s.pc]]
     if check != NONE {
         s.j.call_to(check)
+        s.j.flags_of(RAX)
         if s.flags & F_SPLIT != 0 { s.leave(CC_NE) } else {
             // Other functions than the pasted ones, maybe: counted, as everything that `leave_odd` is for.
             let l = s.j.label()
@@ -3760,7 +3771,7 @@ priv fn Gen.hand_back(mut s: Gen, a: u64, reg: u8, t: u32, v: u64) {
         s.drop(s.selfs[k].1, s.passes[k].2)
         s.j.bind(other)
     }
-    s.j.cmpb(R14, F_CONT, C_CALL)
+    s.j.cmpb(R14, F_CONT, (C_CALL).to_u32())
     s.j.jcc(CC_NE, slow)
     s.j.ldw(RCX, R14, F_CL)
     s.j.rm(false, X_CMP, RCX, R14, F_CL - FRAME_SIZE)
@@ -3952,8 +3963,8 @@ priv fn Asm.modulo(mut j: Asm, fmod: u64, fma: bool) {
     let slow = j.label(); let fix = j.label(); let zero = j.label(); let done = j.label()
     let saved: [u8; 7] = [RDX, RSI, RDI, R8, R9, R10, R11]
     // Below the stack pointer; on Windows that is not ours, but the 32 bytes above the return address are.
-    let keep: i64 = if win64() { 8 } else { -8 }
-    j.m(FST, 0, RSP, keep)
+    let keep: i64 = if win64(j.arm) { 8 } else { -8 }
+    j.keep_a(0, keep)
     // The divisor's exponent has to be neither very big nor very small.
     j.r(F2G, 1, RAX)
     j.shift(true, 4, RAX, 1)
@@ -3983,34 +3994,41 @@ priv fn Asm.modulo(mut j: Asm, fmod: u64, fma: bool) {
     j.ret()
     // A zero has the sign of what was divided.
     j.bind(zero)
-    j.ld(RAX, RSP, keep)
+    if j.arm { j.r(F2G, 16, RAX) } else { j.ld(RAX, RSP, keep) }
     j.shift(true, 5, RAX, 63)
     j.shift(true, 4, RAX, 63)
     j.r(G2F, 0, RAX)
     j.ret()
 
     j.bind(slow)
-    j.m(FLD, 0, RSP, keep)
-    j.ri(true, X_SUB, RSP, 344)
+    j.kept_a(0, keep)
+    let room: i64 = if j.arm { 352 } else { 344 }
+    j.ri(true, X_SUB, RSP, room)
+    if j.arm { j.arm_way_back(false); j.m(FST, 16, RSP, 336) }
     for i in 0..7 { j.st(RSP, (32 + i * 8).to_i64(), saved[i]) }
     for x in 1..16 { j.m(QST, x.to_u8(), RSP, (80 + x * 16).to_i64()) }
     j.movi(RAX, fmod)
     j.call(RAX)
     for i in 0..7 { j.ld(saved[i], RSP, (32 + i * 8).to_i64()) }
     for x in 1..16 { j.m(QLD, x.to_u8(), RSP, (80 + x * 16).to_i64()) }
-    j.ri(true, X_ADD, RSP, 344)
-    j.m(FST, 0, RSP, keep)
+    if j.arm { j.arm_way_back(true); j.m(FLD, 16, RSP, 336) }
+    j.ri(true, X_ADD, RSP, room)
+    j.keep_a(0, keep)
     j.jmp(fix)
 }
 
+/// Keeps what is divided below the stack pointer, or on ARM64, which has more registers, in xmm16.
+priv fn Asm.keep_a(mut j: Asm, x: u8, keep: i64) { if j.arm { j.r(QMOV, 16, x) } else { j.m(FST, x, RSP, keep) } }
+priv fn Asm.kept_a(mut j: Asm, x: u8, keep: i64) { if j.arm { j.r(QMOV, x, 16) } else { j.m(FLD, x, RSP, keep) } }
+
 /// `Jit.modulo` for `Mode.old`: a - floor(a / b) * b, rounded after each step.
 priv fn Asm.loose_modulo(mut j: Asm) {
-    let keep: i64 = if win64() { 8 } else { -8 }
-    j.m(FST, 0, RSP, keep)
+    let keep: i64 = if win64(j.arm) { 8 } else { -8 }
+    j.keep_a(0, keep)
     j.r(FDIV, 0, 1)
     j.round(0, 0, 9)
     j.r(FMUL, 0, 1)
-    j.m(FLD, 1, RSP, keep)
+    j.kept_a(1, keep)
     j.r(FSUB, 1, 0)
     j.r(QMOV, 0, 1)
     j.ret()
@@ -4276,6 +4294,7 @@ priv fn Gen.equal(mut s: Gen, i: u64, a: u64, b: u64) {
     s.get(RSI, a)
     s.get(R8, b)
     s.shared_call(s.g.no_eq)
+    s.j.flags_of(RAX)
     s.leave(CC_NE)
     s.j.jmp(no)
     s.j.bind(float)
@@ -4870,7 +4889,7 @@ priv fn Gen.wrote(mut s: Gen, reg: u8) {
 }
 /// Leaves while the collector does `phase`.
 priv fn Gen.not_in(mut s: Gen, phase: u8) {
-    s.j.cmpb(RBX, VM_PHASE, phase)
+    s.j.cmpb(RBX, VM_PHASE, phase.to_u32())
     s.leave(CC_E)
 }
 priv fn Gen.set_field(mut s: Gen, key: i64, v: Src) {
@@ -5151,7 +5170,7 @@ priv fn Gen.tail_call(mut s: Gen, i: u64, a: u64) {
     s.j.stbi(R14, F_EXT, 0)
     // The quick way back of `passes` is only for the function that was called: this may be another closure, with other upvalues.
     let kept = s.j.label()
-    s.j.cmpb(R14, F_CONT, C_CALL)
+    s.j.cmpb(R14, F_CONT, (C_CALL).to_u32())
     s.j.jcc(CC_NE, kept)
     s.j.stwi(R14, F_CDST, 0)
     s.j.bind(kept)
@@ -6827,7 +6846,7 @@ priv fn Gen.ret(mut s: Gen, a: u64, n: u64) {
             s.j.bind(next)
         }
         // The usual case: back to a call that wants just these.
-        s.j.cmpb(R14, F_CONT, C_CALL)
+        s.j.cmpb(R14, F_CONT, (C_CALL).to_u32())
         s.j.jcc(CC_NE, call)
         // Back to the same function: where the call was tells everything else.
         let other = s.j.label(); let looked = false
@@ -6856,7 +6875,7 @@ priv fn Gen.ret(mut s: Gen, a: u64, n: u64) {
         s.go_back(back)
     }
     s.j.bind(call)
-    s.j.cmpb(R14, F_CONT, C_FRESH)
+    s.j.cmpb(R14, F_CONT, (C_FRESH).to_u32())
     s.j.jcc(CC_BE, plain)
     s.j.lea(RSI, RBP, rb(a))
     s.j.movi(RCX, n)
@@ -6890,7 +6909,7 @@ priv fn Gen.ret(mut s: Gen, a: u64, n: u64) {
     s.j.st(RBX, VM_TOP, RAX)
     s.j.bind(ready)
     let lua = s.j.label()
-    s.j.cmpb(R14, F_CONT, C_CALL)
+    s.j.cmpb(R14, F_CONT, (C_CALL).to_u32())
     s.j.lea(R14, R14, -FRAME_SIZE)
     s.j.jcc(CC_E, lua)
     s.j.mi(true, X_ADD, RBX, VM_DONE, 1)
@@ -7341,7 +7360,7 @@ priv fn Gen.one(mut s: Gen, i: u64) {
             if i_k(i) { s.close(0) }
             if n == 0 { s.give_all(a) } else { s.ret(a, n - 1) }
         }
-        OP_CLOSE => { s.close(a); s.j.cmpb(R14, F_FLAGS, ~FL_REDO) }
+        OP_CLOSE => { s.close(a); s.j.cmpb(R14, F_FLAGS, (~FL_REDO).to_u32()) }
         OP_CLOSURE => s.closure(a, i_bx(i)),
         OP_SETLIST => s.set_list(a, i_b(i), i_c32(i)),
         OP_TFORPREP => {
