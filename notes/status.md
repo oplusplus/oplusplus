@@ -1,12 +1,12 @@
 # Where things stand
 
-Last updated on 27 December 2026. Replace this page when it's out of date, instead of adding to it.
+Last updated on 28 December 2026. Replace this page when it's out of date, instead of adding to it.
 
 ## Now
 
-- **Newest release: [0.4.1](https://github.com/lutvzn/oplusplus/releases/tag/v0.4.1)**, published on 27 December 2026 from `c206145`. It fixes two crashes and two kinds of wrong results in 0.4. The README and the website are up to date with it, the article isn't.
-- **Speed against LuaJIT**, typical (median), measured with 0.4.1: 0.95 times as fast on the 61 published benchmarks (LuaJIT's 29 and 32 of Luau's), where O++ is behind in 32, 1.67 times on our own 16, which are no longer published, and 1.22 times on 20 larger programs. On 15 libraries that nobody had tuned for: 1.09 times.
-- **Tests before the release:** the full suite, and about 100,000 random programs in all three modes without a mistake in O++.
+- **Newest release: [0.5](https://github.com/lutvzn/oplusplus/releases/tag/v0.5)**, published on 28 December 2026 from `a99b892`. It adds ARM64 on Linux, Windows and Macs. The README and the website are up to date with it, the article isn't.
+- **Speed against LuaJIT**, typical (median) on the 61 published benchmarks, measured with 0.5: 0.95 on x86-64, 0.90 on ARM64 (GitHub's Neoverse V3). On 20 larger programs, x86-64: 1.21 times. On 15 libraries that nobody had tuned for, shortly before 0.4.1: 1.09 times.
+- **Tests before the release:** the full suite on the exact Linux programs for both processors, 9,900 new random programs without a mistake in O++, LuaJIT's own tests, and all six archives opened on their own systems.
 
 ## Next
 
@@ -26,8 +26,8 @@ Nothing is decided. Candidates:
 
 ## Not tested
 
-The Windows and Mac downloads on a normal computer (GitHub tests their programs, on Windows Server 2025 and macOS 15), a real processor without AVX2 (only emulated), and the playground in Firefox, Safari and on phones.
+The Windows, Mac and ARM64 downloads on a normal computer (GitHub opens and tests them on its own machines), a real processor without AVX2 (only emulated), and the playground in Firefox, Safari and on phones.
 
 ## Put off
 
-ARM processors, since there is no hardware to test on. More plans are in the [documentation](../website/src/content/docs/docs/dev/plans.md).
+RISC-V, until Blood supports it. More plans are in the [documentation](../website/src/content/docs/docs/dev/plans.md).
