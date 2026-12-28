@@ -552,7 +552,15 @@ pub fn Table.is_plain(t: Table) -> bool {
 
 /// Whether a full array part is under a quarter used: a queue whose front has gone nil.
 priv fn Table.mostly_nil(t: Table) -> bool {
-    t.used(0) * 4 < t.slots()
+    // Most lists are full: a quarter of them is enough to see that.
+    let n: u64 = 0
+    let packed = t.bits & T_PACKED != 0
+    for k in 0..t.arr.len() {
+        let c = t.arr[k]
+        if packed { if c.a != ~0 { n += 1 }; if c.b != ~0 { n += 1 } } else if c.b & 0xffffffff != 0 { n += 1 }
+        if n * 4 >= t.slots() { return false }
+    }
+    true
 }
 
 /// Moves the array part into the hash part and appends `v` there.
