@@ -59,6 +59,10 @@ jobs:
           l=$PWD/../lua/lua j=$PWD/../luajit/src/luajit o=$PWD/out/opp
           tests/real.sh $l $o || echo "::warning::real programs"
           SPREAD=1 bench/programs.sh 5 $j "$o --luajit" "$o --luajit -joff" $l $o || echo "::warning::some output differs"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: opp-linux-tuned
+          path: out/opp
   # Windows and Macs only link and test: Blood has no compiler for ARM64 Windows.
   cross:
     runs-on: ubuntu-24.04
