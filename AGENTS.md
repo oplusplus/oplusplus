@@ -685,6 +685,17 @@ bit of one a meaning, or changes how loops, constructors or `...` are compiled h
 on 15,250 valid chunks in the three modes and on about 20,000 damaged ones without a crash; before the last rules about 25 in 7,200 crashed. Two things it does not see:
 upvalues that are still open when a loop or a constructor reuses their register, and wrong types that the interpreter would report anyway.
 
+## ARM64
+
+Started 2026-12-28. The interpreter, C modules, the FFI and callbacks work on ARM64 Linux, Macs and Windows (`.github/workflows/arm64.yml` runs the tests on real machines; the branch
+`arm64-ci` is for trying things there). Whether the compiler works there too: see below, or `Vm.jit_lib` in `lua/mode.blood`, which turns it off where it does not.
+- `opp_arm_call` and `do_call` in `native/ffi.c` place arguments for C. Macs differ: variable arguments are always on the stack, small ones there take only their size, and a struct of `float`s is
+  aligned to 4. Windows has floats of variable arguments in integer registers. `tests/abi.py SEED DIR` makes random C functions with structs; it found the Mac's `float` rule after all fixed tests passed.
+- LuaJIT's compiler for ARM64 is wrong for some of these calls, its interpreter is right: compare with `-joff`.
+- Blood: `BLOOD_CPU=generic`, as its default wants ARMv8.2. It has no compiler that runs on ARM64 Windows, so that is cross-compiled. It cannot tell the processor at build time: `Native.target() & 1`.
+- Ctrl-C did not stop loops that are only interpreted, on any processor (`-joff`): backwards jumps look at `JC_STOP` now.
+- NaN is written `nan` on ARM64 where x86-64 writes `-nan`, as in C Lua.
+
 ## Goal and working tree
 
 Improve the weakest O++ results on https://oplusplus.org/#benchmarks
