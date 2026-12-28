@@ -1,6 +1,8 @@
 /* LuaJIT's ffi: memory, calls of C functions, and Lua functions that C can call. See lua/ffi.blood.
-   Part of capi.c, as a callback asks the interpreter in the same way as a C module does. */
+   Part of capi.c, as a callback asks the interpreter in the same way as a C module does; and what comes before the calls also of web/web.c. */
+#ifndef OPP_WEB
 #include <errno.h>
+#endif
 
 /* As in lua/ffi.blood. */
 enum { I8 = 1, U8, I16, U16, I32, U32, I64, F32, F64, BOOL };
@@ -816,6 +818,7 @@ uint64_t opp_b_at(uint32_t which) {
 static __thread int last_error;
 int32_t opp_f_errno(int32_t set, int32_t v) { int old = last_error; if (set) last_error = v; return old; }
 
+#ifndef OPP_WEB
 /* `sig` says where each of the `n` words goes: i, an integer register; d, a floating-point one, g too, with a float; s, the stack.
    Two words after a 2 go into registers together or not at all. `kind` is I or D when both result registers are of that class.
    ARM64 has more: b, h and w are integers of 1, 2 and 4 bytes; 1 to 4 begin a struct of that many words; r is the address for a
@@ -1076,4 +1079,5 @@ uint64_t opp_f_back(uint64_t number) {
 #endif
 #else
 uint64_t opp_f_back(uint64_t number) { (void)number; return 0; }
+#endif
 #endif

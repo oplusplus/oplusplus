@@ -1,5 +1,6 @@
 """alone.py OPP [COUNT [SEED]]: random programs of tests/fuzz, COUNT of each kind, whose output with OPP has to be as with its interpreter alone.
-For systems that have no other Lua to compare with. What differs stays in out/fuzz."""
+For systems that have no other Lua to compare with. What differs stays in out/fuzz. OPP can be web/opp.mjs. In the environment, KINDS
+are the only ones to run, and JOBS is how many run at once."""
 import glob, os, random, re, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 opp, count = os.path.abspath(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else 20
@@ -28,8 +29,8 @@ def one(job):
     a, b = want[1].split(b"\n"), got[1].split(b"\n") if got else [b"too slow"]
     print("DIFFERENT out/fuzz/%s-%d.lua" % job, got and got[0], next(((x, y) for x, y in zip(a, b) if x != y), "ends sooner"), flush=True)
     return "different"
-kinds = sorted(os.path.basename(f)[:-3] for f in glob.glob(os.path.join(here, "fuzz", "*.py")))
+kinds = os.environ.get("KINDS", "").split() or sorted(os.path.basename(f)[:-3] for f in glob.glob(os.path.join(here, "fuzz", "*.py")))
 print("random programs from seed %d" % seed, flush=True)
-with ThreadPoolExecutor(os.cpu_count()) as pool: all = list(pool.map(one, [(k, seed + i) for k in kinds for i in range(count)]))
+with ThreadPoolExecutor(int(os.environ.get("JOBS", os.cpu_count()))) as pool: all = list(pool.map(one, [(k, seed + i) for k in kinds for i in range(count)]))
 print(", ".join("%d %s" % (all.count(x), x) for x in sorted(set(all))))
 sys.exit("different" in all or "broken" in all)

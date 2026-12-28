@@ -3,7 +3,7 @@ Package {
     name: "opp.web"
     deps: [Dep { name: "opp", source: .Path { path: "../lua" } }]
     ffi: Ffi {
-        symbols: ["opp_run", "page_write", "page_wall_ms", "page_zone", "page_exit"]
-        common: Link { ld_flags: ["--allow-undefined"] }
+        symbols: ["opp_run", "page_write", "page_wall_ms", "page_clock_us", "page_zone", "page_exit", "opp_c_*", "opp_f_*", "opp_b_*"]
+        common: Link { ld_flags: ["--allow-undefined"], c_sources: ["web.c"], c_flags: ["-std=gnu11", "-Wall", "-O2"] }
     }
 }
