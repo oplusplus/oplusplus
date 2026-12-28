@@ -1107,7 +1107,8 @@ pub fn Vm.run(mut vm: Vm) needs { Sys } fails { Throw } {
                     if f.tag == FN && vm.clos[f.bits].proto < NATIVE && func + n + SLACK <= vm.x.stk.len() {
                         let h = vm.hot[vm.clos[f.bits].proto]
                         let to = vm.x.frames[fi].func.to_u64()
-                        vm.ensure_frame(to + 1 + n, h.stack.to_u64())?
+                        // Lua looks for room before it moves the arguments down.
+                        vm.ensure_frame(func + 1 + n, h.stack.to_u64())?
                         if i_k(i) { vm.close_ups(base) }
                         let k: u64 = 0
                         while k <= n { vm.x.stk[to + k] = vm.x.stk[func + k]; k += 1 }
