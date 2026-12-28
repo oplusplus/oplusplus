@@ -31,6 +31,8 @@ priv const X16: u32 = 16
 priv const X17: u32 = 17
 priv const X9: u32 = 9
 priv const V31: u32 = 31
+/// `INT_AT`, see `arm_saves`.
+priv const X25: u32 = 25
 
 priv const GPR: [u32; 16] = [8, 3, 2, 19, 31, 20, 1, 0, 4, 5, 6, 7, 21, 22, 23, 24]
 priv fn gpr(r: u8) -> u32 { GPR[r.to_u64()] }
@@ -48,6 +50,25 @@ priv fn Asm.set_flags(mut j: Asm, f: u8, r: u32) { j.flags = f; j.flag_reg = r.t
 pub fn Asm.flags_of(mut j: Asm, a: u8) { j.set_flags(F_VALUE_W, gpr(a)) }
 /// The flags are still those of the comparison before the jumps to here.
 pub fn Asm.compared(mut j: Asm) { j.set_flags(F_SUB, 0) }
+/// Notes a copy that was just written, from `rm` to `rd`: numbers of `gpr`, or of `vec` + 32, or of 32 bits + 64.
+priv fn Asm.copied(mut j: Asm, rd: u32, rm: u32) {
+    let (d, m) = (rd & 31, rm & 31)
+    // rax is left alone, as `Gen.held` goes by where the code ends. The scratch registers can change before they are read.
+    if !j.join || d == m || rd == gpr(RAX) || rd == gpr(RAX) + 64 || m == 31 || d == 31 || (rm & 32 == 0 && (m == X16 || m == X17 || m == X9)) { return }
+    j.moved = j.buf.len(); j.moved_to = rd; j.moved_from = rm
+}
+/// The register to read instead of `rd`, which the next instruction overwrites: if `rd` is a fresh copy, the copy goes and it is where that came from.
+priv fn Asm.origin(mut j: Asm, rd: u32) -> u32 {
+    let n = j.buf.len()
+    if n == 0 || j.moved != n || j.moved_to != rd || j.bound == n { return rd & 31 }
+    j.buf.truncate(n - 4)
+    j.moved = 0
+    // Flags that are to be those of a register were noted for a place in the code.
+    j.flag_at = 0
+    j.moved_from & 31
+}
+/// The same for an operation on `rd` of 64 or 32 bits. 32 bits can come from a copy of 64.
+priv fn Asm.from(mut j: Asm, w: bool, rd: u32) -> u32 { let r = j.origin(rd); if w || r != rd { r } else { j.origin(rd + 64) } }
 priv fn sf(w: bool) -> u32 { if w { 1 << 31 } else { 0 } }
 
 fn Asm.arm_nop(mut j: Asm) { j.e(0xd503201f) }
@@ -208,12 +229,20 @@ fn Asm.arm_r(mut j: Asm, op: u32, reg: u8, rm: u8) {
 /// `op` on two registers of ARM64. For `ADDTO` and the like the result is in `rm`, the memory's.
 @overflow(wrap)
 priv fn Asm.calc(mut j: Asm, op: u32, rd: u32, rm: u32) {
-    // The usual place for three registers.
-    let two = rm << 16 | rd << 5 | rd
+    let rn = match op {
+        ADDQ | MULQ => j.from(true, rd), MULW => j.from(false, rd),
+        FADD | FMUL | FSUB | FDIV | FMIN | FMAX | FAND | FXOR => j.origin(rd + 32),
+        _ => rd,
+    }
+    j.calc3(op, rd, rn, if rm == rd { rn } else { rm })
+}
+/// The same, reading `rn` and `rm` and writing `rd`.
+priv fn Asm.calc3(mut j: Asm, op: u32, rd: u32, rn: u32, rm: u32) {
+    let two = rm << 16 | rn << 5 | rd
     let one = rm << 5 | rd
     match op {
         LD => { if rd != rm { j.plus_or_move(rd, rm) } }
-        LDW => j.e(0x2a0003e0 | rm << 16 | rd),
+        LDW => { j.e(0x2a0003e0 | rm << 16 | rd); j.copied(rd + 64, rm + 64) }
         ST => { if rd != rm { j.plus_or_move(rm, rd) } }
         STW => j.e(0x2a0003e0 | rd << 16 | rm),
         LDB => j.e(0x53001c00 | one), LDSB => j.e(0x93401c00 | one),
@@ -228,17 +257,17 @@ priv fn Asm.calc(mut j: Asm, op: u32, rd: u32, rm: u32) {
         ADDTO => { j.e(0xab000000 | rd << 16 | rm << 5 | rm); j.set_flags(F_ADD, 0) }
         ADDTOW => { j.e(0x2b000000 | rd << 16 | rm << 5 | rm); j.set_flags(F_ADD, 0) }
         ADDQ => { j.e(0xab000000 | two); j.set_flags(F_ADD, 0) }
-        MULQ => { j.e(0x9b407c00 | rm << 16 | rd << 5 | X9); j.e(0x9b007c00 | two); j.set_flags(F_TIMES, rd) }
-        MULW => { j.e(0x9b207c00 | rm << 16 | rd << 5 | X9); j.e(0x2a0003e0 | X9 << 16 | rd); j.set_flags(F_TIMES_W, rd) }
+        MULQ => { j.e(0x9b407c00 | rm << 16 | rn << 5 | X9); j.e(0x9b007c00 | two); j.set_flags(F_TIMES, rd) }
+        MULW => { j.e(0x9b207c00 | rm << 16 | rn << 5 | X9); j.e(0x2a0003e0 | X9 << 16 | rd); j.set_flags(F_TIMES_W, rd) }
         TEST => { j.e(0xea00001f | rm << 16 | rd << 5); j.set_flags(F_LOGIC, 0) }
         TESTW => { j.e(0x6a00001f | rm << 16 | rd << 5); j.set_flags(F_LOGIC, 0) }
-        QMOV => { if rd != rm { j.e(0x4ea01c00 | rm << 16 | one) } }
+        QMOV => { if rd != rm { j.e(0x4ea01c00 | rm << 16 | one); j.copied(rd + 32, rm + 32) } }
         // Only for nothing, as `x ^ x`.
         FZERO => { if rd == rm { j.e(0x6f00e400 | rd) } else { j.give_up(5) } }
         FADD => j.e(0x1e602800 | two), FSUB => j.e(0x1e603800 | two), FMUL => j.e(0x1e600800 | two), FDIV => j.e(0x1e601800 | two),
         // x86-64 takes the second one if they are not in order, or equal.
-        FMIN => { j.e(0x1e602000 | rm << 16 | rd << 5); j.e(0x1e600c00 | 4 << 12 | two); j.set_flags(F_NONE, 0) }
-        FMAX => { j.e(0x1e602000 | rm << 16 | rd << 5); j.e(0x1e600c00 | 12 << 12 | two); j.set_flags(F_NONE, 0) }
+        FMIN => { j.e(0x1e602000 | rm << 16 | rn << 5); j.e(0x1e600c00 | 4 << 12 | two); j.set_flags(F_NONE, 0) }
+        FMAX => { j.e(0x1e602000 | rm << 16 | rn << 5); j.e(0x1e600c00 | 12 << 12 | two); j.set_flags(F_NONE, 0) }
         FSQRT => j.e(0x1e61c000 | one),
         FAND => j.e(0x4e201c00 | two), FXOR => j.e(0x6e201c00 | two),
         FCMP => { j.e(0x1e602000 | rm << 16 | rd << 5); j.set_flags(F_FLOAT, 0) }
@@ -258,7 +287,7 @@ priv fn Asm.calc(mut j: Asm, op: u32, rd: u32, rm: u32) {
         _ => j.give_up(6),
     }
 }
-priv fn Asm.plus_or_move(mut j: Asm, rd: u32, rm: u32) { if rd == SP || rm == SP { j.e(0x91000000 | rm << 5 | rd) } else { j.e(0xaa0003e0 | rm << 16 | rd) } }
+priv fn Asm.plus_or_move(mut j: Asm, rd: u32, rm: u32) { if rd == SP || rm == SP { j.e(0x91000000 | rm << 5 | rd) } else { j.e(0xaa0003e0 | rm << 16 | rd); j.copied(rd, rm) } }
 
 priv fn store_of(op: u32, v: i64) -> (u32, u32, u64) {
     match op { ST => (0xf9000000, 3, v.to_u64()), STW => (0xb9000000, 2, v.to_u64() & 0xffffffff), STH => (0x79000000, 1, v.to_u64() & 0xffff), _ => (0x39000000, 0, v.to_u64() & 0xff) }
@@ -322,11 +351,12 @@ priv fn Asm.op_k(mut j: Asm, w: bool, op: u8, rd: u32, v0: i64) {
             // The stack pointer has no form with flags.
             if rd == SP { if op == X_CMP { j.give_up(8) } else { j.plus(SP, SP, if op == X_ADD { v } else { 0 - v }); j.set_flags(F_NONE, 0) }; return }
             let code = sf(w) | (if down { 0x71000000u32 } else { 0x31000000 })
-            if n >= 0 && n < 4096 { j.e(code | n.to_u32() << 10 | rd << 5 | to) }
-            else if n > 0 && n < 1 << 24 && n & 4095 == 0 { j.e(code | 1 << 22 | (n >> 12).to_u32() << 10 | rd << 5 | to) }
+            let rn = if op == X_CMP { rd } else { j.from(w, rd) }
+            if n >= 0 && n < 4096 { j.e(code | n.to_u32() << 10 | rn << 5 | to) }
+            else if n > 0 && n < 1 << 24 && n & 4095 == 0 { j.e(code | 1 << 22 | (n >> 12).to_u32() << 10 | rn << 5 | to) }
             else {
                 j.k(X16, if w { v.to_u64() } else { v.to_u64() & 0xffffffff })
-                j.e(sf(w) | (if op == X_ADD { 0x2b000000u32 } else { 0x6b000000 }) | X16 << 16 | rd << 5 | to)
+                j.e(sf(w) | (if op == X_ADD { 0x2b000000u32 } else { 0x6b000000 }) | X16 << 16 | rn << 5 | to)
             }
             j.set_flags(if op == X_ADD { F_ADD } else { F_SUB }, 0)
         }
@@ -334,25 +364,28 @@ priv fn Asm.op_k(mut j: Asm, w: bool, op: u8, rd: u32, v0: i64) {
             let p = pattern(v.to_u64(), w)
             // With flags for `and` only.
             let code = sf(w) | (match op { X_AND => 0x72000000u32, X_OR => 0x32000000, _ => 0x52000000 })
-            if p != 0 { j.e(code | (p & ~1u32) | rd << 5 | rd) } else {
+            let rn = j.from(w, rd)
+            if p != 0 { j.e(code | (p & ~1u32) | rn << 5 | rd) } else {
                 j.k(X16, if w { v.to_u64() } else { v.to_u64() & 0xffffffff })
-                j.logic(w, op, rd, X16)
+                j.logic(w, op, rd, rn, X16)
             }
             if op == X_AND { j.set_flags(F_LOGIC, 0) } else { j.set_flags(if w { F_VALUE } else { F_VALUE_W }, rd) }
         }
     }
 }
-priv fn Asm.logic(mut j: Asm, w: bool, op: u8, rd: u32, rm: u32) {
-    j.e(sf(w) | (match op { X_AND => 0x6a000000u32, X_OR => 0x2a000000, X_XOR => 0x4a000000, _ => { j.give_up(9); 0 } }) | rm << 16 | rd << 5 | rd)
+priv fn Asm.logic(mut j: Asm, w: bool, op: u8, rd: u32, rn: u32, rm: u32) {
+    j.e(sf(w) | (match op { X_AND => 0x6a000000u32, X_OR => 0x2a000000, X_XOR => 0x4a000000, _ => { j.give_up(9); 0 } }) | rm << 16 | rn << 5 | rd)
     if op == X_AND { j.set_flags(F_LOGIC, 0) } else { j.set_flags(if w { F_VALUE } else { F_VALUE_W }, rd) }
 }
 /// `rd` op= `rm`.
-priv fn Asm.op_r(mut j: Asm, w: bool, op: u8, rd: u32, rm: u32) {
+priv fn Asm.op_r(mut j: Asm, w: bool, op: u8, rd: u32, rm0: u32) {
+    let rn = if op == X_CMP || rd == SP { rd } else { j.from(w, rd) }
+    let rm = if rm0 == rd { rn } else { rm0 }
     match op {
-        X_ADD => { j.e(sf(w) | 0x2b000000 | rm << 16 | rd << 5 | rd); j.set_flags(F_ADD, 0) }
-        X_SUB => { j.e(sf(w) | 0x6b000000 | rm << 16 | rd << 5 | rd); j.set_flags(F_SUB, 0) }
+        X_ADD => { j.e(sf(w) | 0x2b000000 | rm << 16 | rn << 5 | rd); j.set_flags(F_ADD, 0) }
+        X_SUB => { j.e(sf(w) | 0x6b000000 | rm << 16 | rn << 5 | rd); j.set_flags(F_SUB, 0) }
         X_CMP => { j.e(sf(w) | 0x6b00001f | rm << 16 | rd << 5); j.set_flags(F_SUB, 0) }
-        _ => j.logic(w, op, rd, rm),
+        _ => j.logic(w, op, rd, rn, rm),
     }
 }
 fn Asm.arm_ri(mut j: Asm, w: bool, op: u8, reg: u8, v: i64) { j.op_k(w, op, gpr(reg), v) }
@@ -385,7 +418,8 @@ fn Asm.arm_md_set(mut j: Asm, w: bool, base: u8, idx: u8, d: u8, v: i64) {
 
 @overflow(wrap)
 fn Asm.arm_shift(mut j: Asm, w: bool, kind: u8, d: u8, a: u8, n0: u8) {
-    let (rd, rn) = (gpr(d), gpr(a))
+    let rd = gpr(d)
+    let rn = if d == a { j.from(w, rd) } else { gpr(a) }
     let bits: u32 = if w { 64 } else { 32 }
     let n = n0.to_u32() & (bits - 1)
     let same = if w { 0x80400000u32 } else { 0 }
@@ -402,14 +436,16 @@ fn Asm.arm_shift(mut j: Asm, w: bool, kind: u8, d: u8, a: u8, n0: u8) {
 fn Asm.arm_shift_cl(mut j: Asm, w: bool, kind: u8, a: u8) {
     let rd = gpr(a)
     let by = gpr(RCX)
+    // Not if both are rcx.
+    let rn = if rd == by { rd } else { j.from(w, rd) }
     // There is no turn to the left: the other way round by as much less.
     if kind == 0 { j.e(0x4b0003e0 | by << 16 | X17) }
     match kind {
-        0 => j.e(sf(w) | 0x1ac02c00 | X17 << 16 | rd << 5 | rd),
-        1 => j.e(sf(w) | 0x1ac02c00 | by << 16 | rd << 5 | rd),
-        4 => j.e(sf(w) | 0x1ac02000 | by << 16 | rd << 5 | rd),
-        5 => j.e(sf(w) | 0x1ac02400 | by << 16 | rd << 5 | rd),
-        7 => j.e(sf(w) | 0x1ac02800 | by << 16 | rd << 5 | rd),
+        0 => j.e(sf(w) | 0x1ac02c00 | X17 << 16 | rn << 5 | rd),
+        1 => j.e(sf(w) | 0x1ac02c00 | by << 16 | rn << 5 | rd),
+        4 => j.e(sf(w) | 0x1ac02000 | by << 16 | rn << 5 | rd),
+        5 => j.e(sf(w) | 0x1ac02400 | by << 16 | rn << 5 | rd),
+        7 => j.e(sf(w) | 0x1ac02800 | by << 16 | rn << 5 | rd),
         _ => j.give_up(12),
     }
     j.set_flags(F_NONE, 0)
@@ -520,12 +556,13 @@ fn Asm.arm_call_to(mut j: Asm, l: u32) { j.fixed(0x94000000, l); j.set_flags(F_N
 /// The call of a C function, whose result goes where x86-64 has it.
 fn Asm.arm_call(mut j: Asm, a: u8) { j.e(0xd63f0000 | gpr(a) << 5); j.e(0xaa0003e8); j.set_flags(F_NONE, 0) }
 fn Asm.arm_ret(mut j: Asm) { j.e(0xd65f03c0) }
-/// x19 to x24 and x30 to the stack, or back.
+/// x19 to x25 and x30 to the stack, or back. On the way in, x25 gets what a list adds to its whole numbers: machine code never changes it.
 fn Asm.arm_saves(mut j: Asm, back: bool) {
     // stp x29, x30, [sp, #-64]! and so on, as other functions do it.
-    if !back { j.e(0xa9bc7bfd); j.e(0x910003fd); j.e(0xa90153f3); j.e(0xa9025bf5); j.e(0xa90363f7) }
-    else { j.e(0xa94363f7); j.e(0xa9425bf5); j.e(0xa94153f3); j.e(0xa8c47bfd) }
+    if !back { j.e(0xa9bb7bfd); j.e(0x910003fd); j.e(0xa90153f3); j.e(0xa9025bf5); j.e(0xa90363f7); j.e(0xa9046bf9); j.k(X25, INT_AT) }
+    else { j.e(0xa9446bf9); j.e(0xa94363f7); j.e(0xa9425bf5); j.e(0xa94153f3); j.e(0xa8c57bfd) }
 }
+fn Asm.arm_packed(mut j: Asm, pack: bool, d: u8, a: u8) { j.e((if pack { 0x8b000000u32 } else { 0xcb000000 }) | X25 << 16 | gpr(a) << 5 | gpr(d)) }
 fn Asm.arm_inner(mut j: Asm, back: bool) { j.e(if back { 0xf84107fe } else { 0xf81f0ffe }) }
 /// x30 to where the stack pointer is, or back.
 fn Asm.arm_way_back(mut j: Asm, back: bool) { j.e(if back { 0xf94003fe } else { 0xf90003fe }) }

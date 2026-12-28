@@ -693,6 +693,7 @@ Started 2026-12-28. The interpreter, C modules, the FFI and callbacks work on AR
   same for ARM64, often as several instructions. **A new operation needs both**, and a line in `tests/encode/main.blood`, which `tests/encode.sh` compares with what clang makes of the text next to it (on any processor).
 - What instructions leave in the flags is the main difference. `Asm.flags` says what they are from, `Asm.cond` chooses ARM64's condition. Where it cannot know, the code is given up, and in the eager build (`LOUD`) that stops
   the program with a number (see `give_up`). After a label nothing is known: `j.compared()` says that all jumps to it come from a comparison. x16, x17, x9 and v31 are for `arm.blood` alone, x18 is the system's.
+- Where the compilers copy a register first, as x86-64 overwrites an operand, `Asm.origin` takes the copy out again. Only where all entries are labels (`Asm.join`), and never for rax, as `Gen.held` goes by where the code ends.
 - Conditional jumps reach 1 MB: longer functions are not compiled (`finish` is false). After code is written the instruction cache is cleared (`native/sys.c`). Macs need no `MAP_JIT` as long as the program is not "hardened".
 - The emulator found all mistakes in the encoder's use; the real machines found none after that. `tests/alone.py OPP COUNT` runs random programs against the same build's interpreter, for systems without another Lua.
 - A side piece that ends with a jump to another loop and has parts to hand on (`IR_BACK` after `IR_LINK`) also got the end of a loop, which nothing reached. It is left out now.
@@ -702,6 +703,10 @@ Started 2026-12-28. The interpreter, C modules, the FFI and callbacks work on AR
 - Blood: `BLOOD_CPU=generic`, as its default wants ARMv8.2. It has no compiler that runs on ARM64 Windows, so that is cross-compiled. It cannot tell the processor at build time: `Native.target() & 1`.
 - Ctrl-C did not stop loops that are only interpreted, on any processor (`-joff`): backwards jumps look at `JC_STOP` now.
 - NaN is written `nan` on ARM64 where x86-64 writes `-nan`, as in C Lua.
+- Speed (2026-12-28, GitHub's `ubuntu-24.04-arm`, tuned builds, 61 benchmarks against LuaJIT's ARM64 compiler): 0.894 to 0.946 (median 0.855 to 0.905), where x86-64 has 1.02; interpreted 0.16, C Lua 5.5 0.19. Two things gave
+  that: a copy and the instruction that overwrites it are one (`Asm.origin`, 1.05x; mandelbrot 1.9x, scimark-sor 1.55x), and `INT_AT`, which lists add to whole numbers, stays in x25 (`Asm.take_int`, 1.01x; fannkuch 1.16x, nsieve-bit 1.14x).
+  Left, furthest behind x86-64's ratio: recursive-ack 0.53, queen 0.56, life 0.65, euler14-bit 0.68, array3d 0.69; looked at the first two: ordinary calls, checks and stores, no single cause. `times` always works out the overflow, also where nobody asks.
+- GitHub's ARM64 machines have different processors (parts 0xd84 and 0xd49; the second took 1.3 times as long for everything), so never compare two runs. `BASES` in the `speed` job builds older commits and measures them in the same run.
 
 ## Goal and working tree
 

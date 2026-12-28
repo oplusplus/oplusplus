@@ -35,8 +35,10 @@ jobs:
     if: contains(github.event.head_commit.message, '[speed]')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
+    env: { BASES: '' } # commits to compare with, such as '4314738 66b922b'
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - name: Install Blood
         run: |
           curl -fsSLO https://github.com/anomalyco/blood/raw/a2333671b53670202f42d7a5d3d2ff7fe78319be/tools/install/install.sh
@@ -47,13 +49,23 @@ jobs:
           git clone -q https://github.com/lua/lua ../lua && git -C ../lua checkout -q febad3d2
           make -s -C ../lua CC=clang CWARNS= MYCFLAGS='-std=c99 -DLUA_USE_LINUX' MYLIBS=-ldl MYLDFLAGS=-Wl,-E lua
           git clone -q https://github.com/LuaJIT/LuaJIT ../luajit && git -C ../luajit checkout -q b82d612fe6d4d9901e63cb9fb9d7ddd201b03180 && make -s -j4 -C ../luajit/src
-      - run: bench/pgo.sh && tests/encode.sh
+      # As old a glibc as the other downloads need, and the same clang. GitHub's machines have different processors, so older builds have to be
+      # measured in the same run.
+      - name: Tuned builds
+        run: |
+          mkdir -p out; for c in $BASES; do git worktree add -q --detach out/base/$c $c; cp bench/pgo.sh out/base/$c/bench/; done
+          docker run --rm -v "$PWD:$PWD" -v "$HOME/.blood:$HOME/.blood" -w "$PWD" -e HOME -e BASES -e ME=$(id -u) almalinux:9 sh -ec '
+            dnf -y -q install clang compiler-rt llvm lld
+            ln -s aarch64-redhat-linux-gnu $(echo /usr/lib/clang/*/lib)/aarch64-unknown-linux-gnu
+            PATH=$HOME/.blood/bin:$PATH; bench/pgo.sh; for c in $BASES; do out/base/$c/bench/pgo.sh; done; chown -R $ME out $HOME/.blood'
+          objdump -T out/opp | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1; tests/encode.sh
       - run: cat /proc/cpuinfo | sort | uniq -c | head -20
       - name: Benchmarks
         run: |
           l=$PWD/../lua/lua j=$PWD/../luajit/src/luajit o=$PWD/out/opp
           ONLY=none bench/luajit.sh $l $j $o; ONLY=none bench/luau.sh $l $j $o
-          python3 bench/all.py 5 luajit=$j "opp=$o --luajit" "opp-int=$o --luajit -joff" lua55=$l "lua55-opp=$o" || echo "::warning::some output differs"
+          old=(); for c in $BASES; do old+=("$c=$PWD/out/base/$c/out/opp --luajit"); done
+          python3 bench/all.py 5 luajit=$j "opp=$o --luajit" "${old[@]}" "opp-int=$o --luajit -joff" lua55=$l "lua55-opp=$o" || echo "::warning::some output differs"
       - name: Larger programs
         run: |
           l=$PWD/../lua/lua j=$PWD/../luajit/src/luajit o=$PWD/out/opp

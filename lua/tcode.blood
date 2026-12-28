@@ -645,7 +645,7 @@ priv fn Out.wholes(mut o: Out) {
             o.j.shift(true, 7, RCX, 47)
             o.j.ri(false, X_CMP, RCX, INT.to_i64() - 16)
             o.leave(CC_NE, x.snap)
-            o.j.movi(RCX, ~INT_AT + 1); o.j.rr(true, X_ADD, RAX, RCX)
+            o.j.take_int(RAX, RAX, RCX)
             o.j.r(I2F, d, RAX)
         } else {
             let r = o.gpr(y.a, RCX)
@@ -698,9 +698,8 @@ priv fn Out.unpack(mut o: Out, i: u64) {
     o.leave(CC_NE, x.snap)
     if o.at[i] == 0 { return }
     let d = o.dest(i, RAX)
-    if d != RAX { o.j.mov(d, RAX) }
-    if t == INT { o.j.movi(RCX, ~INT_AT + 1); o.j.rr(true, X_ADD, d, RCX) }
-    else { o.j.shift(true, 4, d, 17); o.j.shift(true, 5, d, 17) }
+    if t == INT { o.j.take_int(d, RAX, RCX) }
+    else { if d != RAX { o.j.mov(d, RAX) }; o.j.shift(true, 4, d, 17); o.j.shift(true, 5, d, 17) }
     o.keep(i, d, false)
 }
 /// Stores `x` in a packed list.
@@ -716,9 +715,10 @@ priv fn Out.pack(mut o: Out, x: Ins) {
     }
     if t == FLT { let v = o.xmm(x.b, 0); o.element(FST, v, x.a, 0); return }
     let v = o.gpr(x.b, RCX)
+    if t == INT { o.j.pack_int(RAX, v, RDX); o.element(ST, RAX, x.a, 0); return }
     o.j.mov(RAX, v)
-    if t != INT && !by_number(t) { o.j.shift(true, 4, RAX, 17); o.j.shift(true, 5, RAX, 17) }
-    o.j.movi(RDX, if t == INT { INT_AT } else { (0 - 16 + t.to_u64()) << 47 })
+    if !by_number(t) { o.j.shift(true, 4, RAX, 17); o.j.shift(true, 5, RAX, 17) }
+    o.j.movi(RDX, (0 - 16 + t.to_u64()) << 47)
     o.j.rr(true, X_ADD, RAX, RDX)
     o.element(ST, RAX, x.a, 0)
 }
@@ -2251,6 +2251,7 @@ pub fn Vm.trace_compile(mut vm: Vm) needs { Native } {
     let at: Vec<u8> = []
     if vm.tr.places(last, given) is .Some(p) { at = p.clone() } else { vm.tr.why = "too many values"; return }
     let o = Out { j: Asm.new((vm.jit.used + 63) & ~63u64, vm.jit.arm), ir: vm.tr.ir.clone(), at, last, full, outs: [], cold: [], pool: [], whole: [], kept: 0, packed: vm.t.packed, ways: Vec.filled<u32>(vm.tr.snaps.len() * 2, NONE), goes: Vec.filled<bool>(vm.tr.ir.len(), false), given, near: vm.tr.near(last, at), modulo: vm.jit.modulo, loose: vm.jit.loose, newer: vm.jit.newer, whole_ones: [] }
+    o.j.join = true
     for i in 1..o.ir.len() { if o.ir[i].op == IR_PHI { o.goes[o.ir[i].a] = true } }
     let id = vm.traces.len()
     let turn: u32 = 0
