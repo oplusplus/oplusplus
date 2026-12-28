@@ -1662,7 +1662,7 @@ priv fn Out.one(mut o: Out, i: u64) {
             o.j.jcc(CC_E, mine)
             o.j.shift(true, 4, RAX, 4)
             // On the stack of another coroutine, which does not run before the loop is left.
-            o.j.times(true, RCX, RCX, TH_SIZE)
+            o.j.scale(RCX, RCX, TH_SIZE)
             o.j.rm(true, X_ADD, RCX, RBX, VM_THRS)
             o.j.rm(true, X_ADD, RAX, RCX, 0)
             o.j.jmp(closed)

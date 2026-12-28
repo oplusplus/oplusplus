@@ -293,6 +293,10 @@ pub fn Asm.shift(mut j: Asm, w: bool, kind: u8, a: u8, n: u8) { if j.arm { j.arm
 pub fn Asm.shift_cl(mut j: Asm, w: bool, kind: u8, a: u8) { if j.arm { j.arm_shift_cl(w, kind, a) } else { j.x_r(wide(w) | 0xd3, kind, a) } }
 /// `d` = `a` * `v`, with the overflow flag. `times8` is for a small `v`.
 pub fn Asm.times(mut j: Asm, w: bool, d: u8, a: u8, v: i64) { if j.arm { j.arm_times(w, d, a, v) } else { j.x_r(wide(w) | 0x69, d, a); j.i32(v) } }
+/// The same where nobody asks whether it fits.
+pub fn Asm.scale(mut j: Asm, d: u8, a: u8, v: i64) { if j.arm { j.arm_scale(d, a, v) } else if v < 128 { j.times8(d, a, v.to_u8()) } else { j.times(true, d, a, v) } }
+/// The lower half of `a`, which has nothing above it, in both halves; `l` has 1 << 32 | 1.
+pub fn Asm.twice(mut j: Asm, a: u8, l: u32) { if j.arm { j.arm_twice(a) } else { j.rip(MULQ, a, l) } }
 pub fn Asm.times8(mut j: Asm, d: u8, a: u8, v: u8) { if j.arm { j.arm_times(true, d, a, v.to_i64()) } else { j.x_r(WIDE | 0x6b, d, a); j.b(v) } }
 pub fn Asm.not(mut j: Asm, w: bool, a: u8) { if j.arm { j.arm_not(w, a) } else { j.x_r(wide(w) | 0xf7, 2, a) } }
 pub fn Asm.neg(mut j: Asm, a: u8) { if j.arm { j.arm_neg(a) } else { j.x_r(WIDE | 0xf7, 3, a) } }
@@ -400,9 +404,29 @@ priv fn Asm.far(mut j: Asm, op: u8, to: u64) {
     j.i32(to.to_i64() - (j.at + j.buf.len() + 4).to_i64())
 }
 
+/// Jumps to a jump go where that one goes.
+fn Asm.shorten(mut j: Asm) {
+    for n in 0..j.fixes.len() {
+        let (at, l) = j.fixes[n]
+        let to = l
+        for _ in 0..3 {
+            let p = j.labels[to].to_u64()
+            // The place in `fixes` of a jump that begins there: they are in order.
+            let plain = if j.arm { p + 4 <= j.buf.len() && p & 3 == 0 && j.buf[p + 3] >> 2 == 5 } else { p < j.buf.len() && j.buf[p] == 0xe9 }
+            if !plain { break }
+            let want = if j.arm { p } else { p + 1 }
+            let (lo, hi) = (0u64, j.fixes.len())
+            while lo < hi { let m = (lo + hi) / 2; if j.fixes[m].0.to_u64() < want { lo = m + 1 } else { hi = m } }
+            if lo == j.fixes.len() || j.fixes[lo].0.to_u64() != want || lo == n { break }
+            to = j.fixes[lo].1
+        }
+        if to != l { j.fixes[n] = (at, to) }
+    }
+}
 /// Fills in the distances. False if one is too long, which only happens on ARM64.
 @overflow(wrap)
 pub fn Asm.finish(mut j: Asm) -> bool {
+    j.shorten()
     if j.arm { return j.arm_finish() }
     for n in 0..j.fixes.len() {
         let (at, l) = j.fixes[n]

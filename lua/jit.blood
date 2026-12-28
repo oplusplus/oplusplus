@@ -320,7 +320,7 @@ priv fn shared(mut g: Jit, ix: u64, eq: u64, fmod: u64) -> (Vec<u8>, bool) {
     } else if !j.arm { j.ri(true, X_SUB, RSP, 8) }
     j.mov(RBX, RDI)
     j.ld(RAX, RBX, VM_FRAMES + 8)
-    j.times8(RAX, RAX, FRAME_SIZE.to_u8())
+    j.scale(RAX, RAX, FRAME_SIZE)
     j.rm(true, X_ADD, RAX, RBX, VM_FRAMES)
     j.lea(R14, RAX, -FRAME_SIZE)
     j.limits()
@@ -339,7 +339,7 @@ priv fn shared(mut g: Jit, ix: u64, eq: u64, fmod: u64) -> (Vec<u8>, bool) {
     j.jcc(CC_E, clean)
     j.mi(true, X_AND, RBX, VM_COPY, 0)
     j.ldw(RDI, RBX, VM_CUR)
-    j.times(true, RDI, RDI, TH_SIZE)
+    j.scale(RDI, RDI, TH_SIZE)
     j.rm(true, X_ADD, RDI, RBX, VM_THRS)
     // Switches leave the stack length and both capacities in the owning thread.
     j.block(RBX, VM_STK + 8, RDI, 8, 16)
@@ -969,7 +969,7 @@ pub fn Asm.head_pop(mut j: Asm, r: u8) { if j.arm { j.ld(r, RSP, 0); j.ri(true, 
 /// How far the current stack and frames may grow in machine code.
 pub fn Asm.limits(mut j: Asm) {
     j.ld(RAX, RBX, VM_FRAMES + 16)
-    j.times8(RAX, RAX, FRAME_SIZE.to_u8())
+    j.scale(RAX, RAX, FRAME_SIZE)
     j.rm(true, X_ADD, RAX, RBX, VM_FRAMES)
     j.ri(true, X_SUB, RAX, PASTE_DEPTH * FRAME_SIZE)
     j.st(RBX, VM_FRAME_LIMIT, RAX)
@@ -1043,7 +1043,7 @@ pub fn Asm.oper_code(mut j: Asm, g: Jit, object: bool, eq: u64) -> u64 {
     j.ldw(RDX, RAX, 24)
     j.test(false, RDX)
     j.jcc(CC_S, out)
-    j.times8(RDX, RDX, HOT_SIZE.to_u8())
+    j.scale(RDX, RDX, HOT_SIZE)
     j.rm(true, X_ADD, RDX, RBX, VM_HOT)
     j.ldw(RCX, RDX, H_ENTRY)
     j.test(false, RCX)
@@ -1120,7 +1120,7 @@ pub fn Asm.switch_code(mut j: Asm, g: Jit, resume: bool) {
     j.ldw(R12, RBX, VM_CUR)
     if resume {
         j.movw(R15, RSI)
-        j.times(true, RSI, R15, TH_SIZE)
+        j.scale(RSI, R15, TH_SIZE)
         j.rm(true, X_ADD, RSI, RBX, VM_THRS)
         j.cmpb(RSI, TH_STATUS, T_YIELDED.to_u32())
         j.jcc(CC_NE, no)
@@ -1147,7 +1147,7 @@ pub fn Asm.switch_code(mut j: Asm, g: Jit, resume: bool) {
         j.jcc(CC_A, no)
     } else {
         j.ldw(R15, RDI, TH_FROM)
-        j.times(true, RBP, R15, TH_SIZE)
+        j.scale(RBP, R15, TH_SIZE)
         j.rm(true, X_ADD, RBP, RBX, VM_THRS)
         j.ld(RSI, RBX, VM_FROM_AT)
         j.expect(RSI, RBP, mut wrong)
@@ -1284,7 +1284,7 @@ pub fn Asm.switch_code(mut j: Asm, g: Jit, resume: bool) {
     j.m(LDB, RDX, RBX, VM_X + X_HMASK)
     j.rm(false, X_OR, RDX, RBX, VM_X + X_HOOK_TAG)
     j.jcc(CC_NE, no)
-    j.times(true, RDI, R12, TH_SIZE)
+    j.scale(RDI, R12, TH_SIZE)
     j.rm(true, X_ADD, RDI, RBX, VM_THRS)
     j.st(RBX, VM_CUR_AT, RDI)
     // The collector has to look at this stack again, and at the other: see `check`.
@@ -1307,7 +1307,7 @@ pub fn Asm.switch_code(mut j: Asm, g: Jit, resume: bool) {
     j.m(LDB, R13, RSI, X_HMASK)
     j.rm(false, X_OR, R13, RSI, X_HOOK_TAG)
     j.jcc(CC_NE, no)
-    j.times8(RBP, RBP, FRAME_SIZE.to_u8())
+    j.scale(RBP, RBP, FRAME_SIZE)
     j.rm(true, X_ADD, RBP, RSI, X_FRAMES)
     j.ri(true, X_SUB, RBP, FRAME_SIZE)
     j.cmpb(RBP, F_KIND - FRAME_SIZE, (K_LUA).to_u32())
@@ -1327,7 +1327,7 @@ pub fn Asm.switch_code(mut j: Asm, g: Jit, resume: bool) {
     j.st(RSI, TH_BASE, R13)
     // As `limits`.
     j.ld(R13, RSI, X_FRAMES + 16)
-    j.times8(R13, R13, FRAME_SIZE.to_u8())
+    j.scale(R13, R13, FRAME_SIZE)
     j.rm(true, X_ADD, R13, RSI, X_FRAMES)
     j.ri(true, X_SUB, R13, PASTE_DEPTH * FRAME_SIZE)
     j.st(RSI, TH_LIMITS + 8, R13)
@@ -4829,7 +4829,7 @@ priv fn Gen.upval_at(mut s: Gen, u: u64) {
     s.j.rm(false, X_CMP, RCX, RBX, VM_CUR)
     s.j.jcc(CC_E, mine)
     // On the stack of another coroutine.
-    s.j.times(true, RCX, RCX, TH_SIZE)
+    s.j.scale(RCX, RCX, TH_SIZE)
     s.j.rm(true, X_ADD, RCX, RBX, VM_THRS)
     s.j.ld(RCX, RCX, 0)
     s.j.jmp(have)
@@ -5162,7 +5162,7 @@ priv fn Gen.callee(mut s: Gen, a: u64, to: u64, native: u32) {
     s.j.ldw(RDX, RAX, 24)
     s.j.test(false, RDX)
     s.j.jcc(CC_S, native)
-    s.j.times8(RDX, RDX, HOT_SIZE.to_u8())
+    s.j.scale(RDX, RDX, HOT_SIZE)
     s.j.rm(true, X_ADD, RDX, RBX, VM_HOT)
     s.j.ldw(RCX, RDX, H_ENTRY)
     s.j.test(false, RCX)
@@ -5286,13 +5286,14 @@ priv fn Gen.itself(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
         if mine && want >= 0 {
             // `func` and `base` in one: the same number twice, and what to add to each.
             let l = s.pooled(1 << 32 | 1, a | (a + 1) << 32)
-            s.j.rip(MULQ, R9, l)
+            s.j.twice(R9, l)
             let l = s.pooled(a | (a + 1) << 32, 0)
             s.j.rip(ADDQ, R9, l)
             s.j.st(RDI, 0, R9)
-            s.put_wide(RDI, F_PC, s.inl[0].cl << 32, s.kb.to_u64() | n.to_u64() << 32)
-            s.put_wide(RDI, F_WANT, want.to_u64() | s.pass().to_u64() << 32, 0)
-            s.j.stwi(RDI, F_KIND, 0)
+            // `cl` and `cdst` are looked at soon: ARM's processors only hand on what is at the start or in the middle of a store.
+            s.j.stwi(RDI, F_PC, 0)
+            s.put_wide(RDI, F_CL, s.inl[0].cl | s.kb.to_u64() << 32, n.to_u64() | want.to_u64() << 32)
+            s.put_wide(RDI, F_CDST, s.pass().to_u64(), 0)
             s.j.mov(R14, RDI)
             s.j.mov(RBP, RSI)
             s.j.jmp(if b > s.params { s.begin } else { s.entry })
