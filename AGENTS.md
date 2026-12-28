@@ -728,6 +728,15 @@ Started 2026-12-28. The interpreter, C modules, the FFI and callbacks work on AR
   Left, furthest behind x86-64's ratio: recursive-ack 0.53, queen 0.56, life 0.65, euler14-bit 0.68, array3d 0.69; looked at the first two: ordinary calls, checks and stores, no single cause. `times` always works out the overflow, also where nobody asks.
 - GitHub's ARM64 machines have different processors (parts 0xd84 and 0xd49; the second took 1.3 times as long for everything), so never compare two runs. On 0xd49 the same build is at 0.88 of LuaJIT (two runs, 0.881 and 0.893), not 0.946. `BASES` in the `speed` job builds older commits and measures them in the same run.
 
+## WebAssembly
+
+The playground's module (`web/`), interpreter only so far. `web/opp.mjs` runs it as `opp`, in Node or in a browser, and `tests/web.sh` tests it against the normal build's interpreter (also on GitHub, job `web`).
+- `web/web.c` has the parts of `native/ffi.c` that need no system (`OPP_WEB`), with a small stand-in for C's library: `string.buffer` and C data work, calls of C functions do not. A slice's length has 32 bits there.
+- Pointers take the lower 4 of the same 8 bytes: `VM_STK`, `T_ARR`, `N_SIZE` and the like hold there too.
+- What differs from the normal build: the last bit of `sin`, `tan`, `log` and `10^23`, as there is no C library (`MAY` in `tests/web.py`). `tests/alone.py` compares the module with itself: about half of the `ffi` programs stop at their first C function.
+- Speed (2026-12-28, 57 benchmarks): 0.40 of the normal build's interpreter, median.
+- **Run nothing without a memory limit**: a test runner that did so used up 16 GB.
+
 ## FreeBSD (experimental)
 
 Tried on 2026-12-28 in a virtual machine (15.1, x86-64) with the fork `bellhyve/blood`, whose packages are at 0.0.24; the official Blood has no BSD target. The full suite passed with these checks adapted: two loader messages and the system's

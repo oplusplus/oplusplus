@@ -6,6 +6,6 @@ export BLOOD_CPU=$([ "$(uname -m)" = x86_64 ] && echo x86-64-v2 || echo generic)
 web/build.sh out/web.wasm && tests/eager.sh "$W/eager" && (cd "$W/eager" && web/build.sh "$root/out/web-eager.wasm") || exit 1
 for m in web web-eager; do python3 tests/web.py out/opp out/$m.wasm || bad=1; done
 [ $# = 0 ] || python3 tests/web.py out/opp out/web.wasm "$@" || bad=1
-export KINDS=$(ls tests/fuzz/*.py | sed 's|.*/||; s/\.py$//' | grep -vx ccalls) JOBS=${JOBS:-4}
+export JOBS=${JOBS:-4}
 for m in web web-eager; do OPP_WASM=$root/out/$m.wasm python3 tests/alone.py web/opp.mjs "${COUNT:-20}" || bad=1; done
 [ $bad = 0 ] && echo "all passed in WebAssembly"; exit $bad
