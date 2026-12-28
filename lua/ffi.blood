@@ -30,12 +30,9 @@ pub fn Vm.ffi_hook(mut vm: Vm, name: str) -> Value needs { Sys } fails { Throw }
     let reg = vm.registry.to_u64()
     if vm.field(reg, "ffi").is_nil() {
         let b = vm.make_lib(FFI, N_FFI)
-        let text = std.bytes.Bytes.new()
-        text.push_str(FFI_LUA)
-        vm.mode.wraps = true
-        let f = try { vm.load(move text, "=[ffi]", true, false)? } catch { Throw { .. } => VNIL }
-        vm.mode.wraps = false
-        if f.is_nil() { fail Throw {} }
+        let f = vm.load_ffi()?
+        // It runs once: compiling it takes longer than all it does.
+        vm.hot[vm.clos[f.bits].proto].flags |= F_SLOW
         let hooks = vm.call1(f, Value.obj(TAB, b.to_u32()), VNIL)?
         vm.set_field(vm.registry.to_u64(), "ffi", hooks)
         vm.area[CALL_BACKS + 1] = vm.field(hooks.bits, "types").bits

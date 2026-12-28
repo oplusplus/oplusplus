@@ -1513,7 +1513,10 @@ pub fn Vm.load(mut vm: Vm, move src: std.bytes.Bytes, name: [u8], text: bool, bi
     } else {
         let msg = std.bytes.Bytes.new()
         vm.swap_store(mut st)
-        let ok = try { compile(mut vm.s, mut st, mut src, source, vm.depth, vm.mode, mut msg)?; true } catch { Refused { .. } => false }
+        // Only the code of lua/ffi_lua.blood has that name.
+        let mode = vm.mode
+        mode.wraps = mode.binary && std.bytes.eq(name, b"=[ffi]")
+        let ok = try { compile(mut vm.s, mut st, mut src, source, vm.depth, mode, mut msg)?; true } catch { Refused { .. } => false }
         vm.swap_store(mut st)
         if !ok {
             let v = vm.str(msg)

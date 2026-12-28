@@ -634,6 +634,15 @@ stops at a freed table in a stack found nothing in 2,100 tries, so the slots bel
 Switches are level with LuaJIT. Left: about 3,000 cycles in the interpreter for each new coroutine, which leaves compiled code 4 or 5 times, and 19 KB of stack for each.
 To test the collector: `collectgarbage("step")` is always a full collection here, and below 1 MB in use so is every other one (`GC_SMALL`).
 
+scimark of Luau's benchmarks (2026-12-28, branch `scimark`; it uses the FFI in LuaJIT mode). Two causes, neither about scimark:
+- The first use of the FFI took 10 ms: `lua/ffi_lua.blood` was compiled from source, and its main function, which runs once, became machine code because of its short loops. Now it is in `lua/ready.blood` as the other library code is
+  (run `tests/ready.sh make` after changes), and that function has `F_SLOW`: 19.7M to 6.6M cycles. The chunk name `=[ffi]` alone says that its integers wrap (`Vm.load`). About a fifth of what is left is `sound`, checking our own code.
+- Loops over C arrays loaded `v[x - 1]` and `v[x]` again, which the round before had written or read, and so waited for the store. `IR_PEEK` now compares base, index and offset (`Trace.c_address`), as loads from lists do, and constant
+  offsets go into the instruction, so neighbours share one `IR_ADDR`. SOR's loop 154M to 104M, LuaJIT 90M. Unlike LuaJIT, we do not assume that different types never share memory (its manual says that it does).
+- `tests/carray.lua` and `tests/fuzz/carray.py` test this; both find a build in which stores no longer end the search. Do not read arbitrary bits as `double` there: LuaJIT takes some NaNs for other values (its issue 348, closed).
+Tuned builds: scimark 144.5M to 122.6M cycles for 7 rounds (LuaJIT 86.7M), sha2 1.09x, the 81 programs 1.019 to 1.022, the 29 benchmarks 1.00x. The program is 0.4 MB larger.
+Left: FFT and the sparse matrix have loops of a few rounds, where the way in (type, then address of each C array) takes longer than the loop. A `lea` for each access could go into the load.
+
 **How to measure small gains**: a new binary alone can move the average of the 81 programs by 0.006 and one program by 5%. An identical copy gives the same average to 0.001. So compare with
 the same code that has the change turned off by one condition, not with the build before.
 

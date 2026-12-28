@@ -396,6 +396,16 @@ priv fn Trace.displacement(t: Trace, r: u32) -> (u32, u64) {
     (base, d)
 }
 
+/// Where `IR_PEEK` or `IR_POKE` with these `a` and `k` goes: an address, an index and its factor, and how many bytes from there.
+@overflow(wrap)
+priv fn Trace.c_address(t: Trace, a: u32, k: u64) -> (u32, u32, u64, u64) {
+    let x = t.ir[a]
+    let at = (k.to_i64() >> 8).to_u64()
+    if x.op != IR_ADDR { let (base, d) = t.displacement(a); return (base, 0, 0, d + at) }
+    let (index, d) = t.displacement(x.b)
+    (x.a, index, x.k, d * x.k + at)
+}
+
 /// The one way for instructions to get in: whatever is known already gives that instead. 0 stands for nothing.
 @overflow(wrap)
 fn Trace.emit(mut t: Trace, op: u8, ty: u32, a: u32, b: u32, k: u64) -> u32 {
@@ -457,16 +467,20 @@ fn Trace.emit(mut t: Trace, op: u8, ty: u32, a: u32, b: u32, k: u64) -> u32 {
         IR_STORE | IR_SETUP if y.op == IR_CNEW && t.loop_at == 0 => { let v = t.box(b); return if t.on { t.emit(op, ty, a, v, k) } else { 0 } }
         IR_PEEK => {
             let i = t.ir.len()
+            let (base, index, scale, at) = t.c_address(a, k)
             while i > 1 {
                 i -= 1
                 let o = t.ir[i]
-                if o.op == IR_PEEK && o.a == a && o.k == k { return i.to_u32() }
                 if o.op == IR_CCALL { break }
-                if o.op != IR_POKE { continue }
-                if o.a == a && o.k == k && (k & 255 == 7 || k & 255 == 9) { return o.b }
+                if o.op != IR_PEEK && o.op != IR_POKE { continue }
+                let (b2, i2, s2, at2) = t.c_address(o.a, o.k)
+                let near = b2 == base && i2 == index && s2 == scale
+                if near && at2 == at && o.k & 255 == k & 255 {
+                    if o.op == IR_PEEK { return i.to_u32() }
+                    if k & 255 == 7 || k & 255 == 9 { return o.b }
+                }
                 // Next to each other.
-                let d = (o.k.to_i64() >> 8) - (k.to_i64() >> 8)
-                if o.a != a || (d < 8 && d > -8) { break }
+                if o.op == IR_POKE && (!near || at2 - at + 7 < 15) { break }
             }
         }
         IR_SLEN if x.op == IR_SNEW => return t.ir[x.b].b,
@@ -2150,7 +2164,11 @@ fn Vm.rec_spot(mut vm: Vm, s: Spot, v: Value, r: u32, key: Value, kr: u32) -> (u
     if key.tag != INT || s.step == 0 { vm.tr.stop("index of C data"); return (0, 0) }
     let k = vm.tr.ir[kr]
     if k.op == IR_K && k.k + (1 << 20) < 1 << 21 && s.step < 1024 { return (base, k.k.to_i64() * s.step) }
-    if s.step == 1 || s.step == 2 || s.step == 4 || s.step == 8 { return (vm.tr.emit(IR_ADDR, INT, base, kr, s.step.to_u64()), 0) }
+    if s.step == 1 || s.step == 2 || s.step == 4 || s.step == 8 {
+        // Elements next to each other share the address.
+        let near = k.op == IR_ADD && vm.tr.ir[k.b].op == IR_K && vm.tr.ir[k.b].k + (1 << 20) < 1 << 21
+        return (vm.tr.emit(IR_ADDR, INT, base, if near { k.a } else { kr }, s.step.to_u64()), if near { vm.tr.ir[k.b].k.to_i64() * s.step } else { 0 })
+    }
     let size = vm.tr.k(Value.int(s.step))
     let by = vm.tr.emit(IR_MUL, INT, kr, size, 0)
     (vm.tr.emit(IR_ADDR, INT, base, by, 1), 0)
