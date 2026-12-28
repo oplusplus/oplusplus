@@ -8,20 +8,20 @@ const rows = Array.from(readme.matchAll(/^\| ([\w-]+) \| ([\w+]+) \| ([\d.]+)× 
 // Bars are on a logarithmic scale from `min` to `max` and start at 1×.
 const engines = [
   { name: 'Lua', full: 'PUC Lua 5.5.1', min: .7, max: 50 },
-  { name: 'LuaJIT', full: 'LuaJIT 2.1', min: .4, max: 4 },
+  { name: 'LuaJIT', full: 'LuaJIT 2.1', min: .3, max: 4 },
 ].map((engine, e) => {
   const at = (v: number) => Math.log(v / engine.min) / Math.log(engine.max / engine.min) * 100;
-  const sets = [['O++', 'O++’s own benchmarks'], ['LuaJIT', 'LuaJIT’s benchmarks']].map(([source, title]) => {
-    const results = rows.filter(m => m[2] === source).map(m => ({ name: m[1], text: m[e + 3], speed: Number(m[e + 3]) }))
-      .sort((a, b) => b.speed - a.speed)
-      .map(r => ({ ...r, left: at(Math.min(r.speed, 1)), width: Math.abs(at(r.speed) - at(1)) }));
-    const speeds = results.map(r => r.speed), half = speeds.length / 2;
-    return { title, results, typical: (speeds[Math.ceil(half) - 1] + speeds[Math.floor(half)]) / 2,
-      ahead: speeds.filter(v => v > 1.03).length, behind: speeds.filter(v => v < .97).length };
-  });
-  return { ...engine, one: at(1), sets };
+  const results = rows.map(m => ({ name: m[1], from: m[2], text: m[e + 3], speed: Number(m[e + 3]) }))
+    .sort((a, b) => b.speed - a.speed)
+    .map(r => ({ ...r, left: at(Math.min(r.speed, 1)), width: Math.abs(at(r.speed) - at(1)) }));
+  const speeds = results.map(r => r.speed), half = speeds.length / 2;
+  // Until all are shown: some from the fastest to the slowest, evenly spread.
+  const few = Array.from({ length: 9 }, (_, i) => Math.round(i * (results.length - 1) / 8));
+  return { ...engine, one: at(1), results, few, typical: (speeds[Math.ceil(half) - 1] + speeds[Math.floor(half)]) / 2,
+    ahead: speeds.filter(v => v > 1.03).length, behind: speeds.filter(v => v < .97).length };
 });
-const [lua, luajit] = engines.map(e => e.sets);
+const [lua, luajit] = engines;
+const count = (source: string) => rows.filter(m => m[2] === source).length;
 const commands = [
   ['CLI', `git clone ${repo}.git
 cd oplusplus
@@ -77,15 +77,15 @@ const stars = Array.from({length: 280}, () => ({
     <div>
       <h2>Benchmarks</h2>
       <div data-engine>
-        <p>O++ is <strong>faster than standard Lua in {lua[0].ahead + lua[1].ahead} of {rows.length}</strong> benchmarks: typically {lua[0].typical.toFixed(0)}× as fast in its own, and {lua[1].typical.toFixed(0)}× in LuaJIT’s.</p>
+        <p>O++ is <strong>faster than standard Lua in {lua.ahead} of {rows.length}</strong> benchmarks, and typically {lua.typical.toFixed(1)}× as fast.</p>
         <p>Large numbers often come from loops where work disappears: O++ does what never changes only once. Larger programs gain less.</p>
       </div>
       <div data-engine hidden>
-        <p>In its own {luajit[0].results.length} benchmarks, O++ is <strong>ahead of LuaJIT in {luajit[0].ahead}</strong> and behind in {luajit[0].behind}.</p>
-        <p>In LuaJIT’s own {luajit[1].results.length}, it’s <strong>behind in {luajit[1].behind}</strong> and typically {luajit[1].typical.toFixed(2)}× as fast. Grey bars show where O++ is slower.</p>
-        <p>O++ has been tuned on both sets. In <a href="https://github.com/lutvzn/oplusplus/tree/main/bench/programs">20 larger programs</a>, it’s typically 1.22× as fast as LuaJIT. In 15 other libraries that we had never looked at, it was typically 1.09× as fast, and 0.52× in the slowest.</p>
+        <p>O++ is typically <strong>{luajit.typical.toFixed(2)}× as fast as LuaJIT</strong>: ahead in {luajit.ahead} of {rows.length} benchmarks, level in {rows.length - luajit.ahead - luajit.behind} and behind in {luajit.behind}. Grey bars show where O++ is slower.</p>
+        <p>In 15 libraries that we had never looked at, it was typically 1.09× as fast, and 0.52× in the slowest.</p>
       </div>
-      <button id="expand" aria-expanded="false" aria-controls="chart">View all benchmarks ↓</button>
+      <p>The benchmarks aren’t ours: {count('LuaJIT')} come from LuaJIT, and {count('Luau')} from <a href="https://github.com/luau-lang/luau/tree/master/bench/tests">Luau</a>, all of its benchmarks that also run in Lua and LuaJIT. O++ has been tuned on LuaJIT’s, and on a few of Luau’s.</p>
+      <button id="expand" aria-expanded="false" aria-controls="chart">View all {rows.length} benchmarks ↓</button>
     </div>
     <div id="chart">
       <div class="tabs" role="group" aria-label="Compare O++ with">
@@ -94,16 +94,12 @@ const stars = Array.from({length: 280}, () => ({
       {engines.map((e, i) => (
         <div data-engine hidden={i > 0}>
           <div class="legend"><span>O++</span><span>{e.name} (1×)</span></div>
-          {e.sets.map(({ title, results }) => <>
-            <h3>{title}</h3>
-            {/* Until all are shown: the fastest, the middle and the slowest. */}
-            {results.map((r, k) => { const more = ![0, Math.floor(results.length / 2), results.length - 1].includes(k); return (
-              <div class="row" data-more={more || undefined} hidden={more}>
-                {r.name}<div class="track" style={`--one:${e.one}%`}><div class={r.speed < 1 ? 'slower' : undefined} style={`margin-left:${r.left}%;width:${r.width}%`}></div></div>
-                <b>{r.text}×</b>
-              </div>
-            ); })}
-          </>)}
+          {e.results.map((r, k) => { const more = !e.few.includes(k); return (
+            <div class="row" data-more={more || undefined} hidden={more}>
+              <span>{r.name}<small>{r.from}</small></span><div class="track" style={`--one:${e.one}%`}><div class={r.speed < 1 ? 'slower' : undefined} style={`margin-left:${r.left}%;width:${r.width}%`}></div></div>
+              <b>{r.text}×</b>
+            </div>
+          ); })}
           <small>CPU cycles of {e.full} divided by those of O++ 0.4.1. Median of 3 to 5 runs on an Intel Core i7-13620H. Logarithmic scale.</small>
         </div>
       ))}

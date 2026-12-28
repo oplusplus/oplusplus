@@ -43,9 +43,9 @@ strong { color:#f2f2f2; font-weight:400 }
 .legend span { gap:9px }
 .legend span::before { content:''; background:var(--red); width:12px; height:12px }
 .legend span+span::before { background:none; width:0; border-left:2px dashed #aaa }
-.row:not([hidden]) { display:grid; grid-template-columns: 15ch auto 6ch; gap:12px; align-items:center; height:39px }
+.row:not([hidden]) { display:grid; grid-template-columns: 21ch auto 6ch; gap:12px; align-items:center; height:39px }
+.row small { margin:0; font-size:11px; line-height:1.2; color:#8a8380 }
 .row b { font-weight:400; text-align:right }
-#chart h3 { font-size:15px; margin:18px 0 4px }
 .track { height:17px; background:#1d1d1d; position:relative }
 .track div { height:100%; background:var(--red) }
 .track .slower { background:#8a8380 }

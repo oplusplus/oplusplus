@@ -5,7 +5,7 @@ Last updated on 27 December 2026. Replace this page when it's out of date, inste
 ## Now
 
 - **Newest release: [0.4.1](https://github.com/lutvzn/oplusplus/releases/tag/v0.4.1)**, published on 27 December 2026 from `c206145`. It fixes two crashes and two kinds of wrong results in 0.4. The README and the website are up to date with it, the article isn't.
-- **Speed against LuaJIT**, typical (median), measured with 0.4.1: 1.67 times as fast on our 16 benchmarks, 0.95 times on LuaJIT's 29, where O++ is behind in 16, and 1.22 times on 20 larger programs. On 15 libraries that nobody had tuned for: 1.09 times.
+- **Speed against LuaJIT**, typical (median), measured with 0.4.1: 0.95 times as fast on the 61 published benchmarks (LuaJIT's 29 and 32 of Luau's), where O++ is behind in 32, 1.67 times on our own 16, which are no longer published, and 1.22 times on 20 larger programs. On 15 libraries that nobody had tuned for: 1.09 times.
 - **Tests before the release:** the full suite, and about 100,000 random programs in all three modes without a mistake in O++.
 
 ## Next
