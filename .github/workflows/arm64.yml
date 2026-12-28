@@ -30,3 +30,47 @@ jobs:
             out/opp
             out/opp-eager
           if-no-files-found: ignore
+  # Windows and Macs only link and test: Blood has no compiler for ARM64 Windows.
+  cross:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/a2333671b53670202f42d7a5d3d2ff7fe78319be/tools/install/install.sh
+          sh install.sh --version 0.0.23
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: tests/cross.sh arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cross-arm64
+          path: out/cross
+  port:
+    needs: cross
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-11-arm, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: cross-arm64
+          path: out/cross
+      - name: Get Lua
+        run: git clone -q https://github.com/lua/lua ../lua && git -C ../lua checkout -q febad3d2
+      - run: tests/port.sh ../lua
+      # What a release has for this system.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: opp-${{ matrix.os }}
+          path: |
+            out/opp
+            out/opp.exe
