@@ -1,4 +1,4 @@
-"""web.py OPP MODULE [BROWSER...]: the tests that need no C, FFI or other programs, in the playground's module and in Node, or with a
+"""web.py OPP MODULE [BROWSER...]: the tests that call no C functions or other programs, in the playground's module and in Node, or with a
 command that opens a page in a browser, in all modes.
 What compiled code prints has to be what the module's interpreter prints, and that has to be what OPP's interpreter prints."""
 import json, os, subprocess, sys, time
@@ -20,9 +20,9 @@ def one(job):
     want = run([opp, "-m", "1000"] + mode + ["-joff", f])
     plain, got = (seen[json.dumps(mode + off + [f])] if browser else run(["node", "web/opp.mjs"] + mode + off + [f]) for off in (["-joff"], []))
     return job, differ(want, plain, MAY.get(f[6:-4], 0)), differ(plain, got, f == "tests/late2.lua"), "%.1f and %.1f s" % (plain[2], got[2])
-# Not here: ffi, cdata, callbacks, carray, pointers, cmod and buffer (C or the FFI), ready, text and lfs (files), limit and memory (options
+# Not here: ffi, callbacks, pointers and cmod (they call C functions), ready, text and lfs (files), limit and memory (options
 # of opp, /proc), interrupt (a page ends its worker).
-MODES = {"": "loops builtins numbers jit calls", "--lua51": "lua51 old51 lists51", "--luajit": "luajit syntax rules nans old2",
+MODES = {"": "loops builtins numbers jit calls", "--lua51": "lua51 old51 lists51", "--luajit": "luajit syntax rules nans old2 buffer cdata carray",
          "--lua51 --luajit": "bit late late2 old loops51", " --lua51 --luajit": "returns objects lookups heads order far layouts gc peak restock bytecode ipairs"}
 # Lines that may differ from OPP: C's sin, tan, log and pow round the last bit in another way, and there is no shell and no
 # profiler. late2 also shows whether the compiler is on.

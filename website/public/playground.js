@@ -1,9 +1,9 @@
 // Runs one Lua program and ends. The page starts a new worker for each run, so Stop can always end it.
 const MAX = 1 << 20; // characters of output shown
 
-onmessage = async ({ data: { module, source, how = 0, name = '', max = MAX } }) => {
+onmessage = async ({ data: { module, source, how = 0, name = '', max = MAX, coding } }) => {
   let out = [], size = 0, writes = 0, sent = 0, memory;
-  const text = { 1: new TextDecoder(), 2: new TextDecoder() };
+  const text = { 1: new TextDecoder(coding), 2: new TextDecoder(coding) };
   const flush = () => { if (out.length) postMessage({ out }); out = []; sent = Date.now(); };
   class Exit { constructor(code) { this.code = code; } }
   const env = {

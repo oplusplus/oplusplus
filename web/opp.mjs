@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs Lua files in the playground's module. OPP_WASM names another module.
-// node web/opp.mjs [--lua51 | --luajit] [-joff] [-m IGNORED] FILE ARGUMENTS...: as `opp` would, with LUA_INIT=@FILE and the Lua files of LUA_PATH.
+// node web/opp.mjs [--lua51 | --luajit] [-joff] [-m IGNORED] FILE ARGUMENTS...: as `opp` would, with LUA_INIT=@FILE and the Lua files of LUA_PATH, or of this folder.
 // node web/opp.mjs --browser COMMAND: a browser runs what standard input lists, a JSON list of such lists of arguments; prints [code, output, ms] of each.
 import { readFileSync, readdirSync, writeSync, existsSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -21,7 +21,7 @@ function job(args) {
   let source = readFileSync(file);
   // All in the first line, so that line numbers stay. The script itself is not there, only a file for `arg[0]`.
   let first = `arg = { [0] = "/tmp/script", ${rest.map(a => quoted(Buffer.from(a)))} } do local f = io.open(arg[0], "w") f:write("script") f:close() end `;
-  for (const p of (process.env.LUA_PATH ?? '').split(';')) if (p.endsWith('/?.lua') && existsSync(p.slice(0, -6))) for (const f of readdirSync(p.slice(0, -6), { recursive: true }))
+  for (const p of (process.env.LUA_PATH ?? './?.lua').split(';')) if (p.endsWith('/?.lua') && existsSync(p.slice(0, -6))) for (const f of readdirSync(p.slice(0, -6), { recursive: p !== './?.lua' }))
     if (f.endsWith('.lua')) first += `package.preload[${quoted(Buffer.from(f.slice(0, -4).replaceAll('/', '.').replace(/\.init$/, '')))}] = function(...) return assert((loadstring or load)(${quoted(readFileSync(p.slice(0, -5) + f))}, "@${f}"))(...) end `;
   if (process.env.LUA_INIT?.[0] === '@') first += `assert((loadstring or load)(${quoted(readFileSync(process.env.LUA_INIT.slice(1)))}, "=init"))() `;
   if (source[0] !== 0x23 && source[0] !== 27) source = Buffer.concat([Buffer.from(first), source]);
@@ -29,13 +29,12 @@ function job(args) {
 }
 
 if (process.argv[2] !== '--browser') {
-  const utf8 = new TextEncoder();
   globalThis.postMessage = ({ out = [], code }) => {
-    for (const [fd, s] of out) for (let b = utf8.encode(s); b.length;) try { b = b.subarray(writeSync(fd, b)); } catch (e) { if (e.code !== 'EAGAIN') throw e; }
+    for (const [fd, s] of out) for (let b = Buffer.from(s, 'latin1'); b.length;) try { b = b.subarray(writeSync(fd, b)); } catch (e) { if (e.code !== 'EAGAIN') throw e; }
     if (code !== undefined) process.exitCode = code;
   };
   (0, eval)(worker.replace('onmessage =', 'globalThis.onmessage ='));
-  await onmessage({ data: { ...job(process.argv.slice(2)), module: new WebAssembly.Module(readFileSync(wasm)), max: Infinity } });
+  await onmessage({ data: { ...job(process.argv.slice(2)), module: new WebAssembly.Module(readFileSync(wasm)), max: Infinity, coding: 'x-user-defined' } }); // the low byte of each character is what was written
 } else {
   const jobs = JSON.parse(readFileSync(0)), page = `<script type=module>
     const module = await WebAssembly.compileStreaming(fetch('/opp.wasm')), all = [];

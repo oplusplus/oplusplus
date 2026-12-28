@@ -12,6 +12,31 @@ priv shareable extern service Page {
     priv fn page_exit(code: i32) = "page_exit";
 }
 
+/// What web.c does, as opp.native.Sys has it.
+priv extern service C {
+    priv fn c_copy(s: [u8]) -> u64 = "opp_c_copy";
+    priv fn c_free(p: u64) = "opp_c_free";
+    priv fn c_read(@ptr mut out: [u8], at: u64, n: u64) = "opp_c_read";
+    priv fn f_new(n: u64, align: u64) -> u64 = "opp_f_new";
+    priv fn f_peek(at: u64, kind: u32) -> u64 = "opp_f_peek";
+    priv fn f_poke(at: u64, kind: u32, v: u64) = "opp_f_poke";
+    priv fn f_copy(to: u64, from: u64, n: u64) = "opp_f_copy";
+    priv fn f_fill(to: u64, n: u64, c: i32) = "opp_f_fill";
+    priv fn f_strlen(at: u64) -> u64 = "opp_f_strlen";
+    priv fn f_errno(set: i32, v: i32) -> i32 = "opp_f_errno";
+    priv fn f_single(x: u64) -> u64 = "opp_f_single";
+    priv fn f_double(x: u64) -> u64 = "opp_f_double";
+    priv fn b_new() -> u64 = "opp_b_new";
+    priv fn b_free(at: u64) = "opp_b_free";
+    priv fn b_clear(at: u64) = "opp_b_clear";
+    priv fn b_room(at: u64, n: u64) -> u64 = "opp_b_room";
+    priv fn b_put(at: u64, @ptr s: [u8], n: u64) -> u64 = "opp_b_put";
+    priv fn b_from(at: u64, from: u64, n: u64) -> u64 = "opp_b_from";
+    priv fn b_skip(at: u64, n: i64) -> u64 = "opp_b_skip";
+    priv fn b_reset(at: u64) -> u64 = "opp_b_reset";
+    priv fn b_at(which: u32) -> u64 = "opp_b_at";
+}
+
 priv layer PageStdio: std.sys.Stdio needs { Page } {
     fn read_in(mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } { 0 }
     fn write_out(bytes: [u8]) fails { std.sys.IoError } { Page.page_write(1, bytes) }
@@ -37,8 +62,39 @@ priv layer PageProcess: std.sys.Process needs { Page } {
     fn exit(code: u8) { Page.page_exit(code.to_i32()) }
 }
 
-priv layer Web: opp.Native needs { opp.Native, Page } {
+priv layer Web: opp.Native needs { opp.Native, Page, C } {
     fn clock() -> i64 { Page.page_clock_us().to_i64() }
+    fn c_bytes(at: u64, n: u64, mut out: std.bytes.Bytes) {
+        if n <= 64 {
+            let small: [u8; 64] = [0; 64]
+            C.c_read(mut small, at, n)
+            out.push_bytes(small[0..n])
+        } else {
+            let big = Vec.filled<u8>(n, 0)
+            C.c_read(mut big, at, n)
+            out.push_bytes(big)
+        }
+    }
+    fn c_copy(s: [u8]) -> u64 { C.c_copy(s) }
+    fn c_free(at: u64) { C.c_free(at) }
+    fn f_new(n: u64, align: u64) -> u64 { C.f_new(n, align) }
+    fn f_peek(at: u64, kind: u32) -> u64 { C.f_peek(at, kind) }
+    fn f_poke(at: u64, kind: u32, v: u64) { C.f_poke(at, kind, v) }
+    fn f_copy(to: u64, from: u64, n: u64) { C.f_copy(to, from, n) }
+    fn f_fill(to: u64, n: u64, c: i32) { C.f_fill(to, n, c) }
+    fn f_strlen(at: u64) -> u64 { C.f_strlen(at) }
+    fn f_errno(set: bool, v: i32) -> i32 { C.f_errno(if set { 1 } else { 0 }, v) }
+    fn f_single(x: u64) -> u64 { C.f_single(x) }
+    fn f_double(x: u64) -> u64 { C.f_double(x) }
+    fn b_new() -> u64 { C.b_new() }
+    fn b_free(at: u64) { C.b_free(at) }
+    fn b_clear(at: u64) { C.b_clear(at) }
+    fn b_room(at: u64, n: u64) -> bool { C.b_room(at, n) != 0 }
+    fn b_put(at: u64, s: [u8]) -> u64 { C.b_put(at, s, s.len()) }
+    fn b_from(at: u64, from: u64, n: u64) -> u64 { C.b_from(at, from, n) }
+    fn b_skip(at: u64, n: i64) -> u64 { C.b_skip(at, n) }
+    fn b_reset(at: u64) -> u64 { C.b_reset(at) }
+    fn b_at(which: u32) -> u64 { C.b_at(which) }
     ..
 }
 
@@ -47,7 +103,7 @@ priv layer Web: opp.Native needs { opp.Native, Page } {
 /// chunk's name, or "=playground" if empty, and then the arguments, with a zero before each.
 @export("opp_run")
 pub fn opp_run(source: [u8], how: u32, name: [u8]) -> i32 {
-    provide { Page } { provide { PageStdio, PageClock, PageProcess, std.sys.MemFs(), std.sys.Env.Empty, opp.Host.None, opp.Native.Off } { provide { Web } {
+    provide { Page, C } { provide { PageStdio, PageClock, PageProcess, std.sys.MemFs(), std.sys.Env.Empty, opp.Host.None, opp.Native.Off } { provide { Web } {
         let vm = opp.Vm.new()
         let _ = try { std.sys.Fs.create_dir("/tmp")?; true } catch { std.sys.IoError { .. } => false }
         // Before the page itself runs out.
