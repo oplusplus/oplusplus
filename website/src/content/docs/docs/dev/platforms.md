@@ -3,7 +3,7 @@ title: Windows, Macs and ARM64
 description: How far O++ is on Windows, Macs and ARM64 processors, how it is built for them, and what differs from Linux on x86-64.
 ---
 
-O++ makes machine code for x86-64 and ARM64 processors, on Linux, Windows and Macs. The [downloads](/docs/install/) are for x86-64 so far.
+O++ makes machine code for x86-64 and ARM64 processors, on Linux, Windows and Macs. There are [downloads](/docs/install/) for all of them.
 
 | System | State |
 |---|---|

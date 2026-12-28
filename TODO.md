@@ -14,6 +14,17 @@ In this order. Background is in [`notes/status.md`](notes/status.md).
   - [ ] Keep one compiled loop for each function that the loop calls, and choose on the way in, since the function stays the same until the loop ends.
   - [ ] Check that it no longer matters which system comes first: `tiny.world(move, life, draw)` took 257M cycles before and 295M now, `tiny.world(life, move, draw)` 295M both times.
 
+- [ ] **After 0.5: try what x86-64-v3 processors can do.** Two separate experiments, each kept only if it clearly gains
+  something; compare as described under "How to measure small gains" in `AGENTS.md`. Expected: little, as v2 cost 0.4% on
+  average when it was chosen (24 benchmarks, `sieve` 3%).
+  1. The whole program built with `BLOOD_CPU=x86-64-v3` in `bench/pgo.sh`, against the v2 build of the same code. If it
+     pays, decide how to ship it, since the download has to run on processors since about 2011.
+  2. AVX's three-operand instructions for floats in machine code, where `Jit.newer` is set (it already checks for AVX), so
+     that copies go away as they did on ARM64 (`Asm.origin`). Look at `n-body`, `mandel` and `scimark` first. The code
+     for older processors stays, and the eager build (`OLD_CPU`) has to keep testing it.
+
+  Not planned: v4 (AVX-512). There is no processor here to test it on, and it is mostly for many equal values at once.
+
 ## LuaJIT-gap implementation plan
 
 See `AGENTS.md` for the verified hypothesis and trace findings. Do these as
