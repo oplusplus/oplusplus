@@ -290,11 +290,15 @@ pub fn Vm.go_on(mut vm: Vm, from0: u64) -> u32 needs { Sys } fails { Throw } {
         if at == 0 { return 3 }
         if vm.settle() { return 2 }
         vm.x.frames.reserve(8)
-        Native.enter(mut vm, vm.jc[0] + at.to_u64())
+        if vm.jit.web { vm.enter_web(at.to_u64(), from) } else { Native.enter(mut vm, vm.jc[0] + at.to_u64()) }
         if vm.jc[4] != 0 { vm.jc[4] = 0; return 1 }
         if vm.area[0] != 0 { return vm.left_loop()? }
     }
 }
+
+/// After this many turns of its outer loop in WebAssembly `Vm.run` returns to be called again: browsers have a better version of a
+/// function some time after its first call, but only for the next ones.
+const REENTER: u32 = 20000
 
 @overflow(wrap) @inline(never)
 pub fn Vm.run(mut vm: Vm) needs { Sys } fails { Throw } {
@@ -311,7 +315,19 @@ pub fn Vm.run(mut vm: Vm) needs { Sys } fails { Throw } {
     // Machine code just left: the instruction that it left at runs here, and maybe the next one.
     let left = false
     let old = false
+    let turns: u32 = 0
+    // Rounds of loops without code until one is counted, which takes longer than an instruction. Not always as many, or the same loop
+    // of several could be passed over each time. And calls until the next turn.
+    let skip: u32 = 0
+    let calls_left: u32 = 0
     loop {
+        if vm.jit.web && !left {
+            turns += 1
+            if turns == REENTER {
+                if keep { vm.x.frames[fi].pc = pc.to_u32() }
+                return
+            }
+        }
         if keep { keep = false } else {
             if vm.exit { return }
             fi = vm.x.frames.len() - 1
@@ -343,10 +359,12 @@ pub fn Vm.run(mut vm: Vm) needs { Sys } fails { Throw } {
             one = vm.code[pc]
         }
         let jt = !vm.jit.off && !hk && !vm.tr.on && vm.roomy(base)
-        if jt {
+        // Whether functions can have code, too, and not just loops.
+        let calls = jt && !vm.jit.web
+        if !calls && !warm { left = false } else if jt {
             if vm.jat[pc] == 0 {
                 let p = vm.clos[cl].proto.to_u64()
-                if (warm || pc == vm.hot[p].code.to_u64()) && vm.hot[p].heat < vm.jit.heat {
+                if calls && (warm || pc == vm.hot[p].code.to_u64()) && vm.hot[p].heat < vm.jit.heat {
                     vm.hot[p].heat += 1
                     if vm.hot[p].heat == vm.jit.heat {
                         if pc != vm.hot[p].code.to_u64() && vm.record_first(p, pc) {
@@ -357,6 +375,10 @@ pub fn Vm.run(mut vm: Vm) needs { Sys } fails { Throw } {
                         }
                         vm.jit_compile(p, base, cl, true)
                     }
+                } else if warm && vm.jit.web && vm.round(p, pc) {
+                    vm.x.frames[fi].pc = pc.to_u32()
+                    vm.trace_start(pc, fi)
+                    if vm.tr.on { continue }
                 }
             }
             warm = false
@@ -605,7 +627,8 @@ pub fn Vm.run(mut vm: Vm) needs { Sys } fails { Throw } {
                     }
                     let na = i_c(i)
                     let nh = nodes_for(vm.real, i, pc - 1)
-                    if jt { vm.t.refill(na, nh) }
+                    // In WebAssembly only if a loop was just left for this.
+                    if jt && (calls || left) { vm.t.refill(na, nh) }
                     let id = vm.t.sized(na, nh)
                     put(mut r, a, TAB, id.to_u64())
                 }
@@ -900,7 +923,7 @@ pub fn Vm.run(mut vm: Vm) needs { Sys } fails { Throw } {
                     vm.mark_tbc(base + a)?
                     break
                 }
-                OP_JMP => { pc += i_sbx(i).to_u64(); if (jt || vm.jc[JC_STOP] != 0) && i_sbx(i) < 0 { warm = true; keep = true; break } }
+                OP_JMP => { pc += i_sbx(i).to_u64(); if (jt || vm.jc[JC_STOP] != 0) && i_sbx(i) < 0 { if !calls && skip != 0 && vm.jat[pc] == 0 { skip -= 1 } else { warm = true; keep = true; if skip == 0 { skip = SKIPPED - 3 + turns % 7 }; break } } }
                 OP_EQ => {
                     let b = i_rb(i).to_u64()
                     let x = Value { tag: r[a].tag, bits: r[a].bits }
@@ -1049,7 +1072,8 @@ pub fn Vm.run(mut vm: Vm) needs { Sys } fails { Throw } {
                             cl = f.bits
                             kb = h.k.to_u64()
                             old = h.flags & F_OLD != 0
-                            if jt { warm = true; keep = true; break }
+                            if calls { warm = true; keep = true; break }
+                            if jt { if calls_left == 0 { calls_left = 63; keep = true; break }; calls_left -= 1 }
                             r = vm.x.stk.items.slice_mut(base, base + 256)
                             continue
                         }
@@ -1128,7 +1152,7 @@ pub fn Vm.run(mut vm: Vm) needs { Sys } fails { Throw } {
                         if vm.x.frames[fi].cont == C_CALL { vm.x.frames[fi].cdst = 0 }
                         vm.x.frames[fi].ext = ext.to_u8()
                         if hk { vm.hook_enter(true)?; break }
-                        warm = true
+                        warm = calls
                         keep = true
                         break
                     }
@@ -1188,7 +1212,7 @@ pub fn Vm.run(mut vm: Vm) needs { Sys } fails { Throw } {
                     cl = vm.x.frames[fi].cl.to_u64()
                     kb = vm.x.frames[fi].kb.to_u64()
                     old = vm.hot[vm.clos[cl].proto].flags & F_OLD != 0
-                    if jt { keep = true; break }
+                    if calls { keep = true; break }
                     r = vm.x.stk.items.slice_mut(base, base + 256)
                 }
                 OP_FORLOOP => {
@@ -1199,7 +1223,7 @@ pub fn Vm.run(mut vm: Vm) needs { Sys } fails { Throw } {
                             let idx = r[(a + 2) & 255].bits + r[(a + 1) & 255].bits
                             r[(a + 2) & 255].bits = idx
                             pc += i_sbx(i).to_u64()
-                            if jt || vm.jc[JC_STOP] != 0 { warm = true; keep = true; break }
+                            if jt || vm.jc[JC_STOP] != 0 { if !calls && skip != 0 && vm.jat[pc] == 0 { skip -= 1 } else { warm = true; keep = true; if skip == 0 { skip = SKIPPED - 3 + turns % 7 }; break } }
                         }
                     } else {
                         let step = std.f64.from_bits(r[(a + 1) & 255].bits)
@@ -1208,7 +1232,7 @@ pub fn Vm.run(mut vm: Vm) needs { Sys } fails { Throw } {
                         if (if step > 0.0 { idx <= lim } else { lim <= idx }) {
                             r[(a + 2) & 255].bits = idx.to_bits()
                             pc += i_sbx(i).to_u64()
-                            if jt || vm.jc[JC_STOP] != 0 { warm = true; keep = true; break }
+                            if jt || vm.jc[JC_STOP] != 0 { if !calls && skip != 0 && vm.jat[pc] == 0 { skip -= 1 } else { warm = true; keep = true; if skip == 0 { skip = SKIPPED - 3 + turns % 7 }; break } }
                         }
                     }
                 }
@@ -1316,7 +1340,7 @@ pub fn Vm.run(mut vm: Vm) needs { Sys } fails { Throw } {
                     if vm.s.fresh > vm.s.limit && vm.x.frames.len() == fi + 1 { vm.collect_at(func + i_c(i))? }
                     break
                 }
-                OP_TFORLOOP => { if r[(a + 3) & 255].tag != NIL { pc += i_sbx(i).to_u64(); if jt || vm.jc[JC_STOP] != 0 { warm = true; keep = true; break } } }
+                OP_TFORLOOP => { if r[(a + 3) & 255].tag != NIL { pc += i_sbx(i).to_u64(); if jt || vm.jc[JC_STOP] != 0 { if !calls && skip != 0 && vm.jat[pc] == 0 { skip -= 1 } else { warm = true; keep = true; if skip == 0 { skip = SKIPPED - 3 + turns % 7 }; break } } } }
                 OP_SETLIST => {
                     let n = i_b(i)
                     if n == 0 { n = vm.x.top - (base + a) - 1 }

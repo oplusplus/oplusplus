@@ -1,0 +1,919 @@
+/// WebAssembly for the loops in `trace.blood`, as `tcode.blood` has it for processors. Each piece is a module with one function, in which every
+/// value has a local. A way out leaves a block around the code and puts everything in order; the function gives the number of the piece that goes on, or 0.
+namespace opp
+
+/// In `Web.way`: pieces with more values than this are not made, as there is only so much room to leave them in.
+pub const HELD: u64 = 4096
+
+/// `loc` has the local of each value, `ptr` whether that has 32 bits, as addresses do. `outs` are the ways out, in the order of their blocks.
+priv struct Web { w: Wasm, ir: Vec<Ins>, loc: Vec<u32>, last: Vec<u32>, outs: Vec<u32>, goes: Vec<bool>, packed: bool, loose: bool, bad: str, math_at: u64, loop_at: u32, rounds: u32, pc: u32, out: u32, vm: u32, base: u32, frame: u32, tabs: u32, p: u32, q: u32, x: u32, y: u32, f: u32 }
+
+priv fn at_area(x: u64) -> i64 { VM_AREA + x.to_i64() * 8 }
+/// Whether what `op` makes is an address in the memory of the program.
+priv fn is_place(op: u8) -> bool {
+    op == IR_ARR || op == IR_NODES || op == IR_FIND || op == IR_FIRST || op == IR_LAST || op == IR_STEP || op == IR_PUSH || op == IR_STEXT || op == IR_UPAT
+}
+priv fn Web.used(o: Web, i: u64) -> bool { o.last[i] != 0 }
+priv fn Web.op(mut o: Web, op: u8) { o.w.o(op) }
+
+/// Puts value `r` on the stack; then the same as an address.
+priv fn Web.val(mut o: Web, r: u32) {
+    let y = o.ir[r]
+    if y.op == IR_K { if y.t.to_u32() == FLT { o.w.kf(y.k) } else { o.w.k64(y.k) } } else { o.w.get(o.loc[r]) }
+}
+priv fn Web.ptr(mut o: Web, r: u32) {
+    let y = o.ir[r]
+    if y.op == IR_K { o.w.k32(y.k.to_i64()); return }
+    o.w.get(o.loc[r])
+    if !is_place(y.op) { o.op(WRAP) }
+}
+/// What is on the stack is value `i`.
+priv fn Web.keep(mut o: Web, i: u64) { o.w.set(o.loc[i]) }
+
+/// The block to leave to for a way out.
+priv fn Web.way(mut o: Web, which: u32) -> u32 {
+    for k in 0..o.outs.len() { if o.outs[k] == which { return k.to_u32() } }
+    o.outs.push(which)
+    (o.outs.len() - 1).to_u32()
+}
+/// Leaves if there is something else than 0 on the stack.
+priv fn Web.leave(mut o: Web, which: u32) { let k = o.way(which); o.w.leave_if(k) }
+priv fn Web.unless(mut o: Web, which: u32) { o.op(I_EQZ); o.leave(which) }
+
+/// The address of item `r` of a list at `list` in the `Vm`, with items of 1 << `size` bytes.
+priv fn Web.item(mut o: Web, r: u32, list: i64, size: i64) {
+    o.ptr(r); o.w.k32(size); o.op(I_SHL)
+    o.w.get(o.vm); o.w.mem(L32, list); o.op(I_ADD)
+}
+/// The address of table `r`.
+priv fn Web.table(mut o: Web, r: u32) { o.ptr(r); o.w.k32(6); o.op(I_SHL); o.w.get(o.tabs); o.op(I_ADD) }
+
+/// Whether the number in `l` does not fit: 1 if it is not from -2^`bits` to 2^`bits` - 1.
+@overflow(wrap)
+priv fn Web.too_wide(mut o: Web, bits: u64) {
+    o.w.k64(1u64 << bits); o.op(Q_ADD)
+    o.w.k64(1u64 << (bits + 1)); o.op(Q_GEU)
+}
+
+/// The address of list element `e`, on the stack, and how far from there it is.
+priv fn Web.spot(mut o: Web, e: u32) -> i64 {
+    let x = o.ir[e]
+    if x.op == IR_PUSH { o.w.get(o.loc[e]); return 0 }
+    o.ptr(x.a)
+    if o.ir[x.b].op == IR_K && o.ir[x.b].k < 1 << 30 { return o.ir[x.b].k.to_i64() }
+    o.ptr(x.b); o.op(I_ADD)
+    0
+}
+priv fn is_item(op: u8) -> bool { op == IR_ELEM || op == IR_PUSH }
+priv fn is_id(t: u32) -> bool { t == STR || t == TAB || t == FN || t == UDATA || t == THR }
+
+/// Puts the bits of value `r` on the stack, as a whole number.
+priv fn Web.bits(mut o: Web, r: u32) {
+    let y = o.ir[r]
+    if y.op == IR_K { o.w.k64(y.k); return }
+    if y.op == IR_BACK {
+        o.val(y.a)
+        if y.k != 1 { o.w.k64(if o.packed { 3 } else { 4 }); o.op(Q_SHRS); o.w.k64(1); o.op(Q_ADD) }
+        if y.b != 0 { o.val(y.b); o.op(Q_ADD) }
+        return
+    }
+    if y.t.to_u32() <= TRUE { o.w.k64(0); return }
+    o.val(r)
+    if y.t.to_u32() == FLT { o.op(D_BITS) }
+}
+/// Stores the bits of value `r` at `d` from the address on the stack.
+priv fn Web.store(mut o: Web, r: u32, d: i64) {
+    let y = o.ir[r]
+    if y.op != IR_K && y.op != IR_BACK && y.t.to_u32() == FLT { o.val(r); o.w.mem(SF, d) } else { o.bits(r); o.w.mem(S64, d) }
+}
+/// Stack slot `slot` gets value `r`, tag and all.
+priv fn Web.put_slot(mut o: Web, slot: u64, r: u32) {
+    o.w.get(o.base); o.store(r, slot.to_i64() * 16)
+    o.w.get(o.base); o.w.k32(o.ir[r].t.to_i64()); o.w.mem(S32, slot.to_i64() * 16 + 8)
+}
+
+/// Loads value `i`, whose tag is known, from `d` after the address on the stack.
+priv fn Web.load(mut o: Web, i: u64, d: i64) { o.w.mem(if o.ir[i].t.to_u32() == FLT { LF } else { L64 }, d); o.keep(i) }
+
+/// Loads value `i` from a packed list.
+@overflow(wrap)
+priv fn Web.unpack(mut o: Web, i: u64) {
+    let x = o.ir[i]
+    let t = x.t.to_u32()
+    let top = (0 - 16 + t.to_i64())
+    if t == FLT {
+        if x.k == 1 {
+            let d = o.spot(x.a); o.w.mem(L64, d); o.w.tee(o.x)
+            o.w.k64(FLOATS); o.op(Q_LTU)
+            let _ = o.w.open(W_IF, W_F64)
+            o.w.get(o.x); o.w.o(0xbf)
+            o.op(W_ELSE)
+            o.w.get(o.x); o.w.k64(47); o.op(Q_SHRS); o.w.k64((INT.to_i64() - 16).to_u64()); o.op(Q_NE); o.leave(x.snap)
+            o.w.get(o.x); o.w.k64(INT_AT); o.op(Q_SUB); o.op(Q2F)
+            o.w.end()
+            if o.used(i) { o.keep(i) } else { o.op(0x1a) }
+            return
+        }
+        let d = o.spot(x.a); o.w.mem(L32, d + 4); o.w.k32((FLOATS >> 32).to_i64()); o.op(I_GEU); o.leave(x.snap)
+        if o.used(i) { let d = o.spot(x.a); o.load(i, d) }
+        return
+    }
+    if t > TRUE && is_id(t) {
+        let d = o.spot(x.a); o.w.mem(L32, d + 4); o.w.k32(top << 15); o.op(I_NE); o.leave(x.snap)
+        if o.used(i) { let d = o.spot(x.a); o.w.mem(L64_32, d); o.keep(i) }
+        return
+    }
+    let d = o.spot(x.a); o.w.mem(L64, d)
+    if t <= TRUE {
+        o.w.k64(~t.to_u64()); o.op(Q_NE); o.leave(x.snap)
+        if o.used(i) { o.w.k64(0); o.keep(i) }
+        return
+    }
+    o.w.tee(o.x); o.w.k64(47); o.op(Q_SHRS); o.w.k64(top.to_u64()); o.op(Q_NE); o.leave(x.snap)
+    if !o.used(i) { return }
+    o.w.get(o.x)
+    if t == INT { o.w.k64(INT_AT); o.op(Q_SUB) } else { o.w.k64(0x7fffffffffff); o.op(Q_AND) }
+    o.keep(i)
+}
+/// Stores `x` in a packed list.
+@overflow(wrap)
+priv fn Web.pack(mut o: Web, x: Ins) {
+    let y = o.ir[x.b]
+    let t = y.t.to_u32()
+    let d = o.spot(x.a)
+    if y.op == IR_K || t <= TRUE { o.w.k64(Value { tag: t, bits: y.k }.pack()); o.w.mem(S64, d); return }
+    o.val(x.b)
+    if t == FLT { o.w.mem(SF, d); return }
+    if t == INT { o.w.k64(INT_AT) } else {
+        if !is_id(t) { o.w.k64(0x7fffffffffff); o.op(Q_AND) }
+        o.w.k64((0 - 16 + t.to_u64()) << 47)
+    }
+    o.op(Q_ADD); o.w.mem(S64, d)
+}
+
+/// The address of node number `i32` on the stack of the table at `p`.
+priv fn Web.node(mut o: Web) { o.w.k32(N_SIZE); o.op(I_MUL); o.w.get(o.p); o.w.mem(L32, T_NODES); o.op(I_ADD) }
+/// Goes over the nodes in which the key with hash `h` can be: `q` is each. What is between this and `next_node` leaves the block that
+/// it gives when it has found the key; after `next_node` there is none.
+priv fn Web.nodes(mut o: Web, x: Ins, hash: u64) -> (u32, u32, u32) {
+    o.table(x.a); o.w.set(o.p)
+    let done = o.w.open(W_BLOCK, 0)
+    let none = o.w.open(W_BLOCK, 0)
+    o.w.get(o.p); o.w.mem(L32, T_NLEN); o.op(I_EQZ); o.w.br_if(none)
+    if o.ir[x.b].op == IR_K || x.op == IR_LACKS { o.w.k32(hash.to_i64()) }
+    else { o.val(x.b); o.w.k64(0x9E3779B97F4A7C15); o.op(Q_MUL); o.w.k64(32); o.op(Q_SHRU); o.op(WRAP) }
+    o.w.get(o.p); o.w.mem(L32, T_NLEN); o.w.k32(1); o.op(I_SUB); o.op(I_AND)
+    o.node(); o.w.set(o.q)
+    let look = o.w.open(W_LOOP, 0)
+    (done, none, look)
+}
+priv fn Web.next_node(mut o: Web, none: u32, look: u32) {
+    o.w.get(o.q); o.w.mem(L32, N_NX); o.w.k32(-1); o.op(I_EQ); o.w.br_if(none)
+    o.w.get(o.q); o.w.mem(L32, N_NX); o.node(); o.w.set(o.q)
+    o.w.br(look)
+    o.w.end(); o.w.end()
+}
+/// Whether `q` has the key on the stack, with type `t`.
+priv fn Web.has_key(mut o: Web, t: u32) {
+    o.w.get(o.q); o.w.mem(L64, 0); o.op(Q_EQ)
+    o.w.get(o.q); o.w.mem(L32_8, N_KT); o.w.k32(t.to_i64()); o.op(I_EQ); o.op(I_AND)
+}
+/// Whether slot number `x` of the table at `p`, or the one `back` before it, is nil.
+priv fn Web.is_nil(mut o: Web, back: i64) {
+    let size: i64 = if o.packed { 8 } else { 16 }
+    o.w.get(o.x); o.op(WRAP); o.w.k32(back); o.op(I_SUB); o.w.k32(size); o.op(I_MUL); o.w.get(o.p); o.w.mem(L32, T_ARR); o.op(I_ADD)
+    if o.packed { o.w.mem(L64, 0); o.w.k64(~0u64); o.op(Q_EQ) } else { o.w.mem(L32, 8); o.w.k32(NIL.to_i64()); o.op(I_EQ) }
+}
+/// How many slots the array part of the table at `p` has.
+priv fn Web.slots(mut o: Web) { o.w.get(o.p); o.w.mem(L64_32, T_LEN); if o.packed { o.w.k64(1); o.op(Q_SHL) } }
+/// `p` = where upvalue `x` is, for `IR_UP` and `IR_SETUP`.
+@overflow(wrap)
+priv fn Web.upval(mut o: Web, x: Ins) {
+    if x.a != 0 { o.ptr(x.a); o.w.set(o.p); return }
+    let u = (x.k & 0xffffffff).to_i64() * 32
+    let at = (x.k >> 32).to_i64() - 1
+    o.w.get(o.vm); o.w.mem(L32, VM_UPS); o.w.k32(u); o.op(I_ADD); o.w.tee(o.p)
+    o.w.mem(L32, 20)
+    if at < 0 { o.w.k32(-1); o.op(I_NE); o.leave(x.snap); return }
+    o.w.get(o.vm); o.w.mem(L32, VM_CUR); o.op(I_NE); o.leave(x.snap)
+    o.w.get(o.p); o.w.mem(L32, 16); o.w.k32(at); o.op(I_NE); o.leave(x.snap)
+    o.w.get(o.vm); o.w.mem(L32, VM_STK); o.w.k32(at * 16); o.op(I_ADD); o.w.set(o.p)
+}
+/// Bytes of the 32 bits in local `l`, the other way round.
+priv fn Web.swap(mut o: Web, l: u32) {
+    o.w.get(l); o.w.k32(8); o.op(I_ROTL); o.w.k32(0x00ff00ff); o.op(I_AND)
+    o.w.get(l); o.w.k32(8); o.op(I_ROTR); o.w.k32(0xff00ff00); o.op(I_AND); o.op(I_OR)
+}
+
+/// The other instructions; those that only processors have for now give up.
+@overflow(wrap)
+priv fn Web.one(mut o: Web, i: u64) {
+    let x = o.ir[i]
+    let int = x.t.to_u32() == INT
+    let y = if x.op == IR_NODE || x.op == IR_CAP { o.ir[0] } else { o.ir[x.b] }
+    match x.op {
+        IR_SLOT => {
+            let at = x.k.to_i64() * 16
+            if x.b == 1 && x.snap != NONE {
+                o.w.get(o.base); o.w.mem(L32, at + 8); o.w.tee(o.p); o.w.k32(INT.to_i64()); o.op(I_EQ)
+                let _ = o.w.open(W_IF, W_F64)
+                o.w.get(o.base); o.w.mem(L64, at); o.op(Q2F)
+                o.op(W_ELSE)
+                o.w.get(o.p); o.w.k32(FLT.to_i64()); o.op(I_NE); o.leave(x.snap)
+                o.w.get(o.base); o.w.mem(LF, at)
+                o.w.end()
+                if o.used(i) { o.keep(i) } else { o.op(0x1a) }
+                return
+            }
+            if x.snap != NONE { o.w.get(o.base); o.w.mem(L32, at + 8); o.w.k32(x.t.to_i64()); o.op(I_NE); o.leave(x.snap) }
+            if o.used(i) { o.w.get(o.base); o.load(i, at) }
+        }
+        IR_ADD | IR_SUB | IR_MUL if int => {
+            let how = if x.op == IR_ADD { Q_ADD } else if x.op == IR_SUB { Q_SUB } else { Q_MUL }
+            let sure = x.k == 1 || x.k == 4
+            // Also if no one reads the sum itself: `c + 1 + 2` became `c + 3`, which counts on this look at `c`.
+            if x.k == 2 || x.k == 3 || x.k == 5 { o.val(if x.k != 3 { x.b } else { x.a }); o.too_wide(46); o.leave(x.snap) }
+            if !o.used(i) { return }
+            if sure && x.op == IR_MUL && !(y.op == IR_K && y.k + 512 < 1024) {
+                // The product of large ones could come out small again.
+                o.val(x.a); o.op(Q2F); o.val(x.b); o.op(Q2F); o.op(D_MUL); o.op(D_ABS); o.w.kf(9007199254740992.0f64.to_bits()); o.op(D_GE); o.leave(x.snap)
+            }
+            o.val(x.a); o.val(x.b); o.op(how); o.keep(i)
+            if !sure { return }
+            o.w.get(o.loc[i]); o.too_wide(if x.k == 4 { 46 } else { 53 }); o.leave(x.snap)
+            if x.op == IR_MUL && x.a != x.b && !(y.op == IR_K && y.k.to_i64() > 0) {
+                // 0 * -1 is -0.
+                o.w.get(o.loc[i]); o.op(Q_EQZ); o.val(x.a); o.val(x.b); o.op(Q_OR); o.w.k64(0); o.op(Q_LTS); o.op(I_AND); o.leave(x.snap)
+            }
+        }
+        IR_ADD | IR_SUB | IR_MUL | IR_DIV => {
+            if !o.used(i) { return }
+            o.val(x.a); o.val(x.b)
+            o.op(if x.op == IR_ADD { D_ADD } else if x.op == IR_SUB { D_SUB } else if x.op == IR_MUL { D_MUL } else { D_DIV })
+            o.keep(i)
+        }
+        IR_MOD if x.t.to_u32() == FLT => {
+            if !o.used(i) { return }
+            let k = if y.op == IR_K { y.k } else { 0 }
+            let by = if k >= 1023 << 52 { inverse(k) } else { 0 }
+            // a - floor(a / b) * b. That is also what `fmod` gives if b is a power of two from 1 on and a > 0.
+            let direct = by != 0 || (o.loose && (k != 0 || y.op != IR_K))
+            if direct && !o.loose { o.val(x.a); o.w.kf(0); o.op(D_GT); let _ = o.w.open(W_IF, W_F64) }
+            if !direct || !o.loose {
+                if direct { o.quick_mod(x, by); o.op(W_ELSE) }
+                o.math(LM_MOD, x); if direct { o.w.end() }
+                o.keep(i)
+                return
+            }
+            o.quick_mod(x, by); o.keep(i)
+        }
+        IR_CMATH => { if o.used(i) { o.math(x.k - 2, x); o.keep(i) } }
+        IR_MOD | IR_IDIV => {
+            if !o.used(i) { return }
+            let mod = x.op == IR_MOD
+            let by = if y.op == IR_K { y.k } else { 0 }
+            if x.k == 1 && by != 0 { o.val(x.a); o.too_wide(53); o.leave(x.snap) }
+            if by != 0 && by & (by - 1) == 0 {
+                let n: u64 = 0
+                while (1u64 << n) < by { n += 1 }
+                o.val(x.a)
+                if mod { o.w.k64(by - 1); o.op(Q_AND) } else { o.w.k64(n); o.op(Q_SHRS) }
+                o.keep(i)
+                return
+            }
+            // 32 bits are faster to divide.
+            o.val(x.a); if by == 0 { o.val(x.b); o.op(Q_OR) } else if by >> 32 != 0 { o.w.k64(by); o.op(Q_OR) }
+            o.w.k64(32); o.op(Q_SHRU); o.op(Q_EQZ)
+            let _ = o.w.open(W_IF, W_I64)
+            o.val(x.a); o.op(WRAP); if by == 0 { o.val(x.b); o.op(WRAP) } else { o.w.k32(by.to_i64()) }
+            o.op(if mod { I_REMU } else { I_DIVU }); o.op(WIDEN)
+            o.op(W_ELSE)
+            // `b` is more than 0, and what is left over has the sign of `a`.
+            o.val(x.a); o.val(x.b); o.op(Q_REMS); o.w.tee(o.x)
+            if mod { o.val(x.b); o.w.get(o.x); o.w.k64(63); o.op(Q_SHRS); o.op(Q_AND); o.op(Q_ADD) }
+            else { o.op(0x1a); o.val(x.a); o.val(x.b); o.op(Q_DIVS); o.w.get(o.x); o.w.k64(63); o.op(Q_SHRS); o.op(Q_ADD) }
+            o.w.end()
+            o.keep(i)
+        }
+        IR_FLOAT => { if o.used(i) { o.val(x.a); o.op(Q2F); o.keep(i) } }
+        IR_LT | IR_LE | IR_GT | IR_GE | IR_EQ | IR_NE if x.t.to_u32() == FLT => {
+            // The comparison that the program made; `k` = 1 if it was false.
+            let op = if x.k == 0 { x.op } else { match x.op { IR_GE => IR_LT, IR_GT => IR_LE, IR_LE => IR_GT, IR_LT => IR_GE, IR_NE => IR_EQ, _ => IR_NE } }
+            o.val(x.a); o.val(x.b)
+            o.op(match op { IR_LT => D_LT, IR_LE => D_LE, IR_GT => D_GT, IR_GE => D_GE, IR_EQ => D_EQ, _ => D_NE })
+            if x.k == 0 { o.unless(x.snap) } else { o.leave(x.snap) }
+        }
+        IR_LT | IR_LE | IR_GT | IR_GE | IR_EQ | IR_NE => {
+            // The opposite leaves. No string could be made, now and then: nothing to record for that.
+            o.val(x.a); o.val(x.b)
+            o.op(match x.op { IR_LT => Q_GES, IR_LE => Q_GTS, IR_GT => Q_LES, IR_GE => Q_LTS, IR_EQ => Q_NE, _ => Q_EQ })
+            o.leave(if x.k == NO_TEXT { x.snap | UNCOUNTED } else { x.snap })
+        }
+        IR_NODES => {
+            o.table(x.a); o.w.tee(o.p); o.w.mem(L32, T_NLEN); o.w.k32(x.k.to_i64()); o.op(I_NE); o.leave(x.snap)
+            if o.used(i) { o.w.get(o.p); o.w.mem(L32, T_NODES); o.keep(i) }
+        }
+        IR_NODE => {
+            let d = x.b.to_i64() * N_SIZE
+            o.ptr(x.a); o.w.mem(L64, d); o.w.k64(x.k); o.op(Q_NE)
+            o.ptr(x.a); o.w.mem(L32_8, d + N_KT); o.w.k32(STR.to_i64()); o.op(I_NE); o.op(I_OR); o.leave(x.snap)
+        }
+        IR_FIND => {
+            if x.k == INT.to_u64() {
+                // A key that has moved to the array part can still be in its old node, and one that is next for it goes there.
+                o.table(x.a); o.w.set(o.p)
+                o.val(x.b); o.w.k64(1); o.op(Q_SUB); o.slots(); o.op(Q_LEU); o.leave(x.snap)
+            }
+            let (done, none, look) = o.nodes(x, hash32(y.k).to_u64())
+            o.val(x.b); o.has_key(x.k.to_u32()); o.w.br_if(done)
+            o.next_node(none, look)
+            let k = o.way(x.snap); o.w.leave(k)
+            o.w.end()
+            if o.used(i) { o.w.get(o.q); o.keep(i) }
+        }
+        IR_GONE | IR_LACKS => {
+            let ty = if x.op == IR_LACKS { STR } else { y.t.to_u32() }
+            let over = o.w.open(W_BLOCK, 0)
+            if ty == INT {
+                o.table(x.a); o.w.set(o.p)
+                o.val(x.b); o.w.k64(1); o.op(Q_SUB); o.w.tee(o.x); o.slots(); o.op(Q_LTU)
+                let _ = o.w.open(W_IF, 0)
+                o.is_nil(0); o.unless(x.snap)
+                o.w.br(over)
+                o.w.end()
+            }
+            let (done, none, look) = o.nodes(x, hash32(if x.op == IR_LACKS { x.k } else { y.k }).to_u64())
+            if x.op == IR_LACKS { o.w.k64(x.k) } else { o.val(x.b) }
+            o.has_key(ty); o.w.br_if(done)
+            o.next_node(none, look)
+            o.w.br(over)
+            o.w.end()
+            o.w.get(o.q); o.w.mem(L32_8, N_VT); o.w.k32(NIL.to_i64()); o.op(I_NE); o.leave(x.snap)
+            o.w.end()
+        }
+        IR_FIRST => { if o.used(i) { o.table(x.a); o.w.mem(L32, T_NODES); o.w.k32(N_SIZE); o.op(I_SUB); o.keep(i) } }
+        IR_LAST => { if o.used(i) { o.table(x.a); o.w.tee(o.p); o.w.mem(L32, T_NLEN); o.node(); o.keep(i) } }
+        IR_STEP | IR_NOMORE => {
+            let done = o.w.open(W_BLOCK, 0)
+            o.ptr(x.a); o.w.set(o.q)
+            let look = o.w.open(W_LOOP, 0)
+            o.w.get(o.q); o.w.k32(N_SIZE); o.op(I_ADD); o.w.tee(o.q); o.ptr(x.b); o.op(I_GEU)
+            if x.op == IR_STEP { o.leave(x.snap) } else { o.w.br_if(done) }
+            o.w.get(o.q); o.w.mem(L32_8, N_VT); o.w.k32(NIL.to_i64())
+            if x.op == IR_STEP { o.op(I_EQ); o.w.br_if(look) } else { o.op(I_NE); o.leave(x.snap); o.w.br(look) }
+            o.w.end(); o.w.end()
+            if x.op == IR_STEP && o.used(i) { o.w.get(o.q); o.keep(i) }
+        }
+        IR_KEY => {
+            o.ptr(x.a); o.w.mem(L32_8, N_KT); o.w.k32(x.t.to_i64()); o.op(I_NE); o.leave(x.snap)
+            if o.used(i) { o.ptr(x.a); o.load(i, 0) }
+        }
+        IR_SETMETA if o.ir[x.a].op == IR_MAKE => { o.table(x.a); o.w.k32(y.k.to_i64()); o.w.mem(S32, T_META) }
+        IR_FITS => { o.val(x.a); o.too_wide(46); o.leave(x.snap) }
+        IR_META => { o.table(x.a); o.w.mem(L32, T_META); o.w.k32(x.k.to_i64()); o.op(I_NE); o.leave(x.snap) }
+        IR_ARR => { if o.used(i) { o.table(x.a); o.w.mem(L32, T_ARR); o.keep(i) } }
+        IR_ALEN => {
+            if !o.used(i) { return }
+            // Of a packed list, what is before `n`.
+            o.table(x.a); o.w.mem(L64_32, if o.packed { T_N } else { T_LEN }); o.w.k64(if o.packed { 3 } else { 4 }); o.op(Q_SHL); o.keep(i)
+        }
+        IR_BOUND => { o.val(x.b); o.val(x.a); o.op(Q_GEU); o.leave(x.snap) }
+        IR_AMONG => { o.val(x.b); o.table(x.a); o.w.mem(L64_32, if o.packed { T_N } else { T_LEN }); o.op(Q_GTU); o.leave(x.snap) }
+        IR_OFS => {
+            // In bytes, which has to fit.
+            if x.k != 1 { o.val(x.a); o.too_wide(58); o.leave(x.snap) }
+            if !o.used(i) { return }
+            o.val(x.a); o.w.k64(if o.packed { 3 } else { 4 }); o.op(Q_SHL); o.w.k64(if o.packed { 8 } else { 16 }); o.op(Q_SUB); o.keep(i)
+        }
+        IR_THERE if o.ir[x.a].op == IR_NODE || o.ir[x.a].op == IR_HERE => {
+            o.ptr(o.ir[x.a].a); o.w.mem(L32_8, o.ir[x.a].b.to_i64() * N_SIZE + N_VT); o.w.k32(NIL.to_i64()); o.op(I_EQ); o.leave(x.snap)
+        }
+        IR_THERE => {
+            let d = o.spot(x.a)
+            if o.packed { o.w.mem(L64, d); o.w.k64(~0u64); o.op(Q_EQ) } else { o.w.mem(L32, d + 8); o.w.k32(NIL.to_i64()); o.op(I_EQ) }
+            o.leave(x.snap)
+        }
+        IR_PUSH => {
+            // As `Table.update_int` does it.
+            o.table(x.a); o.w.set(o.p)
+            o.val(x.b); o.w.k64(1); o.op(Q_SUB); o.w.set(o.x)
+            if o.packed {
+                o.w.get(o.x); o.w.get(o.p); o.w.mem(L64_32, T_N); o.op(Q_NE); o.leave(x.snap)
+                o.slots(); o.w.set(o.y)
+                // The slot may be there already, as the second half of the last cell.
+                o.w.get(o.x); o.w.get(o.y); o.op(Q_LTU)
+                let _ = o.w.open(W_IF, 0)
+                // After entries were cleared it can be any other slot, and `T_ODD` stays: the hash part may have the key after it.
+                o.w.get(o.x); o.w.get(o.y); o.w.k64(1); o.op(Q_SUB); o.op(Q_EQ)
+                let _ = o.w.open(W_IF, 0)
+                o.w.get(o.p); o.w.get(o.p); o.w.mem(L32_8, T_BITS); o.w.k32(255 - T_ODD.to_i64()); o.op(I_AND); o.w.mem(S32_8, T_BITS)
+                o.w.end()
+                o.op(W_ELSE)
+                o.w.get(o.x); o.w.get(o.y); o.op(Q_NE); o.leave(x.snap)
+                o.w.get(o.p); o.w.mem(L64, T_LEN); o.w.get(o.p); o.w.mem(L64, T_CAP); o.op(Q_GEU); o.leave(x.snap)
+                o.w.get(o.p); o.w.get(o.p); o.w.mem(L64, T_LEN); o.w.k64(1); o.op(Q_ADD); o.w.mem(S64, T_LEN)
+                o.w.get(o.x); o.op(WRAP); o.w.k32(3); o.op(I_SHL); o.w.get(o.p); o.w.mem(L32, T_ARR); o.op(I_ADD); o.w.k64(~0u64); o.w.mem(S64, 8)
+                o.w.get(o.p); o.w.get(o.p); o.w.mem(L32_8, T_BITS); o.w.k32(T_ODD.to_i64()); o.op(I_OR); o.w.mem(S32_8, T_BITS)
+                o.w.end()
+            } else {
+                o.w.get(o.x); o.w.get(o.p); o.w.mem(L64, T_LEN); o.op(Q_NE); o.leave(x.snap)
+                o.w.get(o.x); o.w.get(o.p); o.w.mem(L64, T_CAP); o.op(Q_GEU); o.leave(x.snap)
+                o.w.get(o.p); o.w.get(o.x); o.w.k64(1); o.op(Q_ADD); o.w.mem(S64, T_LEN)
+            }
+            o.w.get(o.p); o.w.get(o.x); o.w.k64(1); o.op(Q_ADD); o.w.mem(S64_32, T_N)
+            o.w.get(o.x); o.op(WRAP); o.w.k32(if o.packed { 3 } else { 4 }); o.op(I_SHL); o.w.get(o.p); o.w.mem(L32, T_ARR); o.op(I_ADD); o.keep(i)
+        }
+        IR_MAKE => {
+            // As `Gen.new_table` does it. The interpreter gets more of them, or collects.
+            let nh = x.k & 255
+            let na = x.k >> 8 & 0xffffff
+            let out = x.snap | UNCOUNTED
+            let free = VM_FREE_TABS + kind_of(nh).to_i64() * 24
+            o.w.get(o.vm); o.w.mem(L64, VM_FRESH); o.w.get(o.vm); o.w.mem(L64, VM_LIMIT); o.op(Q_GTU); o.leave(out)
+            o.w.get(o.vm); o.w.mem(L32, free + 8); o.w.tee(o.q); o.op(I_EQZ); o.leave(out)
+            o.w.get(o.q); o.w.k32(1); o.op(I_SUB); o.w.tee(o.q)
+            o.w.k32(2); o.op(I_SHL); o.w.get(o.vm); o.w.mem(L32, free); o.op(I_ADD); o.w.mem(L64_32, 0); o.w.tee(o.x)
+            o.op(WRAP); o.w.k32(6); o.op(I_SHL); o.w.get(o.tabs); o.op(I_ADD); o.w.set(o.p)
+            if na > 0 { o.w.get(o.p); o.w.mem(L64, T_CAP); o.w.k64(if o.packed { (na + 1) / 2 } else { na }); o.op(Q_LTU); o.leave(out) }
+            o.w.get(o.vm); o.w.get(o.q); o.w.mem(S32, free + 8)
+            o.w.get(o.vm); o.w.get(o.vm); o.w.mem(L64, VM_FRESH); o.w.get(o.p); o.w.mem(L64, T_CAP); o.w.k64(4); o.op(Q_SHL); o.op(Q_ADD)
+            o.w.k64(TAB_COST + nh * NODE_COST); o.op(Q_ADD); o.w.mem(S64, VM_FRESH)
+            o.w.get(o.p); o.w.k32(1); o.w.mem(S32_8, T_LIVE)
+            o.w.get(o.p); o.w.get(o.vm); o.w.mem(L32_8, VM_BORN); o.w.mem(S32_8, T_MARK)
+            if o.used(i) { o.w.get(o.x); o.keep(i) }
+        }
+        IR_CLEAR if x.a != 0 => {
+            // As `Table.set_slot` does it.
+            o.table(x.a); o.w.set(o.p)
+            o.val(x.b); o.w.set(o.x)
+            o.w.get(o.x); o.w.get(o.p); o.w.mem(L64_32, T_N); o.op(if x.k == 1 { Q_GTU } else { Q_EQ })
+            let _ = o.w.open(W_IF, 0)
+            if x.k != 1 {
+                let store = o.w.open(W_BLOCK, 0)
+                for _i in 0..8 {
+                    o.w.get(o.x); o.op(Q_EQZ); o.w.br_if(store)
+                    o.is_nil(1); o.op(I_EQZ); o.w.br_if(store)
+                    o.w.get(o.x); o.w.k64(1); o.op(Q_SUB); o.w.set(o.x)
+                }
+                o.w.end()
+            }
+            o.w.get(o.p); o.w.get(o.x); o.w.mem(S64_32, T_N)
+            o.w.end()
+        }
+        IR_SLEN | IR_STEXT => {
+            if !o.used(i) { return }
+            o.ptr(x.a); o.w.k32(24); o.op(I_MUL); o.w.get(o.vm); o.w.mem(L32, VM_ENTS); o.op(I_ADD)
+            if x.op == IR_SLEN { o.w.mem(L64_32, 8) } else { o.w.mem(L32, 0); o.w.get(o.vm); o.w.mem(L32, VM_BLOB); o.op(I_ADD) }
+            o.keep(i)
+        }
+        IR_WITHIN => { o.val(x.b); o.w.k64(1); o.op(Q_SUB); o.val(x.a); o.op(Q_GEU); o.leave(x.snap) }
+        IR_BYTE => {
+            if !o.used(i) { return }
+            o.ptr(x.a); o.ptr(x.b); o.op(I_ADD); o.w.k32(1); o.op(I_SUB); o.w.mem(L64_8, 0)
+            // Not the byte but its string.
+            if x.t.to_u32() == STR { o.w.k64(1); o.op(Q_ADD) }
+            o.keep(i)
+        }
+        IR_CHR => {
+            o.val(x.a); o.w.k64(255); o.op(Q_GTU); o.leave(x.snap)
+            // The string of byte `c` has id `c` + 1.
+            if o.used(i) { o.val(x.a); o.w.k64(1); o.op(Q_ADD); o.keep(i) }
+        }
+        IR_BOX => {
+            // As `Vm.new_udata` does it, with one of those that `Vm.more_boxes` got.
+            if !o.used(i) { return }
+            let left = at_area(BOXES)
+            let out = x.snap | UNCOUNTED
+            o.w.get(o.vm); o.w.mem(L64, VM_FRESH); o.w.get(o.vm); o.w.mem(L64, VM_LIMIT); o.op(Q_GTU); o.leave(out)
+            o.w.get(o.vm); o.w.mem(L32, left); o.w.tee(o.q); o.op(I_EQZ); o.leave(out)
+            o.w.get(o.vm); o.w.get(o.q); o.w.k32(1); o.op(I_SUB); o.w.tee(o.q); o.w.mem(S32, left)
+            o.w.get(o.q); o.w.k32(2); o.op(I_SHL); o.w.get(o.vm); o.op(I_ADD); o.w.mem(L64_32, left + 8); o.w.tee(o.x)
+            o.op(WRAP); o.w.k32(6); o.op(I_SHL); o.w.get(o.vm); o.w.mem(L32, VM_UDS); o.op(I_ADD); o.w.set(o.p)
+            o.w.get(o.p); o.w.k64(0); o.w.mem(S64, 16)
+            o.w.get(o.p); o.w.k32(UD_CDATA.to_i64()); o.w.mem(S32, 0)
+            // Its mark, and that it is in use.
+            o.w.get(o.p); o.w.get(o.vm); o.w.mem(L32_8, VM_BORN); o.w.k32(256); o.op(I_ADD); o.w.mem(S32, 56)
+            o.w.get(o.vm); o.w.get(o.vm); o.w.mem(L64, VM_FRESH); o.w.k64(100); o.op(Q_ADD); o.w.mem(S64, VM_FRESH)
+            o.w.get(o.p); o.store(x.a, 8)
+            o.w.get(o.p); o.w.k32((x.k & 0xffffffff).to_i64()); o.w.mem(S32, 24)
+            o.w.get(o.x); o.keep(i)
+        }
+        IR_CDATA => {
+            o.item(x.a, VM_UDS, 6); o.w.tee(o.p); o.w.mem(L32, 24); o.w.k32(x.k.to_i64()); o.op(I_NE); o.leave(x.snap)
+            if o.used(i) { o.w.get(o.p); o.w.mem(L64, 8); o.keep(i) }
+        }
+        IR_ADDR => {
+            if !o.used(i) { return }
+            o.val(x.a); o.val(x.b); o.w.k64(match x.k { 1 => 0, 2 => 1, 4 => 2, _ => 3 }); o.op(Q_SHL); o.op(Q_ADD); o.keep(i)
+        }
+        IR_PEEK => {
+            if !o.used(i) { return }
+            o.ptr(x.a); o.w.k32(x.k.to_i64() >> 8); o.op(I_ADD)
+            match x.k & 255 {
+                1 => o.w.mem(L64_8S, 0), 2 => o.w.mem(L64_8, 0), 3 => o.w.mem(L64_16S, 0), 4 => o.w.mem(L64_16, 0), 5 => o.w.mem(L64_32S, 0), 6 => o.w.mem(L64_32, 0),
+                7 => o.w.mem(L64, 0), 8 => { o.w.mem(LF32, 0); o.op(SINGLE2F) }, _ => o.w.mem(LF, 0),
+            }
+            o.keep(i)
+        }
+        IR_POKE => {
+            o.ptr(x.a); o.w.k32(x.k.to_i64() >> 8); o.op(I_ADD); o.val(x.b)
+            match x.k & 255 {
+                1 | 2 => o.w.mem(S64_8, 0), 3 | 4 => o.w.mem(S64_16, 0), 5 | 6 => o.w.mem(S64_32, 0), 7 => o.w.mem(S64, 0),
+                8 => { o.op(F2SINGLE); o.w.mem(SF32, 0) }, _ => o.w.mem(SF, 0),
+            }
+        }
+        IR_TOBIT => {
+            // With 2^52 + 2^51 added, the low bits are the whole number, if the exponent is still that of 2^52.
+            o.val(x.a); o.w.kf(0x4338000000000000); o.op(D_ADD); o.op(D_BITS); o.w.tee(o.x); o.w.k64(52); o.op(Q_SHRU); o.w.k64(0x433); o.op(Q_NE); o.leave(x.snap)
+            if o.used(i) { o.w.get(o.x); o.op(WRAP); o.op(WIDENS); o.keep(i) }
+        }
+        IR_TRUNC | IR_FLOOR | IR_CEIL => {
+            o.val(x.a)
+            o.op(if x.op == IR_TRUNC || x.k & 2 != 0 { D_TRUNC } else if x.op == IR_FLOOR { D_FLOOR } else { D_CEIL })
+            // What does not fit, or is no number.
+            let most = if x.op != IR_TRUNC && x.k & 1 != 0 { 9007199254740992.0f64 } else { 9223372036854775808.0f64 }
+            o.w.tee(o.f); o.op(D_ABS); o.w.kf(most.to_bits()); o.op(D_LT); o.unless(x.snap)
+            if o.used(i) { o.w.get(o.f); o.w.to_int(); o.keep(i) }
+        }
+        IR_BASE => { o.w.get(o.vm); o.w.mem(L32, VM_BASEMETA + (x.k >> 32).to_i64() * 4); o.w.k32((x.k & 0xffffffff).to_i64()); o.op(I_NE); o.leave(x.snap) }
+        IR_DEPTH => {
+            o.w.get(o.vm); o.w.mem(L32, VM_X + X_PCALLS); o.w.get(o.vm); o.w.mem(L32, VM_DEPTH); o.op(I_ADD)
+            o.w.k32(MAX_DEPTH_CALLS.to_i64() - x.k.to_i64()); o.op(I_GEU); o.leave(x.snap)
+        }
+        IR_LEN => {
+            o.table(x.a); o.w.tee(o.p); o.w.mem(L64_32, T_N); o.w.tee(o.x); o.op(Q_EQZ); o.op(I_EQZ)
+            // Not right after the last one went away.
+            let _ = o.w.open(W_IF, 0)
+            o.is_nil(1); o.leave(x.snap)
+            o.w.end()
+            if o.used(i) { o.w.get(o.x); o.keep(i) }
+        }
+        IR_CCALL => {
+            // One of `opp_b_at`. The arguments are there already.
+            o.w.get(o.vm); o.w.k32(at_area(CALL)); o.op(I_ADD); o.w.k32(x.k.to_i64()); o.w.call_c()
+            if o.used(i) { o.w.get(o.vm); o.load(i, at_area(CALL)) }
+        }
+        IR_CARG => {
+            let at = at_area(CALL + (x.k & 255))
+            o.w.get(o.vm)
+            if x.k & 256 != 0 { o.val(x.a); o.op(F2SINGLE); o.op(SINGLE_BITS); o.op(WIDEN); o.w.mem(S64, at) } else { o.store(x.a, at) }
+        }
+        IR_SQRT => { if o.used(i) { o.val(x.a); o.op(D_SQRT); o.keep(i) } }
+        IR_ABS if int => {
+            if !o.used(i) { return }
+            // The number itself again if this was not less than 0.
+            o.w.k64(0); o.val(x.a); o.op(Q_SUB); o.val(x.a); o.val(x.a); o.w.k64(0); o.op(Q_LTS); o.op(W_SELECT); o.keep(i)
+        }
+        IR_ABS | IR_NEG => { if o.used(i) { o.val(x.a); o.op(if x.op == IR_ABS { D_ABS } else { D_NEG }); o.keep(i) } }
+        IR_MAX | IR_MIN => {
+            if !o.used(i) { return }
+            let max = x.op == IR_MAX
+            // As LuaJIT for floats with `k` = 1: the second unless the first is really more, or less. Else the first unless the second is.
+            let (a, b) = if !int && x.k == 1 { (x.a, x.b) } else { (x.b, x.a) }
+            o.val(a); o.val(b); o.val(a); o.val(b)
+            o.op(if int { if max { Q_GTS } else { Q_LTS } } else if max { D_GT } else { D_LT }); o.op(W_SELECT); o.keep(i)
+        }
+        IR_BIT => {
+            if !o.used(i) { return }
+            if x.k == 74 {
+                o.val(x.a); o.op(WRAP); o.w.set(o.p); o.val(x.a); o.w.k64(32); o.op(Q_SHRU); o.op(WRAP); o.w.set(o.q)
+                o.swap(o.p); o.op(WIDEN); o.w.k64(32); o.op(Q_SHL); o.swap(o.q); o.op(WIDEN); o.op(Q_OR); o.keep(i)
+                return
+            }
+            if x.k >= 64 {
+                // The same with all 64 bits.
+                o.val(x.a); o.val(x.b)
+                o.op(match x.k & 63 { 5 => Q_SHL, 6 => Q_SHRU, 7 => Q_SHRS, 8 => Q_ROTL, _ => Q_ROTR }); o.keep(i)
+                return
+            }
+            o.val(x.a); o.op(WRAP)
+            if x.k == 10 { o.w.set(o.p); o.swap(o.p) }
+            else if x.k != 0 { o.val(x.b); o.op(WRAP); o.op(match x.k { 5 => I_SHL, 6 => I_SHRU, 7 => I_SHRS, 8 => I_ROTL, _ => I_ROTR }) }
+            o.op(WIDENS); o.keep(i)
+        }
+        IR_AND | IR_OR | IR_XOR => { if o.used(i) { o.val(x.a); o.val(x.b); o.op(if x.op == IR_AND { Q_AND } else if x.op == IR_OR { Q_OR } else { Q_XOR }); o.keep(i) } }
+        IR_LOAD if o.packed && is_item(o.ir[x.a].op) => o.unpack(i),
+        IR_STORE if o.packed && is_item(o.ir[x.a].op) => o.pack(x),
+        IR_LOAD if is_item(o.ir[x.a].op) => {
+            let d = o.spot(x.a); o.w.mem(L32, d + 8); o.w.k32(x.t.to_i64()); o.op(I_NE); o.leave(x.snap)
+            if o.used(i) { let d = o.spot(x.a); o.load(i, d) }
+        }
+        IR_LOAD => {
+            let r = o.ir[x.a].a
+            let d = o.ir[x.a].b.to_i64() * N_SIZE
+            if x.k == 1 {
+                o.ptr(r); o.w.mem(L32_8, d + N_VT); o.w.tee(o.p); o.w.k32(INT.to_i64()); o.op(I_EQ)
+                let _ = o.w.open(W_IF, W_F64)
+                o.ptr(r); o.w.mem(L64, d + N_VB); o.op(Q2F)
+                o.op(W_ELSE)
+                o.w.get(o.p); o.w.k32(FLT.to_i64()); o.op(I_NE); o.leave(x.snap)
+                o.ptr(r); o.w.mem(LF, d + N_VB)
+                o.w.end()
+                if o.used(i) { o.keep(i) } else { o.op(0x1a) }
+                return
+            }
+            o.ptr(r); o.w.mem(L32_8, d + N_VT); o.w.k32(x.t.to_i64()); o.op(I_NE); o.leave(x.snap)
+            if o.used(i) { o.ptr(r); o.load(i, d + N_VB) }
+        }
+        IR_STORE if is_item(o.ir[x.a].op) => {
+            let d = o.spot(x.a); o.store(x.b, d)
+            let d = o.spot(x.a); o.w.k32(y.t.to_i64()); o.w.mem(S32, d + 8)
+        }
+        IR_STORE if o.ir[x.a].op == IR_NODE || o.ir[x.a].op == IR_HERE => {
+            let r = o.ir[x.a].a
+            let d = o.ir[x.a].b.to_i64() * N_SIZE
+            o.ptr(r); o.store(x.b, d + N_VB)
+            o.ptr(r); o.w.k32(y.t.to_i64()); o.w.mem(S32_8, d + N_VT)
+        }
+        IR_UPAT => {
+            if x.a == 0 { o.own_ups() } else { o.item(x.a, VM_CLOS, 5); o.w.mem(L32, 0) }
+            o.w.mem(L32, x.k.to_i64() * 4); o.w.k32(5); o.op(I_SHL); o.w.get(o.vm); o.w.mem(L32, VM_UPS); o.op(I_ADD); o.w.tee(o.p)
+            o.w.mem(L32, 20); o.w.tee(o.q); o.w.k32(-1); o.op(I_NE)
+            let _ = o.w.open(W_IF, 0)
+            o.w.get(o.p); o.w.mem(L32, 16); o.w.k32(4); o.op(I_SHL); o.w.set(o.p)
+            o.w.get(o.q); o.w.get(o.vm); o.w.mem(L32, VM_CUR); o.op(I_EQ)
+            let _ = o.w.open(W_IF, 0)
+            o.w.get(o.p); o.w.get(o.vm); o.w.mem(L32, VM_STK); o.op(I_ADD); o.w.tee(o.p); o.w.get(o.base); o.op(I_GEU); o.leave(x.snap)
+            o.op(W_ELSE)
+            // On the stack of another coroutine, which does not run before the loop is left.
+            o.w.get(o.q); o.w.k32(TH_SIZE); o.op(I_MUL); o.w.get(o.vm); o.w.mem(L32, VM_THRS); o.op(I_ADD); o.w.mem(L32, 0); o.w.get(o.p); o.op(I_ADD); o.w.set(o.p)
+            o.w.end(); o.w.end()
+            if o.used(i) { o.w.get(o.p); o.keep(i) }
+        }
+        IR_SETUP => {
+            o.upval(x)
+            o.w.get(o.p); o.store(x.b, 0)
+            o.w.get(o.p); o.w.k32(y.t.to_i64()); o.w.mem(S32, 8)
+        }
+        IR_CAP => { o.own_ups(); o.w.mem(L32, (x.b.to_i64() - 1) * 4); o.w.k32(x.k.to_i64()); o.op(I_NE); o.leave(x.snap) }
+        IR_UP => {
+            o.upval(x)
+            o.w.get(o.p); o.w.mem(L32, 8); o.w.k32(x.t.to_i64()); o.op(I_NE); o.leave(x.snap)
+            if o.used(i) { o.w.get(o.p); o.load(i, 0) }
+        }
+        IR_FROM => {
+            o.w.get(o.frame); o.w.k32(FRAME_SIZE); o.op(I_SUB); o.w.mem(L32, F_PC); o.w.k32((x.k & 0xffffffff).to_i64()); o.op(I_NE); o.leave(x.snap)
+            o.w.get(o.frame); o.w.mem(L32_8, F_CONT); o.w.k32(C_CALL.to_i64()); o.op(I_NE); o.leave(x.snap)
+            o.w.get(o.frame); o.w.mem(L32, F_WANT); o.w.k32((x.k >> 32).to_i64()); o.op(I_NE); o.leave(x.snap)
+        }
+        IR_PROTO => { o.item(x.a, VM_CLOS, 5); o.w.mem(L32, 24); o.w.k32(x.k.to_i64()); o.op(I_NE); o.leave(x.snap) }
+        IR_UPIS => {
+            let v = x.k >> 32
+            o.item(x.a, VM_CLOS, 5); o.w.mem(L32, 0); o.w.mem(L32, (x.k & 0xffff).to_i64() * 4)
+            if x.k & 0x10000 == 0 { o.w.k32(v.to_i64()); o.op(I_NE); o.leave(x.snap); return }
+            o.w.k32(5); o.op(I_SHL); o.w.get(o.vm); o.w.mem(L32, VM_UPS); o.op(I_ADD); o.w.tee(o.p)
+            o.w.mem(L32, 20); o.w.get(o.vm); o.w.mem(L32, VM_CUR); o.op(I_NE); o.leave(x.snap)
+            o.w.get(o.p); o.w.mem(L32, 16); o.w.k32(4); o.op(I_SHL); o.w.get(o.vm); o.w.mem(L32, VM_STK); o.op(I_ADD)
+            o.w.get(o.base); o.w.k32(v.to_i64() * 16); o.op(I_ADD); o.op(I_NE); o.leave(x.snap)
+        }
+        IR_QUIET | IR_ROOM => { o.bad = "not in WebAssembly" }
+        // What never gets made.
+        _ => {}
+    }
+}
+/// `a` - floor(`a` / `b`) * `b`; `by` is 1 / `b` or 0.
+priv fn Web.quick_mod(mut o: Web, x: Ins, by: u64) {
+    o.val(x.a)
+    o.val(x.a); if by != 0 { o.w.kf(by); o.op(D_MUL) } else { o.val(x.b); o.op(D_DIV) }
+    o.op(D_FLOOR); o.val(x.b); o.op(D_MUL); o.op(D_SUB)
+}
+/// Function `f` of `math_of`, or `LM_MOD`.
+priv fn Web.math(mut o: Web, f: u64, x: Ins) {
+    o.w.k32(f.to_i64()); o.val(x.a); if x.b == 0 { o.w.kf(0) } else { o.val(x.b) }
+    o.w.k32(o.math_at.to_i64()); o.w.call_math()
+}
+/// Adds what was done to the number after the values in `held`: the instructions of the rounds and those before `at`.
+priv fn Web.worked(mut o: Web, held: u64, at: u32) {
+    o.w.k32(held.to_i64()); o.w.k32(held.to_i64()); o.w.mem(L64, HELD.to_i64() * 8)
+    o.w.k64(at.to_u64()); o.op(Q_ADD)
+    if o.loop_at != 0 { o.w.get(o.rounds); o.w.k64(o.ir.len() - o.loop_at.to_u64()); o.op(Q_MUL); o.op(Q_ADD) }
+    o.w.mem(S64, HELD.to_i64() * 8)
+}
+/// The address of the list with the numbers of the upvalues of the loop's own function.
+priv fn Web.own_ups(mut o: Web) {
+    o.w.get(o.frame); o.w.mem(L32, F_CL); o.w.k32(5); o.op(I_SHL); o.w.get(o.vm); o.w.mem(L32, VM_CLOS); o.op(I_ADD); o.w.mem(L32, 0)
+}
+
+/// The values that a way out of the module leaves for `Vm.trace_exit` in `Jit.held`.
+priv fn Vm.left_over(vm: Vm, snap: u32) -> Vec<u32> {
+    let all: Vec<u32> = []
+    for (_, r) in vm.tr.snaps[snap].slots { if !unmade(vm.tr.ir[r].op) { all.push(r) } }
+    for r in parts(vm.tr.ir, vm.tr.snaps, snap) { all.push(r) }
+    let rs: Vec<u32> = []
+    for r in all {
+        let x = vm.tr.ir[r]
+        if x.op == IR_BACK { rs.push(x.a); if x.b != 0 { rs.push(x.b) } } else { rs.push(r) }
+    }
+    rs
+}
+/// Gives piece number `i32` on the stack to go on with, unless that is 0.
+priv fn Web.go(mut o: Web) {
+    o.w.tee(o.p)
+    let _ = o.w.open(W_IF, 0)
+    o.w.get(o.p); o.op(W_RETURN)
+    o.w.end()
+}
+/// The stack as a snapshot has it, and where an open list of values ends.
+priv fn Web.put_all(mut o: Web, s: Snap) {
+    for (slot, r) in s.slots {
+        let y = o.ir[r]
+        // That is left to the code that goes on, see `bare`. And what goes round is no longer what was there.
+        if unmade(y.op) || (y.op == IR_SLOT && y.k == slot.to_u64() && !o.goes[r]) { continue }
+        o.put_slot(slot.to_u64(), r)
+    }
+    if s.open == 0 { return }
+    o.w.get(o.vm); o.w.get(o.frame); o.w.mem(L64_32, F_BASE); o.w.k64(s.open.to_u64()); o.op(Q_ADD); o.w.mem(S64, VM_TOP)
+}
+/// Leaves for the engine, which finds `event` in `area[0]`.
+priv fn Web.tell(mut o: Web, event: u64) { o.w.get(o.vm); o.w.k64(event + 1); o.w.mem(S64, VM_AREA); o.w.k32(0); o.op(W_RETURN) }
+/// Counts that way out number `i` was taken: whatever comes before `end` is for when that was often enough.
+priv fn Web.count(mut o: Web, i: u32) {
+    let at = i.to_i64() * 4
+    o.w.get(o.vm); o.w.mem(L32, VM_HITS); o.w.tee(o.p)
+    o.w.get(o.p); o.w.mem(L32, at); o.w.k32(1); o.op(I_ADD); o.w.tee(o.q); o.w.mem(S32, at)
+    o.w.get(o.q); o.op(I_EQZ)
+    let _ = o.w.open(W_IF, 0)
+}
+/// The end of the ways out that have put all on the stack: `x` is how far the round got, `pc` where to go on, `out` which one it is,
+/// or -1 if it is not counted, and `q` 0 if the interpreter goes on there even if there is code.
+priv fn Web.finish(mut o: Web, held: u64) {
+    o.w.k32(held.to_i64()); o.w.k32(held.to_i64()); o.w.mem(L64, HELD.to_i64() * 8); o.w.get(o.x); o.op(Q_ADD)
+    if o.loop_at != 0 { o.w.get(o.rounds); o.w.k64(o.ir.len() - o.loop_at.to_u64()); o.op(Q_MUL); o.op(Q_ADD) }
+    o.w.mem(S64, HELD.to_i64() * 8)
+    o.w.get(o.frame); o.w.get(o.pc); o.w.mem(S32, F_PC)
+    o.w.get(o.out); o.w.k32(-1); o.op(I_NE)
+    let _ = o.w.open(W_IF, 0)
+    o.w.get(o.vm); o.w.mem(L32, VM_SIDE); o.w.get(o.out); o.w.k32(2); o.op(I_SHL); o.op(I_ADD); o.w.mem(L32, 0); o.go()
+    o.w.get(o.vm); o.w.mem(L32, VM_HITS); o.w.get(o.out); o.w.k32(2); o.op(I_SHL); o.op(I_ADD); o.w.tee(o.p)
+    o.w.get(o.p); o.w.mem(L32, 0); o.w.k32(1); o.op(I_ADD); o.w.tee(o.frame); o.w.mem(S32, 0)
+    o.w.get(o.frame); o.op(I_EQZ)
+    let _ = o.w.open(W_IF, 0)
+    o.w.get(o.vm); o.w.get(o.out); o.op(WIDEN); o.w.k64((2 << 40) + 1); o.op(Q_ADD); o.w.mem(S64, VM_AREA); o.w.k32(0); o.op(W_RETURN)
+    o.w.end()
+    o.w.end()
+    o.w.get(o.q); o.op(I_EQZ)
+    let _ = o.w.open(W_IF, 0); o.w.k32(0); o.op(W_RETURN); o.w.end()
+    o.w.get(o.vm); o.w.mem(L32, VM_JAT); o.w.get(o.pc); o.w.k32(2); o.op(I_SHL); o.op(I_ADD); o.w.mem(L32, 0); o.op(W_RETURN)
+    o.op(0)
+}
+/// Goes on where the function does after this, if that is a loop with code.
+priv fn Web.go_to(mut o: Web, pc: u32) {
+    o.w.get(o.frame); o.w.k32(pc.to_i64()); o.w.mem(S32, F_PC)
+    o.w.get(o.vm); o.w.mem(L32, VM_JAT); o.w.mem(L32, pc.to_i64() * 4); o.op(W_RETURN)
+}
+
+/// Makes the module for the loop that was just recorded; `Vm.trace_compile` has prepared it.
+@overflow(wrap)
+pub fn Vm.web_compile(mut vm: Vm, parent: u64, after: u32, sums: Sums, hoped: u32, last: Vec<u32>) needs { Native } {
+    let n = vm.tr.ir.len()
+    if n > HELD { vm.tr.why = "too many values"; return }
+    let o = Web { w: Wasm.new(), ir: vm.tr.ir.clone(), loc: Vec.filled<u32>(n, 0), last: last.clone(), goes: Vec.filled<bool>(n, false), outs: [], packed: vm.t.packed, loose: vm.jit.loose, bad: "", math_at: vm.jit.math, loop_at: vm.tr.loop_at, rounds: 0, pc: 0, out: 0, vm: 0, base: 0, frame: 0, tabs: 0, p: 0, q: 0, x: 0, y: 0, f: 0 }
+    o.base = o.w.local(W_I32); o.frame = o.w.local(W_I32); o.tabs = o.w.local(W_I32); o.p = o.w.local(W_I32); o.q = o.w.local(W_I32); o.pc = o.w.local(W_I32); o.out = o.w.local(W_I32)
+    o.x = o.w.local(W_I64); o.y = o.w.local(W_I64); o.f = o.w.local(W_F64); o.rounds = o.w.local(W_I64)
+    let objects = false
+    for i in 1..n {
+        let x = o.ir[i]
+        if x.op == IR_PHI { o.goes[x.a] = true }
+        if x.op == IR_KEYED || (x.op == IR_SETMETA && o.ir[x.a].op == IR_MAKE) || (x.op == IR_SETUP || (x.op == IR_STORE && o.ir[x.a].op != IR_NEWKEY)) && o.ir[x.b].t.to_u32() >= STR { objects = true }
+        if last[i] != 0 && x.op != IR_K && x.op != IR_PHI && !unmade(x.op) && x.op != IR_BACK {
+            o.loc[i] = o.w.local(if is_place(x.op) { W_I32 } else if x.t.to_u32() == FLT { W_F64 } else { W_I64 })
+        }
+    }
+    o.w.get(o.vm); o.w.mem(L32, VM_FRAMES); o.w.get(o.vm); o.w.mem(L32, VM_FRAMES + 8); o.w.k32(1); o.op(I_SUB); o.w.k32(FRAME_SIZE); o.op(I_MUL); o.op(I_ADD); o.w.tee(o.frame)
+    o.w.mem(L32, F_BASE); o.w.k32(4); o.op(I_SHL); o.w.get(o.vm); o.w.mem(L32, VM_STK); o.op(I_ADD); o.w.set(o.base)
+    o.w.get(o.vm); o.w.mem(L32, VM_TABS); o.w.set(o.tabs)
+    let top: u32 = 0
+    for i in 1..n {
+        let x = o.ir[i]
+        // The collector wants to know of stores while it marks. Not sooner: what this way out keeps has to be there already.
+        if objects && x.snap != NONE { objects = false; o.w.get(o.vm); o.w.mem(L32_8, VM_PHASE); o.w.k32(GC_MARK.to_i64()); o.op(I_EQ); o.leave(x.snap | UNCOUNTED) }
+        if x.op == IR_LOOP {
+            for r in sums.once { o.val(r); o.too_wide(46); o.leave(hoped) }
+            top = o.w.open(W_LOOP, 0)
+            for (r, bits) in sums.rounds { o.val(r); o.too_wide(bits); o.leave(hoped) }
+        } else if x.op == IR_LINK {
+            // A table that is not made yet would have each pass through here leave for the interpreter: record anew and make it.
+            for (_, r) in vm.tr.snaps[x.snap].slots { vm.tr.needs(r) }
+            if vm.tr.need.len() > 0 { vm.tr.why = "a table was needed"; return }
+            if simple(vm.tr.ir, vm.tr.snaps, x.snap) { o.put_all(vm.tr.snaps[x.snap]); o.worked(vm.jit.held, i.to_u32()); o.go_to(vm.tr.pc) } else { let k = o.way(x.snap | UNCOUNTED); o.w.leave(k) }
+        } else if x.op == IR_POP {
+            if makes(vm.tr.ir, vm.tr.snaps, x.snap) { vm.tr.why = "a table is needed"; return }
+            let k = o.way(x.snap); o.w.leave(k)
+        } else { o.one(i) }
+        if o.bad != "" { vm.tr.why = o.bad; return }
+    }
+    if top != 0 {
+        // Every value that goes round gets its new one at once.
+        for i in 1..n { let x = o.ir[i]; if x.op == IR_PHI && o.loc[x.a] != 0 { o.val(x.b) } }
+        for back in 1..n { let x = o.ir[n - back]; if x.op == IR_PHI && o.loc[x.a] != 0 { o.w.set(o.loc[x.a]) } }
+        o.w.get(o.rounds); o.w.k64(1); o.op(Q_ADD); o.w.set(o.rounds)
+        o.w.br(top)
+        o.w.end()
+    }
+    // Nothing gets here.
+    o.op(0)
+    let hits = vm.hits.len().to_u32()
+    let id = vm.traces.len()
+    let ways = o.outs.len()
+    // Ways out that go on with this very piece, as soon as it has a number.
+    let again: Vec<u32> = []
+    let k: u64 = 0
+    while k < o.outs.len() {
+        let which = o.outs[k]
+        k += 1
+        o.op(0x0b)
+        let snap = which & ~UNCOUNTED
+        let i = hits + snap
+        let pc = vm.tr.snaps[snap].pc
+        let op = vm.tr.ir[vm.tr.snaps[snap].at].op
+        let easy = op != IR_POP && plain(vm.tr.ir, vm.tr.snaps, snap)
+        if easy {
+            // The rest is the same for all of these, at the end.
+            o.put_all(vm.tr.snaps[snap])
+            o.w.k32(pc.to_i64()); o.w.set(o.pc)
+            o.w.k32(if which == snap && op != IR_LINK && op != IR_LOOP { i.to_i64() } else { -1 }); o.w.set(o.out)
+            o.w.k64(vm.tr.snaps[snap].at.to_u64()); o.w.set(o.x)
+            // Not back to here, if this is where it begins.
+            o.w.k32(if pc == vm.tr.head && !(vm.tr.from != 0 && !vm.traced(vm.tr.head.to_u64())) { 0 } else { 1 }); o.w.set(o.q)
+            o.w.leave((ways - k).to_u32())
+            continue
+        }
+        o.worked(vm.jit.held, vm.tr.snaps[snap].at)
+        if op == IR_POP {
+            // Into the caller's frame.
+            for (slot, r) in vm.tr.snaps[snap].slots {
+                o.w.get(o.base); o.w.k32(16); o.op(I_SUB); o.store(r, slot.to_i64() * 16)
+                o.w.get(o.base); o.w.k32(16); o.op(I_SUB); o.w.k32(o.ir[r].t.to_i64()); o.w.mem(S32, slot.to_i64() * 16 + 8)
+            }
+            o.w.get(o.vm); o.w.get(o.vm); o.w.mem(L32, VM_FRAMES + 8); o.w.k32(1); o.op(I_SUB); o.w.mem(S32, VM_FRAMES + 8)
+            o.w.get(o.frame); o.w.k32(FRAME_SIZE); o.op(I_SUB); o.w.k32(pc.to_i64()); o.w.mem(S32, F_PC)
+            // What was recorded after any other return to there will do.
+            let to: u32 = 0
+            for t in 0..vm.traces.len() { if to == 0 && vm.traces[t].after == pc && vm.traces[t].head != NONE { to = vm.traces[t].code } }
+            if after == pc { again.push(i); to = 0 }
+            if to != 0 { o.w.k32(to.to_i64()); o.op(W_RETURN); continue }
+            o.w.get(o.vm); o.w.mem(L32, VM_SIDE); o.w.mem(L32, i.to_i64() * 4); o.go()
+            o.count(i); o.tell(2 << 40 | i.to_u64()); o.w.end()
+            o.w.k32(0); o.op(W_RETURN)
+            continue
+        }
+        let raw = bare(vm.tr.ir, vm.tr.snaps, snap)
+        if which == snap && op != IR_LINK && op != IR_LOOP && (raw || nested(vm.tr.ir, vm.tr.snaps, snap)) {
+            o.w.get(o.vm); o.w.mem(L32, VM_SIDE); o.w.mem(L32, i.to_i64() * 4); o.w.tee(o.p)
+            let _ = o.w.open(W_IF, 0)
+            o.put_all(vm.tr.snaps[snap])
+            if raw { let all = parts(vm.tr.ir, vm.tr.snaps, snap); for m in 0..all.len() { o.put_slot(PARTS + m, all[m]) } }
+            o.w.get(o.p); o.op(W_RETURN)
+            o.w.end()
+            for r in vm.left_over(snap) { o.save(r, vm.jit.held) }
+            o.count(i); o.tell(3 << 40 | id << 16 | snap.to_u64()); o.w.end()
+        } else { for r in vm.left_over(snap) { o.save(r, vm.jit.held) } }
+        o.tell(id << 16 | snap.to_u64())
+    }
+    if o.outs.len() != ways { vm.tr.why = "more ways out"; return }
+    o.op(0x0b)
+    o.finish(vm.jit.held)
+    // The blocks that all of those end.
+    let body: Vec<u8> = []
+    for _k in 0..o.outs.len() + 1 { body.push(W_BLOCK); body.push(0x40) }
+    for b in o.w.buf { body.push(b) }
+    o.w.buf = move body
+    let code = o.w.module()
+    if vm.jit.used + code.len() > JIT_AREA { return }
+    let to = Native.install(0, 0, code).to_u32()
+    if to == 0 { vm.jit.off = true; return }
+    vm.jit.used += code.len()
+    for _k in 0..vm.tr.snaps.len() { vm.hits.push(0 - vm.hot_exit()); vm.side.push(0); vm.side_tries.push(0) }
+    for i in again { vm.side[i] = to }
+    if vm.tr.from == 0 { vm.jat[vm.tr.head] = to; let pc = vm.tr.head.to_u64(); vm.begins[pc / 64 % 64] |= 1 << (pc % 64) } else { vm.side[vm.tr.from - 1] = to }
+    vm.cont.push(0)
+    vm.jit.score[vm.tr.head % 64] = 0
+    // About what the browser takes for it.
+    vm.jit.spent += 100 + code.len().to_i64() / 16
+    let none = Vec.filled<u8>(n, 0)
+    vm.keep_code(parent, after, hits, to, move none, 0)
+}
+/// Leaves value `r` for the engine in the memory at `held`.
+priv fn Web.save(mut o: Web, r: u32, held: u64) { if o.ir[r].op != IR_K { o.w.k32(held.to_i64()); o.store(r, r.to_i64() * 8) } }
+
+/// Runs the code at `at` for the loop at `pc`. Entering and leaving takes as long as about `WAY_IN` instructions in the interpreter, so
+/// a loop that does less each time gets no code any more: a function's code would go on there, but there is none in WebAssembly.
+pub fn Vm.enter_web(mut vm: Vm, at: u64, pc: u64) needs { Native } {
+    Native.enter(mut vm, at)
+    let done = Native.f_peek(vm.jit.held + HELD * 8, 7)
+    Native.f_poke(vm.jit.held + HELD * 8, 7, 0)
+    let k = pc % 64
+    let gain = std.num.min(done, 1 << 32).to_i64() - WAY_IN
+    vm.jit.work = std.num.clamp(vm.jit.work + gain, -(1 << 40), 1 << 50)
+    let score = vm.jit.score[k] + gain
+    vm.jit.score[k] = std.num.min(score, WAY_IN * 5000)
+    if score > -WAY_IN * 400 { return }
+    vm.jit.score[k] = 0
+    for t in 0..vm.traces.len() { if vm.traces[t].root && vm.traces[t].head.to_u64() == pc { vm.traces[t].old = true } }
+    vm.jat[pc] = 0
+    vm.tried.retain(|t| t.0.to_u64() != pc)
+    vm.tried.push((pc.to_u32(), NEVER))
+}
+const WAY_IN: i64 = 200
+/// As many failed tries as no loop gets another one after.
+const NEVER: u32 = 1 << 20

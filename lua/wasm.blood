@@ -1,0 +1,177 @@
+/// Writes WebAssembly: instructions into a buffer, and the module around one function. `lua/wloop.blood` makes loops with it.
+namespace opp
+
+pub const W_BLOCK: u8 = 0x02
+pub const W_LOOP: u8 = 0x03
+pub const W_IF: u8 = 0x04
+pub const W_ELSE: u8 = 0x05
+pub const W_RETURN: u8 = 0x0f
+pub const W_SELECT: u8 = 0x1b
+/// Loads and stores, for `Wasm.mem`.
+pub const L32: u8 = 0x28
+pub const L64: u8 = 0x29
+pub const LF32: u8 = 0x2a
+pub const LF: u8 = 0x2b
+pub const L32_8S: u8 = 0x2c
+pub const L32_8: u8 = 0x2d
+pub const L64_8S: u8 = 0x30
+pub const L64_8: u8 = 0x31
+pub const L64_16S: u8 = 0x32
+pub const L64_16: u8 = 0x33
+pub const L64_32S: u8 = 0x34
+pub const L64_32: u8 = 0x35
+pub const S32: u8 = 0x36
+pub const S64: u8 = 0x37
+pub const SF32: u8 = 0x38
+pub const SF: u8 = 0x39
+pub const S32_8: u8 = 0x3a
+pub const S64_8: u8 = 0x3c
+pub const S64_16: u8 = 0x3d
+pub const S64_32: u8 = 0x3e
+/// On whole numbers of 32 bits, then of 64.
+pub const I_EQZ: u8 = 0x45
+pub const I_EQ: u8 = 0x46
+pub const I_NE: u8 = 0x47
+pub const I_LTU: u8 = 0x49
+pub const I_GTU: u8 = 0x4b
+pub const I_LEU: u8 = 0x4d
+pub const I_GEU: u8 = 0x4f
+pub const Q_EQZ: u8 = 0x50
+pub const Q_EQ: u8 = 0x51
+pub const Q_NE: u8 = 0x52
+pub const Q_LTS: u8 = 0x53
+pub const Q_LTU: u8 = 0x54
+pub const Q_GTS: u8 = 0x55
+pub const Q_GTU: u8 = 0x56
+pub const Q_LES: u8 = 0x57
+pub const Q_LEU: u8 = 0x58
+pub const Q_GES: u8 = 0x59
+pub const Q_GEU: u8 = 0x5a
+pub const D_EQ: u8 = 0x61
+pub const D_NE: u8 = 0x62
+pub const D_LT: u8 = 0x63
+pub const D_GT: u8 = 0x64
+pub const D_LE: u8 = 0x65
+pub const D_GE: u8 = 0x66
+pub const I_ADD: u8 = 0x6a
+pub const I_SUB: u8 = 0x6b
+pub const I_MUL: u8 = 0x6c
+pub const I_DIVU: u8 = 0x6e
+pub const I_REMU: u8 = 0x70
+pub const I_AND: u8 = 0x71
+pub const I_OR: u8 = 0x72
+pub const I_SHL: u8 = 0x74
+pub const I_SHRS: u8 = 0x75
+pub const I_SHRU: u8 = 0x76
+pub const I_ROTL: u8 = 0x77
+pub const I_ROTR: u8 = 0x78
+pub const Q_ADD: u8 = 0x7c
+pub const Q_SUB: u8 = 0x7d
+pub const Q_MUL: u8 = 0x7e
+pub const Q_DIVS: u8 = 0x7f
+pub const Q_REMS: u8 = 0x81
+pub const Q_AND: u8 = 0x83
+pub const Q_OR: u8 = 0x84
+pub const Q_XOR: u8 = 0x85
+pub const Q_SHL: u8 = 0x86
+pub const Q_SHRS: u8 = 0x87
+pub const Q_SHRU: u8 = 0x88
+pub const Q_ROTL: u8 = 0x89
+pub const Q_ROTR: u8 = 0x8a
+pub const D_ABS: u8 = 0x99
+pub const D_NEG: u8 = 0x9a
+pub const D_CEIL: u8 = 0x9b
+pub const D_FLOOR: u8 = 0x9c
+pub const D_TRUNC: u8 = 0x9d
+pub const D_SQRT: u8 = 0x9f
+pub const D_ADD: u8 = 0xa0
+pub const D_SUB: u8 = 0xa1
+pub const D_MUL: u8 = 0xa2
+pub const D_DIV: u8 = 0xa3
+/// From one kind to another. `WRAP` keeps the lower 32 bits; `WIDEN` puts zeros above them, `WIDENS` the sign.
+pub const WRAP: u8 = 0xa7
+pub const WIDENS: u8 = 0xac
+pub const WIDEN: u8 = 0xad
+pub const Q2F: u8 = 0xb9
+pub const F2SINGLE: u8 = 0xb6
+pub const SINGLE2F: u8 = 0xbb
+pub const D_BITS: u8 = 0xbd
+pub const SINGLE_BITS: u8 = 0xbc
+/// The kinds of locals.
+pub const W_I32: u8 = 0x7f
+pub const W_I64: u8 = 0x7e
+pub const W_F64: u8 = 0x7c
+
+pub struct Wasm {
+    pub buf: Vec<u8>
+    /// How many blocks are open.
+    pub depth: u32
+    /// The kinds of the locals after the first, which is where the `Vm` is.
+    pub locals: Vec<u8>
+}
+pub fn Wasm.new() -> Wasm { Wasm { buf: [], depth: 0, locals: [] } }
+pub fn Wasm.local(mut w: Wasm, kind: u8) -> u32 { w.locals.push(kind); w.locals.len().to_u32() }
+
+/// Numbers take 7 bits in each byte.
+pub fn leb(mut to: Vec<u8>, x: u64) {
+    let left = x
+    while left >= 128 { to.push((left & 127 | 128).to_u8()); left = left >> 7 }
+    to.push(left.to_u8())
+}
+fn signed_leb(mut to: Vec<u8>, x: i64) {
+    let left = x
+    while left > 63 || left < -64 { to.push((left & 127 | 128).to_u8()); left = left >> 7 }
+    to.push((left & 127).to_u8())
+}
+pub fn Wasm.o(mut w: Wasm, op: u8) { w.buf.push(op) }
+pub fn Wasm.get(mut w: Wasm, l: u32) { w.buf.push(0x20); leb(mut w.buf, l.to_u64()) }
+pub fn Wasm.set(mut w: Wasm, l: u32) { w.buf.push(0x21); leb(mut w.buf, l.to_u64()) }
+/// Sets it and leaves the value there.
+pub fn Wasm.tee(mut w: Wasm, l: u32) { w.buf.push(0x22); leb(mut w.buf, l.to_u64()) }
+pub fn Wasm.k32(mut w: Wasm, x: i64) { w.buf.push(0x41); signed_leb(mut w.buf, (x << 32) >> 32) }
+pub fn Wasm.k64(mut w: Wasm, x: u64) { w.buf.push(0x42); signed_leb(mut w.buf, x.to_i64()) }
+/// The float with these bits.
+pub fn Wasm.kf(mut w: Wasm, bits: u64) { w.buf.push(0x44); for i in 0..8 { w.buf.push((bits >> (i * 8) & 255).to_u8()) } }
+/// A load or store `at` bytes after the address.
+pub fn Wasm.mem(mut w: Wasm, op: u8, at: i64) { w.buf.push(op); w.buf.push(0); leb(mut w.buf, at.to_u64()) }
+/// What does not fit becomes the nearest whole number that does, and NaN 0.
+pub fn Wasm.to_int(mut w: Wasm) { w.buf.push(0xfc); w.buf.push(6) }
+/// Opens a block, which gives a value of `kind`, or nothing for 0. The result is for `br`.
+pub fn Wasm.open(mut w: Wasm, op: u8, kind: u8) -> u32 { w.buf.push(op); w.buf.push(if kind == 0 { 0x40 } else { kind }); w.depth += 1; w.depth }
+pub fn Wasm.end(mut w: Wasm) { w.buf.push(0x0b); w.depth -= 1 }
+/// Out of that block, or to the start of that loop; the second only if there is something else than 0.
+pub fn Wasm.br(mut w: Wasm, block: u32) { w.buf.push(0x0c); leb(mut w.buf, (w.depth - block).to_u64()) }
+pub fn Wasm.br_if(mut w: Wasm, block: u32) { w.buf.push(0x0d); leb(mut w.buf, (w.depth - block).to_u64()) }
+/// Out of all open blocks and `more` around them, if there is something else than 0.
+pub fn Wasm.leave_if(mut w: Wasm, more: u32) { w.buf.push(0x0d); leb(mut w.buf, (w.depth + more).to_u64()) }
+pub fn Wasm.leave(mut w: Wasm, more: u32) { w.buf.push(0x0c); leb(mut w.buf, (w.depth + more).to_u64()) }
+/// Calls a C function that takes an address, both from the stack.
+pub fn Wasm.call_c(mut w: Wasm) { w.buf.push(0x11); w.buf.push(1); w.buf.push(0) }
+
+/// Calls a function that takes its number `i32` and two floats and gives one.
+pub fn Wasm.call_math(mut w: Wasm) { w.buf.push(0x11); w.buf.push(2); w.buf.push(0) }
+
+fn section(mut to: Vec<u8>, id: u8, body: Vec<u8>) {
+    to.push(id)
+    leb(mut to, body.len())
+    for b in body { to.push(b) }
+}
+/// A module with that code as its only function, `f`: from an address to a whole number of 32 bits.
+pub fn Wasm.module(w: Wasm) -> Vec<u8> {
+    let m: Vec<u8> = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]
+    section(mut m, 1, [3, 0x60, 1, W_I32, 1, W_I32, 0x60, 1, W_I32, 0, 0x60, 3, W_I32, W_F64, W_F64, 1, W_F64])
+    // The program's memory `e.m` and its table of functions `e.t`.
+    section(mut m, 2, [2, 1, 0x65, 1, 0x6d, 2, 0, 0, 1, 0x65, 1, 0x74, 1, 0x70, 0, 0])
+    section(mut m, 3, [1, 0])
+    section(mut m, 7, [1, 1, 0x66, 0, 0])
+    let f: Vec<u8> = []
+    leb(mut f, w.locals.len())
+    for l in w.locals { f.push(1); f.push(l) }
+    for b in w.buf { f.push(b) }
+    f.push(0x0b)
+    let all: Vec<u8> = [1]
+    leb(mut all, f.len())
+    for b in f { all.push(b) }
+    section(mut m, 10, all)
+    m
+}

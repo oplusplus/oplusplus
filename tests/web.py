@@ -1,6 +1,6 @@
 """web.py OPP MODULE [BROWSER...]: the tests that call no C functions or other programs, in the playground's module and in Node, or with a
 command that opens a page in a browser, in all modes.
-What compiled code prints has to be what the module's interpreter prints, and that has to be what OPP's interpreter prints."""
+Compiled or not, a test has to print what it prints in OPP."""
 import json, os, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -17,15 +17,16 @@ def differ(want, got, may=0):
     if want[0] != got[0] or len(a) != len(b) or len(d) > may: return (want[0], got[0], len(a), len(b), len(d), d[:1] or got[1][-150:])
 def one(job):
     f, mode = job
-    want = run([opp, "-m", "1000"] + mode + ["-joff", f])
+    want, full = (run([opp, "-m", "1000"] + mode + off + [f]) for off in (["-joff"], []))
     plain, got = (seen[json.dumps(mode + off + [f])] if browser else run(["node", "web/opp.mjs"] + mode + off + [f]) for off in (["-joff"], []))
-    return job, differ(want, plain, MAY.get(f[6:-4], 0)), differ(plain, got, f == "tests/late2.lua"), "%.1f and %.1f s" % (plain[2], got[2])
+    may = MAY.get(f[6:-4], 0)
+    return job, differ(want, plain, may), differ(full, got, may), "%.1f and %.1f s" % (plain[2], got[2])
 # Not here: ffi, callbacks, pointers and cmod (they call C functions), ready, text and lfs (files), limit and memory (options
 # of opp, /proc), interrupt (a page ends its worker).
 MODES = {"": "loops builtins numbers jit calls", "--lua51": "lua51 old51 lists51", "--luajit": "luajit syntax rules nans old2 buffer cdata carray",
          "--lua51 --luajit": "bit late late2 old loops51", " --lua51 --luajit": "returns objects lookups heads order far layouts gc peak restock bytecode ipairs"}
 # Lines that may differ from OPP: C's sin, tan, log and pow round the last bit in another way, and there is no shell and no
-# profiler. late2 also shows whether the compiler is on.
+# profiler.
 MAY = {"loops": 1, "numbers": 4, "lua51": 1, "late": 1, "late2": 1, "rules": 1}
 jobs = [("tests/%s.lua" % t, [m] if m else []) for ms, ts in MODES.items() for t in ts.split() for m in (ms.split(" ") if ms else [""])]
 if browser:
@@ -33,10 +34,14 @@ if browser:
     p = subprocess.run(["node", "web/opp.mjs", "--browser", browser], cwd=root, env=dict(os.environ, OPP_WASM=module), input=json.dumps(todo).encode(), stdout=subprocess.PIPE, timeout=1500)
     seen = {json.dumps(t): (c, o, ms / 1000) for t, (c, o, ms) in zip(todo, json.loads(p.stdout))}
 bad = 0
-with ThreadPoolExecutor(3) as pool:
-    for (f, m), a, b, t in pool.map(one, jobs):
-        if a: print("FAIL interpreted", f, *m, t, a, flush=True)
-        if b: print("FAIL compiled", f, *m, t, b, flush=True)
-        bad += bool(a or b)
+def results():
+    # These two compare times that they measure, so nothing else runs meanwhile.
+    timed = [j for j in jobs if j[0] in ("tests/peak.lua", "tests/restock.lua")]
+    with ThreadPoolExecutor(3) as pool: yield from pool.map(one, [j for j in jobs if j not in timed])
+    yield from map(one, timed)
+for (f, m), a, b, t in results():
+    if a: print("FAIL interpreted", f, *m, t, a, flush=True)
+    if b: print("FAIL compiled", f, *m, t, b, flush=True)
+    bad += bool(a or b)
 print("%d of %d tests are right in WebAssembly" % (len(jobs) - bad, len(jobs)))
 sys.exit(bad != 0)

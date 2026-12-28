@@ -4,7 +4,8 @@
 cd "$(dirname "$0")/.."; mkdir -p "$1"
 cp -r lua native cli cabi web workspace.blood "$1"; mkdir -p "$1/tests"; cp -r tests/encode "$1/tests"
 sed -i -E 's/^(p[a-z]+ const JIT_HEAT[A-Z_]*: u32) = [0-9]+$/\1 = 1/' "$1/lua/jit.blood"
-sed -i -E 's/^(p[a-z]+ const (MORE_ROUNDS: u64|HOT_EXIT: u32)) = [0-9]+$/\1 = 3/' "$1/lua/tcode.blood"
+sed -i -E 's/^(p[a-z]+ const ((MORE|WEB)_ROUNDS: u64|WEB_FIRST: u64|(HOT|WEB)_EXIT: u32)) = [0-9]+$/\1 = 3/' "$1/lua/tcode.blood"
+sed -i -E 's/^(pub const WEB_PURSE: i64) = .*/\1 = 1 << 40/' "$1/lua/tcode.blood"
 sed -i 's/^pub const JIT_AREA: u64 = 1 << 25$/pub const JIT_AREA: u64 = 1 << 18/' "$1/lua/jit.blood"
 [ "$(grep -cE '^p[a-z]+ const (JIT_HEAT(_LATER)?: u32 = 1|JIT_AREA: u64 = 1 << 18)$' "$1/lua/jit.blood")" = 3 ] || { echo "FAIL: no JIT_HEAT or JIT_AREA to change"; exit 1; }
 sed -i -E 's/^(priv const GC_SMALL: u64) = .*/\1 = 0/; s/^(priv const GC_MIN: u64) = .*/\1 = 1 << 14/; s/^(priv const GC_STEP: u64) = .*/\1 = 1 << 9/; s/^(pub const GC_PIECE: u64) = .*/\1 = 8/; s/^(priv const GC_CHECK: bool) = .*/\1 = true/' "$1/lua/gc.blood"
