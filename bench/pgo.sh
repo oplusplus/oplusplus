@@ -9,7 +9,8 @@ mkdir "$P/int"; ls bench/*.lua | LLVM_PROFILE_FILE="$P/int/%p.profraw" xargs -P 
 # Starting in the other modes, often enough to count as code that matters.
 for _ in $(seq 1 50); do for m in --lua51 --luajit; do LLVM_PROFILE_FILE="$P/%m.profraw" out/opp-gen $m -e ""; done; done
 # With the same weight, the interpreter alone would make the usual case, with machine code, 2% slower.
-llvm-profdata merge -o "$P/jit.profdata" "$P"/*.profraw; llvm-profdata merge -o "$P/int.profdata" "$P"/int/*.profraw
-llvm-profdata merge -o out/opp.profdata -weighted-input=20,"$P/jit.profdata" "$P/int.profdata"
+profdata=$(clang -print-prog-name=llvm-profdata)
+"$profdata" merge -o "$P/jit.profdata" "$P"/*.profraw; "$profdata" merge -o "$P/int.profdata" "$P"/int/*.profraw
+"$profdata" merge -o out/opp.profdata -weighted-input=20,"$P/jit.profdata" "$P/int.profdata"
 blood build cli --export-rt --opt 3 --pgo use=out/opp.profdata -o out/opp
 rm -rf "$P" out/opp-gen
