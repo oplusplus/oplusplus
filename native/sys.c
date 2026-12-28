@@ -40,7 +40,7 @@ static uintptr_t page(void) {
 }
 
 static char *reserve(uint64_t size) {
-#if !defined(__x86_64__) && !(defined(__aarch64__) && defined(__linux__))
+#if !defined(__x86_64__) && !defined(__aarch64__)
   (void)size;
   return NULL;
 #elif defined(_WIN32)
