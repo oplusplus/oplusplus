@@ -113,7 +113,7 @@ pub struct Asm {
     flag_reg: u8
     flag_at: u64
     /// Whether something came up that lua/arm.blood does not know. Then `finish` says no.
-    bad: bool
+    pub bad: bool
 }
 
 /// Goes on at a multiple of `n`, over few long instructions that do nothing.
@@ -285,9 +285,9 @@ pub fn Asm.times(mut j: Asm, w: bool, d: u8, a: u8, v: i64) { if j.arm { j.arm_t
 pub fn Asm.times8(mut j: Asm, d: u8, a: u8, v: u8) { if j.arm { j.arm_times(true, d, a, v.to_i64()) } else { j.x_r(WIDE | 0x6b, d, a); j.b(v) } }
 pub fn Asm.not(mut j: Asm, w: bool, a: u8) { if j.arm { j.arm_not(w, a) } else { j.x_r(wide(w) | 0xf7, 2, a) } }
 pub fn Asm.neg(mut j: Asm, a: u8) { if j.arm { j.arm_neg(a) } else { j.x_r(WIDE | 0xf7, 3, a) } }
-/// eax and edx = the quotient and the rest of eax by `a`, without sign; edx has to be 0 before. Then the same of rax, with sign.
-pub fn Asm.div(mut j: Asm, a: u8) { if j.arm { j.arm_div(false, a) } else { j.x_r(0xf7, 6, a) } }
-pub fn Asm.idiv(mut j: Asm, a: u8) { if j.arm { j.arm_div(true, a) } else { j.b(0x48); j.b(0x99); j.x_r(WIDE | 0xf7, 7, a) } }
+/// rax and rdx = the quotient and the rest of rax by `a`, without sign, or eax and edx; rdx has to be 0 before. Then the same with sign.
+pub fn Asm.div(mut j: Asm, w: bool, a: u8) { if j.arm { j.arm_div(w, false, a) } else { j.x_r(wide(w) | 0xf7, 6, a) } }
+pub fn Asm.idiv(mut j: Asm, a: u8) { if j.arm { j.arm_div(true, true, a) } else { j.b(0x48); j.b(0x99); j.x_r(WIDE | 0xf7, 7, a) } }
 /// Turns the bytes of rax or eax around.
 pub fn Asm.bswap(mut j: Asm, w: bool) { if j.arm { j.arm_bswap(w) } else { if w { j.b(0x48) }; j.b(0x0f); j.b(0xc8) } }
 pub fn Asm.flip_top(mut j: Asm, a: u8) { if j.arm { j.arm_top(X_XOR, a) } else { j.x_r(WIDE | 0x0fba, 7, a); j.b(63) } }

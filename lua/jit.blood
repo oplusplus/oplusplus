@@ -4149,7 +4149,7 @@ priv fn Gen.slow_div(mut s: Gen, op: u8, a: u64, b: u64) {
     s.j.rr(true, X_OR, RDX, RCX)
     s.j.shift(true, 5, RDX, 32)
     s.j.jcc(CC_NE, wide)
-    s.j.div(RCX)
+    s.j.div(false, RCX)
     s.j.jmp(done)
     s.j.bind(wide)
     s.j.idiv(RCX)
@@ -5585,7 +5585,7 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
                 s.j.rr(true, X_OR, RDX, RCX)
                 s.j.shift(true, 5, RDX, 32)
                 s.j.jcc(CC_NE, wide)
-                s.j.div(RCX)
+                s.j.div(false, RCX)
                 s.j.jmp(set)
                 s.j.bind(wide)
                 s.j.idiv(RCX)
@@ -7360,7 +7360,7 @@ priv fn Gen.one(mut s: Gen, i: u64) {
             if i_k(i) { s.close(0) }
             if n == 0 { s.give_all(a) } else { s.ret(a, n - 1) }
         }
-        OP_CLOSE => { s.close(a); s.j.cmpb(R14, F_FLAGS, (~FL_REDO).to_u32()) }
+        OP_CLOSE => { s.close(a); s.j.mib(X_AND, R14, F_FLAGS, ~FL_REDO) }
         OP_CLOSURE => s.closure(a, i_bx(i)),
         OP_SETLIST => s.set_list(a, i_b(i), i_c32(i)),
         OP_TFORPREP => {
@@ -7392,7 +7392,7 @@ priv fn Gen.one(mut s: Gen, i: u64) {
             s.j.ri(true, X_CMP, RSI, 1)
             s.j.jcc(CC_E, set)
             s.j.movi(RDX, 0)
-            s.j.div(RSI)
+            s.j.div(true, RSI)
             s.j.jmp(set)
             s.j.bind(down)
             s.j.rr(true, X_CMP, RCX, RAX)
@@ -7405,7 +7405,7 @@ priv fn Gen.one(mut s: Gen, i: u64) {
             s.j.mov(R8, RSI)
             s.j.neg(R8)
             s.j.movi(RDX, 0)
-            s.j.div(R8)
+            s.j.div(true, R8)
             s.j.bind(set)
             s.j.st(RBP, rb(a), RAX)
             s.j.st(RBP, rb(a + 1), RSI)

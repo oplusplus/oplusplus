@@ -927,7 +927,7 @@ priv fn Out.one(mut o: Out, i: u64) {
                     o.j.rr(true, X_OR, RDX, RCX)
                     o.j.shift(true, 5, RDX, 32)
                     o.j.jcc(CC_NE, wide)
-                    o.j.div(RCX)
+                    o.j.div(false, RCX)
                     o.j.mov(RAX, RDX)
                     o.j.jmp(done)
                     o.j.bind(wide)

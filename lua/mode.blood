@@ -264,8 +264,8 @@ priv const JIT: str = "set state sample running each_sample sizes clear"
 /// The native functions of `jit_control` in the code below.
 fn Vm.jit_lib(mut vm: Vm, a: Args, op: u32) -> u64 needs { Sys } fails { Throw } {
     let v = vm.arg(a, 1)
-    // There is no machine code for ARM64 yet.
-    if Native.target() & 1 != 0 { vm.jit.off = true; vm.jit.paused = false }
+    // There is no machine code for ARM64 Windows and Macs yet.
+    if Native.target() & 1 != 0 && !(std.os.target() is .Linux) { vm.jit.off = true; vm.jit.paused = false }
     match op {
         // `set(what, f, how)` turns the compiler off, on or, with 2, drops what it made: for all if `f` is nil, else for
         // that function, with 1 also for the ones inside, or with 2 only for those.

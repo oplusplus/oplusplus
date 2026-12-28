@@ -51,7 +51,7 @@ priv fn sf(w: bool) -> u32 { if w { 1 << 31 } else { 0 } }
 fn Asm.arm_nop(mut j: Asm) { j.e(0xd503201f) }
 /// Whether `v` can be a constant of `and`, `orr` and `eor`, and how: a pattern of 2 to 64 bits, over and over, that is a turned run of ones.
 @overflow(wrap)
-fn pattern(v: u64, w: bool) -> u32 {
+pub fn pattern(v: u64, w: bool) -> u32 {
     let x = if w { v } else { (v & 0xffffffff) | v << 32 }
     if x == 0 || x == ~0u64 { return 0 }
     let size: u64 = 64
@@ -428,10 +428,10 @@ fn Asm.arm_times(mut j: Asm, w: bool, d: u8, a: u8, v: i64) {
 }
 fn Asm.arm_not(mut j: Asm, w: bool, a: u8) { j.e(sf(w) | 0x2a2003e0 | gpr(a) << 16 | gpr(a)) }
 fn Asm.arm_neg(mut j: Asm, a: u8) { j.e(0xeb0003e0 | gpr(a) << 16 | gpr(a)); j.set_flags(F_SUB, 0) }
-fn Asm.arm_div(mut j: Asm, signed: bool, a: u8) {
+fn Asm.arm_div(mut j: Asm, w: bool, signed: bool, a: u8) {
     let (rn, rd, rest) = (gpr(a), gpr(RAX), gpr(RDX))
-    j.e((if signed { 0x9ac00c00u32 } else { 0x1ac00800 }) | rn << 16 | rd << 5 | X17)
-    j.e(sf(signed) | 0x1b008000 | rn << 16 | rd << 10 | X17 << 5 | X16)
+    j.e(sf(w) | (if signed { 0x1ac00c00u32 } else { 0x1ac00800 }) | rn << 16 | rd << 5 | X17)
+    j.e(sf(w) | 0x1b008000 | rn << 16 | rd << 10 | X17 << 5 | X16)
     j.calc(LD, rest, X16)
     j.calc(LD, rd, X17)
     j.set_flags(F_NONE, 0)
