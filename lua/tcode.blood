@@ -542,12 +542,12 @@ priv fn Out.number(mut o: Out, k: u64) -> u32 {
 priv fn Out.xmm(mut o: Out, r: u32, temp: u8) -> u8 {
     if o.ir[r].op == IR_K {
         let k = o.ir[r].k
-        if k == 0 { o.j.r(0, false, 0x0f57, temp, temp) } else { let l = o.number(k); o.j.rip(0xf2, 0x0f10, temp, l) }
+        if k == 0 { o.j.r(FZERO, temp, temp) } else { let l = o.number(k); o.j.rip(FLD, temp, l) }
         return temp
     }
     let p = o.at[r]
     if p >= 16 && p < 32 { return p - 16 }
-    o.j.m(0xf2, false, 0x0f10, temp, RBX, area(p.to_u64()))
+    o.j.m(FLD, temp, RBX, area(p.to_u64()))
     temp
 }
 /// The register to make value `i` in, and `keep` after that.
@@ -555,7 +555,7 @@ priv fn Out.dest(o: Out, i: u64, temp: u8) -> u8 { let p = o.at[i]; if p >= 16 &
 priv fn Out.keep(mut o: Out, i: u64, reg: u8, float: bool) {
     let p = o.at[i]
     if p < SPILL { return }
-    if float { o.j.m(0xf2, false, 0x0f11, reg, RBX, area(p.to_u64())) } else { o.j.st(RBX, area(p.to_u64()), reg) }
+    if float { o.j.m(FST, reg, RBX, area(p.to_u64())) } else { o.j.st(RBX, area(p.to_u64()), reg) }
 }
 priv fn Out.leave(mut o: Out, cc: u8, snap: u32) { let l = o.way(snap); o.j.jcc(cc, l) }
 /// Each round has the same ways out.
@@ -587,30 +587,38 @@ priv fn Out.table(mut o: Out, r: u32) { o.place(r); o.j.rr(true, X_ADD, RAX, R12
 /// rax = how far from r12 table `r` is. Reading at both together takes the processor less than the address does.
 priv fn Out.place(mut o: Out, r: u32) {
     let p = o.gpr(r, RAX)
-    if !o.newer {
-        if p != RAX { o.j.mov(RAX, p) }
-        o.j.shift(true, 4, RAX, 6)
-        return
-    }
-    // rorx rax, p, 58: a shift by 6 into another register.
-    o.j.b(0xc4); o.j.b(if p >= 8 { 0xc3 } else { 0xe3 }); o.j.b(0xfb); o.j.b(0xf0); o.j.b(0xc0 | p & 7); o.j.b(58)
+    o.j.times_64(p, o.newer)
 }
 
 /// Loads value `i` from `[base + bits]`, whose tag is known.
 priv fn Out.load(mut o: Out, i: u64, base: u8, bits: i64) {
     if o.at[i] == 0 { return }
-    if o.ir[i].t.to_u32() == FLT { let d = o.dest(i, 0); o.j.m(0xf2, false, 0x0f10, d, base, bits); o.keep(i, d, true) }
+    if o.ir[i].t.to_u32() == FLT { let d = o.dest(i, 0); o.j.m(FLD, d, base, bits); o.keep(i, d, true) }
     else { let d = o.dest(i, RAX); o.j.ld(d, base, bits); o.keep(i, d, false) }
 }
 
 /// An instruction on `reg` and what is `d` bytes into list element `e`. Uses rcx and rdx.
-priv fn Out.element(mut o: Out, pre: u8, w: bool, op: u32, reg: u8, e: u32, d: u8) {
+priv fn Out.element(mut o: Out, op: u32, reg: u8, e: u32, d: u8) {
+    let (a, b, at) = o.spot(e, d)
+    if b == NO_REG { o.j.m(op, reg, a, at) } else { o.j.md(op, reg, a, b, d) }
+}
+/// Compares 4 or 8 bytes there with `v`, or stores it.
+priv fn Out.element_is(mut o: Out, w: bool, e: u32, d: u8, v: i64) {
+    let (a, b, at) = o.spot(e, d)
+    if b == NO_REG { o.j.mi(w, X_CMP, a, at, v) } else { o.j.mdi(w, a, b, d, v) }
+}
+priv fn Out.element_set(mut o: Out, w: bool, e: u32, d: u8, v: i64) {
+    let (a, b, at) = o.spot(e, d)
+    if b != NO_REG { o.j.md_set(w, a, b, d, v) } else if w { o.j.sti(a, at, v) } else { o.j.stwi(a, at, v) }
+}
+priv const NO_REG: u8 = 255
+/// Where that is: a register, one to add to it or `NO_REG`, and a distance.
+priv fn Out.spot(mut o: Out, e: u32, d: u8) -> (u8, u8, i64) {
     let x = o.ir[e]
-    if x.op == IR_PUSH { let r = o.gpr(e, RCX); o.j.m(pre, w, op, reg, r, d.to_i64()); return }
+    if x.op == IR_PUSH { return (o.gpr(e, RCX), NO_REG, d.to_i64()) }
     let a = o.gpr(x.a, RCX)
-    if o.ir[x.b].op == IR_K && o.ir[x.b].k < 1 << 30 { o.j.m(pre, w, op, reg, a, o.ir[x.b].k.to_i64() + d.to_i64()); return }
-    let b = o.gpr(x.b, RDX)
-    o.j.md(pre, w, op, reg, a, b, d)
+    if o.ir[x.b].op == IR_K && o.ir[x.b].k < 1 << 30 { return (a, NO_REG, o.ir[x.b].k.to_i64() + d.to_i64()) }
+    (a, o.gpr(x.b, RDX), d.to_i64())
 }
 
 /// Whether the bits of a value with tag `t` are a place in one of the VM's lists.
@@ -630,21 +638,21 @@ priv fn Out.wholes(mut o: Out) {
         let x = o.ir[i]
         let y = o.ir[x.a]
         o.j.bind(l)
-        o.j.r(0, false, 0x0f57, d, d)
+        o.j.r(FZERO, d, d)
         if y.op == IR_ELEM || y.op == IR_PUSH {
-            o.element(0, true, 0x8b, RAX, x.a, 0)
+            o.element(LD, RAX, x.a, 0)
             o.j.mov(RCX, RAX)
             o.j.shift(true, 7, RCX, 47)
             o.j.ri(false, X_CMP, RCX, INT.to_i64() - 16)
             o.leave(CC_NE, x.snap)
             o.j.movi(RCX, ~INT_AT + 1); o.j.rr(true, X_ADD, RAX, RCX)
-            o.j.r(0xf2, true, 0x0f2a, d, RAX)
+            o.j.r(I2F, d, RAX)
         } else {
             let r = o.gpr(y.a, RCX)
             let at = y.b.to_i64() * N_SIZE
             o.j.cmpb(r, at + N_VT, INT)
             o.leave(CC_NE, x.snap)
-            o.j.m(0xf2, true, 0x0f2a, d, r, at + N_VB)
+            o.j.m(I2F, d, r, at + N_VB)
         }
         o.j.jmp(back)
     }
@@ -654,17 +662,17 @@ priv fn Out.unpack(mut o: Out, i: u64) {
     let x = o.ir[i]
     let t = x.t.to_u32()
     if t <= TRUE {
-        o.element(0, true, 0x83, 7, x.a, 0); o.j.b((0xff - t).to_u8())
+        o.element_is(true, x.a, 0, -1 - t.to_i64())
         o.leave(CC_NE, x.snap)
         if o.at[i] != 0 { let d = o.dest(i, RAX); o.j.movi(d, 0); o.keep(i, d, false) }
         return
     }
     if t == FLT {
-        o.element(0, false, 0x81, 7, x.a, 4); o.j.i32((FLOATS >> 32).to_i64() - (1 << 32))
+        o.element_is(false, x.a, 4, (FLOATS >> 32).to_i64() - (1 << 32))
         if x.k == 1 {
             let d = if o.at[i] == 0 { 0 } else { o.dest(i, 0) }
             let back = o.whole_too(CC_AE, i, d)
-            o.element(0xf2, false, 0x0f10, d, x.a, 0)
+            o.element(FLD, d, x.a, 0)
             o.j.bind(back)
             if o.at[i] != 0 { o.keep(i, d, true) }
             return
@@ -672,18 +680,18 @@ priv fn Out.unpack(mut o: Out, i: u64) {
         o.leave(CC_AE, x.snap)
         if o.at[i] == 0 || o.direct(i) { return }
         let d = o.dest(i, 0)
-        o.element(0xf2, false, 0x0f10, d, x.a, 0)
+        o.element(FLD, d, x.a, 0)
         o.keep(i, d, true)
         return
     }
     // The number of an object has 32 bits.
     if by_number(t) {
-        o.element(0, false, 0x81, 7, x.a, 4); o.j.i32((0 - 16 + t.to_i64()) << 15)
+        o.element_is(false, x.a, 4, (0 - 16 + t.to_i64()) << 15)
         o.leave(CC_NE, x.snap)
-        if o.at[i] != 0 { let d = o.dest(i, RAX); o.element(0, false, 0x8b, d, x.a, 0); o.keep(i, d, false) }
+        if o.at[i] != 0 { let d = o.dest(i, RAX); o.element(LDW, d, x.a, 0); o.keep(i, d, false) }
         return
     }
-    o.element(0, true, 0x8b, RAX, x.a, 0)
+    o.element(LD, RAX, x.a, 0)
     o.j.mov(RCX, RAX)
     o.j.shift(true, 7, RCX, 47)
     o.j.ri(false, X_CMP, RCX, t.to_i64() - 16)
@@ -702,24 +710,24 @@ priv fn Out.pack(mut o: Out, x: Ins) {
     let t = y.t.to_u32()
     if y.op == IR_K || t <= TRUE {
         let q = Value { tag: t, bits: y.k }.pack()
-        if fits32(q.to_i64()) { o.element(0, true, 0xc7, 0, x.a, 0); o.j.i32(q.to_i64()) }
-        else { o.j.movi(RAX, q); o.element(0, true, 0x89, RAX, x.a, 0) }
+        if fits32(q.to_i64()) { o.element_set(true, x.a, 0, q.to_i64()) }
+        else { o.j.movi(RAX, q); o.element(ST, RAX, x.a, 0) }
         return
     }
-    if t == FLT { let v = o.xmm(x.b, 0); o.element(0xf2, false, 0x0f11, v, x.a, 0); return }
+    if t == FLT { let v = o.xmm(x.b, 0); o.element(FST, v, x.a, 0); return }
     let v = o.gpr(x.b, RCX)
     o.j.mov(RAX, v)
     if t != INT && !by_number(t) { o.j.shift(true, 4, RAX, 17); o.j.shift(true, 5, RAX, 17) }
     o.j.movi(RDX, if t == INT { INT_AT } else { (0 - 16 + t.to_u64()) << 47 })
     o.j.rr(true, X_ADD, RAX, RDX)
-    o.element(0, true, 0x89, RAX, x.a, 0)
+    o.element(ST, RAX, x.a, 0)
 }
 
 /// Loads constant `y`, tag and all.
 priv fn Out.load_whole(mut o: Out, reg: u8, y: Ins) {
     let l = o.j.label()
     o.whole.push((l, y.k, y.t.to_u64()))
-    o.j.rip(0, 0x0f28, reg, l)
+    o.j.rip(QMOV, reg, l)
 }
 
 /// Stores value `r`'s bits at `[base + d]`.
@@ -735,7 +743,7 @@ priv fn Out.store(mut o: Out, r: u32, base: u8, d: i64) {
         o.j.st(base, d, RAX)
         return
     }
-    if y.t.to_u32() == FLT && y.op != IR_K { let v = o.xmm(r, 0); o.j.m(0xf2, false, 0x0f11, v, base, d) }
+    if y.t.to_u32() == FLT && y.op != IR_K { let v = o.xmm(r, 0); o.j.m(FST, v, base, d) }
     else if y.t.to_u32() > TRUE { let v = o.gpr(r, RAX); o.j.st(base, d, v) }
     else { o.j.movi(RAX, 0); o.j.st(base, d, RAX) }
 }
@@ -769,11 +777,11 @@ priv fn Out.one(mut o: Out, i: u64) {
                 o.j.jcc(CC_E, whole)
                 o.j.mi(false, X_CMP, RBP, slot_at(x.k) + 8, FLT.to_i64())
                 o.leave(CC_NE, x.snap)
-                o.j.m(0xf2, false, 0x0f10, d, RBP, slot_at(x.k))
+                o.j.m(FLD, d, RBP, slot_at(x.k))
                 o.j.jmp(done)
                 o.j.bind(whole)
-                o.j.r(0, false, 0x0f57, d, d)
-                o.j.m(0xf2, true, 0x0f2a, d, RBP, slot_at(x.k))
+                o.j.r(FZERO, d, d)
+                o.j.m(I2F, d, RBP, slot_at(x.k))
                 o.j.bind(done)
                 if o.at[i] != 0 { o.keep(i, d, true) }
                 return
@@ -792,17 +800,17 @@ priv fn Out.one(mut o: Out, i: u64) {
             let short = y.op == IR_K && fits32(y.k.to_i64())
             if a != RAX { o.j.mov(RAX, a) }
             if short {
-                if x.op == IR_MUL { o.j.r(0, true, 0x69, RAX, RAX); o.j.i32(y.k.to_i64()) } else { o.j.ri(true, if x.op == IR_ADD { X_ADD } else { X_SUB }, RAX, y.k.to_i64()) }
+                if x.op == IR_MUL { o.j.times(true, RAX, RAX, y.k.to_i64()) } else { o.j.ri(true, if x.op == IR_ADD { X_ADD } else { X_SUB }, RAX, y.k.to_i64()) }
             } else {
                 let b = o.gpr(x.b, RCX)
-                if x.op == IR_MUL { o.j.r(0, true, 0x0faf, RAX, b) } else { o.j.rr(true, if x.op == IR_ADD { X_ADD } else { X_SUB }, RAX, b) }
+                if x.op == IR_MUL { o.j.r(MULQ, RAX, b) } else { o.j.rr(true, if x.op == IR_ADD { X_ADD } else { X_SUB }, RAX, b) }
             }
             if x.op == IR_MUL {
                 o.leave(CC_O, x.snap)
                 if x.a != x.b && !(y.op == IR_K && y.k.to_i64() > 0) {
                     // 0 * -1 is -0.
                     let fine = o.j.label()
-                    o.j.r(0, true, 0x85, RAX, RAX)
+                    o.j.r(TEST, RAX, RAX)
                     o.j.jcc(CC_NE, fine)
                     let a = o.gpr(x.a, RAX)
                     if a != RAX { o.j.mov(RAX, a) }
@@ -831,7 +839,7 @@ priv fn Out.one(mut o: Out, i: u64) {
             if x.op == IR_SUB && o.ir[x.a].op == IR_K && o.ir[x.a].k == 0 {
                 let b = o.gpr(x.b, RAX)
                 if d != b { o.j.mov(d, b) }
-                o.j.r(0, true, 0xf7, 3, d)
+                o.j.neg(d)
                 o.keep(i, d, false)
                 return
             }
@@ -841,13 +849,13 @@ priv fn Out.one(mut o: Out, i: u64) {
             let wide = o.full[i] || (x.snap != NONE && x.k != 5)
             let imm = if wide { y.k.to_i64() } else { (y.k << 32).to_i64() >> 32 }
             if x.op == IR_ADD && d != a && y.op == IR_K && fits32(imm) { o.j.lea(d, a, imm); o.keep(i, d, false); return }
-            if x.op == IR_ADD && d != a && y.op != IR_K && a != R12 && a != R13 { let b = o.gpr(x.b, RCX); if b != 4 { o.j.mx(0, true, 0x8d, d, a, b, 0); o.keep(i, d, false); return } }
+            if x.op == IR_ADD && d != a && y.op != IR_K && a != R12 && a != R13 { let b = o.gpr(x.b, RCX); if b != 4 { o.j.mx(LEA, d, a, b, 0); o.keep(i, d, false); return } }
             if d != a { o.j.mov(d, a) }
             if y.op == IR_K && fits32(imm) {
-                if x.op == IR_MUL { o.j.r(0, wide, 0x69, d, d); o.j.i32(imm) } else { o.j.ri(wide, if x.op == IR_ADD { X_ADD } else { X_SUB }, d, imm) }
+                if x.op == IR_MUL { o.j.times(wide, d, d, imm) } else { o.j.ri(wide, if x.op == IR_ADD { X_ADD } else { X_SUB }, d, imm) }
             } else {
                 let b = o.gpr(x.b, RCX)
-                if x.op == IR_MUL { o.j.r(0, wide, 0x0faf, d, b) } else { o.j.rr(wide, if x.op == IR_ADD { X_ADD } else { X_SUB }, d, b) }
+                if x.op == IR_MUL { o.j.r(if wide { MULQ } else { MULW }, d, b) } else { o.j.rr(wide, if x.op == IR_ADD { X_ADD } else { X_SUB }, d, b) }
             }
             o.keep(i, d, false)
         }
@@ -856,20 +864,20 @@ priv fn Out.one(mut o: Out, i: u64) {
             let d = o.dest(i, 0)
             if o.direct(i - 1) && x.a == (i - 1).to_u32() { let b = x.b; x.b = x.a; x.a = b }
             let a = o.xmm(x.a, 0)
-            let how: u32 = if x.op == IR_ADD { 0x0f58 } else if x.op == IR_SUB { 0x0f5c } else if x.op == IR_MUL { 0x0f59 } else { 0x0f5e }
+            let how: u32 = if x.op == IR_ADD { FADD } else if x.op == IR_SUB { FSUB } else if x.op == IR_MUL { FMUL } else { FDIV }
             if o.ir[x.b].op == IR_K {
-                if d != a { o.j.r(0, false, 0x0f28, d, a) }
+                if d != a { o.j.r(QMOV, d, a) }
                 let k = o.ir[x.b].k
-                if x.op == IR_DIV && inverse(k) != 0 { k = inverse(k); how = 0x0f59 }
+                if x.op == IR_DIV && inverse(k) != 0 { k = inverse(k); how = FMUL }
                 let l = o.number(k)
-                o.j.rip(0xf2, how, d, l)
+                o.j.rip(how, d, l)
             } else if o.direct(i - 1) && x.b == (i - 1).to_u32() {
-                if d != a { o.j.r(0, false, 0x0f28, d, a) }
-                o.element(0xf2, false, how, d, o.ir[x.b].a, 0)
+                if d != a { o.j.r(QMOV, d, a) }
+                o.element(how, d, o.ir[x.b].a, 0)
             } else {
                 let b = o.xmm(x.b, 1)
-                if d != a { o.j.r(0, false, 0x0f28, d, a) }
-                o.j.r(0xf2, false, how, d, b)
+                if d != a { o.j.r(QMOV, d, a) }
+                o.j.r(how, d, b)
             }
             o.keep(i, d, true)
         }
@@ -882,23 +890,23 @@ priv fn Out.one(mut o: Out, i: u64) {
             let slow = o.j.label(); let done = o.j.label()
             if by != 0 || (o.loose && (k != 0 || (o.at[x.b] >= 16 && o.at[x.b] < 32))) {
                 // a - floor(a / b) * b. That is also what `fmod` gives if b is a power of two from 1 on and a > 0.
-                if !o.loose { o.j.r(0, false, 0x0f57, 1, 1); o.j.r(0x66, false, 0x0f2e, a, 1); o.j.jcc(CC_BE, slow) }
-                o.j.r(0, false, 0x0f28, 1, a)
-                if k == 0 { let b = o.xmm(x.b, 1); o.j.r(0xf2, false, 0x0f5e, 1, b) }
-                else { let l = o.number(if by != 0 { by } else { k }); o.j.rip(0xf2, if by != 0 { 0x0f59 } else { 0x0f5e }, 1, l) }
-                o.j.r(0x66, false, 0x0f3a0b, 1, 1); o.j.b(9)
-                if k == 0 { let b = o.xmm(x.b, 1); o.j.r(0xf2, false, 0x0f59, 1, b) } else { let l = o.number(k); o.j.rip(0xf2, 0x0f59, 1, l) }
-                if d != a { o.j.r(0, false, 0x0f28, d, a) }
-                o.j.r(0xf2, false, 0x0f5c, d, 1)
+                if !o.loose { o.j.r(FZERO, 1, 1); o.j.r(FCMP, a, 1); o.j.jcc(CC_BE, slow) }
+                o.j.r(QMOV, 1, a)
+                if k == 0 { let b = o.xmm(x.b, 1); o.j.r(FDIV, 1, b) }
+                else { let l = o.number(if by != 0 { by } else { k }); o.j.rip(if by != 0 { FMUL } else { FDIV }, 1, l) }
+                o.j.round(1, 1, 9)
+                if k == 0 { let b = o.xmm(x.b, 1); o.j.r(FMUL, 1, b) } else { let l = o.number(k); o.j.rip(FMUL, 1, l) }
+                if d != a { o.j.r(QMOV, d, a) }
+                o.j.r(FSUB, d, 1)
                 if o.loose { o.keep(i, d, true); return }
                 o.j.jmp(done)
             }
             o.j.bind(slow)
             let b = o.xmm(x.b, 1)
-            if b != 1 { o.j.r(0, false, 0x0f28, 1, b) }
-            if a != 0 { o.j.r(0, false, 0x0f28, 0, a) }
-            o.j.far(0xe8, o.modulo)
-            if d != 0 { o.j.r(0, false, 0x0f28, d, 0) }
+            if b != 1 { o.j.r(QMOV, 1, b) }
+            if a != 0 { o.j.r(QMOV, 0, a) }
+            o.j.call_far(o.modulo)
+            if d != 0 { o.j.r(QMOV, d, 0) }
             o.j.bind(done)
             o.keep(i, d, true)
         }
@@ -919,7 +927,7 @@ priv fn Out.one(mut o: Out, i: u64) {
                     o.j.rr(true, X_OR, RDX, RCX)
                     o.j.shift(true, 5, RDX, 32)
                     o.j.jcc(CC_NE, wide)
-                    o.j.r(0, false, 0xf7, 6, RCX)
+                    o.j.div(RCX)
                     o.j.mov(RAX, RDX)
                     o.j.jmp(done)
                     o.j.bind(wide)
@@ -952,10 +960,10 @@ priv fn Out.one(mut o: Out, i: u64) {
                 o.j.shift(true, 5, RDX, 31)
                 o.j.jcc(CC_NE, wide)
                 o.j.movi(RDX, (1u64 << (31 + e)) / by + 1)
-                o.j.r(0, true, 0x0faf, RDX, a)
+                o.j.r(MULQ, RDX, a)
                 o.j.shift(true, 5, RDX, 31 + e)
                 // The rest is what the product is short of `a`: negative first.
-                if mod { o.j.r(0, true, 0x69, RDX, RDX); o.j.i32(by.to_i64()); if d == RDX { o.j.r(0, true, 0xf7, 3, d); o.j.rr(true, X_ADD, d, a) } else { if d != a { o.j.mov(d, a) }; o.j.rr(true, X_SUB, d, RDX) } }
+                if mod { o.j.times(true, RDX, RDX, by.to_i64()); if d == RDX { o.j.neg(d); o.j.rr(true, X_ADD, d, a) } else { if d != a { o.j.mov(d, a) }; o.j.rr(true, X_SUB, d, RDX) } }
                 else if d != RDX { o.j.mov(d, RDX) }
                 o.j.bind(done)
                 o.cold.push((wide, done, by, mod, a, d, if x.k == 1 { x.snap } else { NONE }))
@@ -971,8 +979,8 @@ priv fn Out.one(mut o: Out, i: u64) {
             if o.at[i] == 0 { return }
             let d = o.dest(i, 0)
             let a = o.gpr(x.a, RAX)
-            o.j.r(0, false, 0x0f57, d, d)
-            o.j.r(0xf2, true, 0x0f2a, d, a)
+            o.j.r(FZERO, d, d)
+            o.j.r(I2F, d, a)
             o.keep(i, d, true)
         }
         IR_LT | IR_LE | IR_GT | IR_GE | IR_EQ | IR_NE if x.t.to_u32() == FLT => {
@@ -981,12 +989,12 @@ priv fn Out.one(mut o: Out, i: u64) {
             let a = o.xmm(x.a, 0)
             let b = o.xmm(x.b, 1)
             if op == IR_EQ || op == IR_NE {
-                o.j.r(0x66, false, 0x0f2e, a, b)
+                o.j.r(FCMP, a, b)
                 if x.op == IR_EQ { o.leave(CC_P, x.snap); o.leave(CC_NE, x.snap) }
                 else { let on = o.j.label(); o.j.jcc(CC_P, on); o.leave(CC_E, x.snap); o.j.bind(on) }
                 return
             }
-            if op == IR_LT || op == IR_LE { o.j.r(0x66, false, 0x0f2e, b, a) } else { o.j.r(0x66, false, 0x0f2e, a, b) }
+            if op == IR_LT || op == IR_LE { o.j.r(FCMP, b, a) } else { o.j.r(FCMP, a, b) }
             let yes = if op == IR_LT || op == IR_GT { CC_A } else { CC_AE }
             o.leave(if x.k == 0 { yes ^ 1 } else { yes }, x.snap)
         }
@@ -1035,14 +1043,14 @@ priv fn Out.one(mut o: Out, i: u64) {
             let h = if k == RDX { RCX } else { RDX }
             if o.ir[x.b].op == IR_K { o.j.movi(RDX, hash32(o.ir[x.b].k).to_u64()) } else {
                 o.j.movi(h, 0x9E3779B97F4A7C15)
-                o.j.r(0, true, 0x0faf, RDX, if k == RDX { RCX } else { k })
+                o.j.r(MULQ, RDX, if k == RDX { RCX } else { k })
                 o.j.shift(true, 5, RDX, 32)
             }
             o.table(x.a)
             o.j.main_node(RDX, none)
             let k2 = o.gpr(x.b, RDX)
             o.j.bind(look)
-            o.j.m(0, true, 0x39, k2, RCX, 0)
+            o.j.m(CMPTO, k2, RCX, 0)
             o.j.jcc(CC_NE, step)
             o.j.cmpb(RCX, N_KT, x.k.to_u32())
             o.j.jcc(CC_E, done)
@@ -1074,12 +1082,12 @@ priv fn Out.one(mut o: Out, i: u64) {
                 o.j.lea(RCX, RCX, 1)
             } else { o.j.mov(RCX, k) }
             o.j.movi(RDX, 0x9E3779B97F4A7C15)
-            o.j.r(0, true, 0x0faf, RDX, RCX)
+            o.j.r(MULQ, RDX, RCX)
             o.j.shift(true, 5, RDX, 32)
             o.j.main_node(RDX, none)
             let k2 = o.gpr(x.b, RDX)
             o.j.bind(look)
-            o.j.m(0, true, 0x39, k2, RCX, 0)
+            o.j.m(CMPTO, k2, RCX, 0)
             o.j.jcc(CC_NE, step)
             o.j.cmpb(RCX, N_KT, ty)
             o.j.jcc(CC_NE, step)
@@ -1135,7 +1143,7 @@ priv fn Out.one(mut o: Out, i: u64) {
             o.j.wider(RAX, v, 46)
             o.leave(CC_O, x.snap)
         }
-        IR_META => { o.place(x.a); o.j.md(0, false, 0x81, 7, R12, RAX, T_META.to_u8()); o.j.i32(x.k.to_i64()); o.leave(CC_NE, x.snap) }
+        IR_META => { o.place(x.a); o.j.cmp_md(false, R12, RAX, T_META.to_u8(), x.k.to_i64()); o.leave(CC_NE, x.snap) }
         IR_ARR | IR_ALEN => {
             if o.at[i] == 0 { return }
             // After another one of the same table rax still has its place.
@@ -1143,8 +1151,8 @@ priv fn Out.one(mut o: Out, i: u64) {
             if !o.near[x.a] && !((p.op == IR_ARR || p.op == IR_ALEN) && p.a == x.a && o.at[i - 1] != 0) { o.place(x.a) }
             let d = o.dest(i, RCX)
             // Of a packed list, what is before `n`.
-            if o.packed && x.op == IR_ALEN { o.j.md(0, false, 0x8b, d, R12, RAX, T_N.to_u8()); o.j.shift(true, 4, d, 3) } else {
-                o.j.md(0, true, 0x8b, d, R12, RAX, if x.op == IR_ARR { T_ARR } else { T_LEN }.to_u8())
+            if o.packed && x.op == IR_ALEN { o.j.md(LDW, d, R12, RAX, T_N.to_u8()); o.j.shift(true, 4, d, 3) } else {
+                o.j.md(LD, d, R12, RAX, if x.op == IR_ARR { T_ARR } else { T_LEN }.to_u8())
                 if x.op == IR_ALEN { o.j.shift(true, 4, d, 4) }
             }
             o.keep(i, d, false)
@@ -1163,8 +1171,8 @@ priv fn Out.one(mut o: Out, i: u64) {
             if !o.near[x.a] && !((p.op == IR_ARR || p.op == IR_ALEN) && p.a == x.a && o.at[i - 1] != 0) { o.place(x.a) }
             let y = o.ir[x.b]
             let len = if o.packed { T_N } else { T_LEN }.to_u8()
-            if y.op == IR_K && fits32(y.k.to_i64()) { o.j.md(0, !o.packed, 0x81, 7, R12, RAX, len); o.j.i32(y.k.to_i64()); o.leave(CC_B, x.snap) }
-            else { let b = o.gpr(x.b, RCX); o.j.md(0, !o.packed, 0x3b, b, R12, RAX, len); o.leave(CC_A, x.snap) }
+            if y.op == IR_K && fits32(y.k.to_i64()) { o.j.cmp_md(!o.packed, R12, RAX, len, y.k.to_i64()); o.leave(CC_B, x.snap) }
+            else { let b = o.gpr(x.b, RCX); o.j.md(if o.packed { CMPW } else { CMPQ }, b, R12, RAX, len); o.leave(CC_A, x.snap) }
         }
         IR_OFS => {
             let a = o.gpr(x.a, RCX)
@@ -1173,13 +1181,13 @@ priv fn Out.one(mut o: Out, i: u64) {
             o.j.lea(d, a, -1)
             if x.k == 1 { o.j.shift(true, 4, d, 4); o.keep(i, d, false); return }
             // In bytes, which has to fit.
-            o.j.r(0, true, 0x6b, d, d); o.j.b(if o.packed { 8 } else { 16 })
+            o.j.times8(d, d, if o.packed { 8 } else { 16 })
             o.leave(CC_O, x.snap)
             o.keep(i, d, false)
         }
         IR_THERE if o.ir[x.a].op == IR_NODE || o.ir[x.a].op == IR_HERE => { let r = o.gpr(o.ir[x.a].a, RCX); o.j.cmpb(r, o.ir[x.a].b.to_i64() * N_SIZE + N_VT, NIL); o.leave(CC_E, x.snap) }
-        IR_THERE if o.packed => { o.element(0, true, 0x83, 7, x.a, 0); o.j.b(0xff); o.leave(CC_E, x.snap) }
-        IR_THERE => { o.element(0, false, 0x83, 7, x.a, 8); o.j.b(NIL.to_u8()); o.leave(CC_E, x.snap) }
+        IR_THERE if o.packed => { o.element_is(true, x.a, 0, -1); o.leave(CC_E, x.snap) }
+        IR_THERE => { o.element_is(false, x.a, 8, NIL.to_i64()); o.leave(CC_E, x.snap) }
         IR_PUSH => {
             // As `Table.update_int` does it.
             o.table(x.a)
@@ -1200,7 +1208,7 @@ priv fn Out.one(mut o: Out, i: u64) {
                 o.j.mi(true, X_ADD, RAX, T_LEN, 1)
                 o.j.mov(RDX, RCX)
                 o.j.slot(true, RDX)
-                o.j.m(0, true, 0xc7, 0, RDX, 8); o.j.i32(-1)
+                o.j.sti(RDX, 8, -1)
                 o.j.odd(0x80, 1, T_ODD)
                 o.j.jmp(done)
                 o.j.bind(have)
@@ -1237,7 +1245,7 @@ priv fn Out.one(mut o: Out, i: u64) {
             o.j.ri(true, X_SUB, RCX, 1)
             o.leave(CC_B, out)
             o.j.ld(RDX, RBX, free)
-            o.j.mx(0, false, 0x8b, RDX, RDX, RCX, 2)
+            o.j.mx(LDW, RDX, RDX, RCX, 2)
             o.j.mov(RAX, RDX)
             o.j.shift(true, 4, RAX, 6)
             o.j.rr(true, X_ADD, RAX, R12)
@@ -1246,10 +1254,10 @@ priv fn Out.one(mut o: Out, i: u64) {
             o.j.ld(RCX, RAX, T_CAP)
             o.j.shift(true, 4, RCX, 4)
             o.j.ri(true, X_ADD, RCX, (TAB_COST + nh * NODE_COST).to_i64())
-            o.j.m(0, true, 0x01, RCX, RBX, VM_FRESH)
-            o.j.m(0, false, 0xc6, 0, RAX, T_LIVE); o.j.b(1)
-            o.j.m(0, false, 0x0fb6, RCX, RBX, VM_BORN)
-            o.j.m(0, false, 0x88, RCX, RAX, T_MARK)
+            o.j.m(ADDTO, RCX, RBX, VM_FRESH)
+            o.j.stbi(RAX, T_LIVE, 1)
+            o.j.m(LDB, RCX, RBX, VM_BORN)
+            o.j.m(STB, RCX, RAX, T_MARK)
             if o.at[i] == 0 { return }
             let d = o.dest(i, RDX)
             if d != RDX { o.j.mov(d, RDX) }
@@ -1282,9 +1290,9 @@ priv fn Out.one(mut o: Out, i: u64) {
             if o.at[i] == 0 { return }
             let a = o.gpr(x.a, RAX)
             let d = o.dest(i, RCX)
-            o.j.mx(0, true, 0x8d, RAX, a, a, 1)
+            o.j.mx(LEA, RAX, a, a, 1)
             o.j.ld(RCX, RBX, VM_ENTS)
-            o.j.mx(0, true, 0x8d, RCX, RCX, RAX, 3)
+            o.j.mx(LEA, RCX, RCX, RAX, 3)
             if x.op == IR_SLEN { o.j.ldw(d, RCX, 8) } else { o.j.ld(d, RCX, 0); o.j.rm(true, X_ADD, d, RBX, VM_BLOB) }
             o.keep(i, d, false)
         }
@@ -1300,7 +1308,7 @@ priv fn Out.one(mut o: Out, i: u64) {
             let a = o.gpr(x.a, RCX)
             let b = o.gpr(x.b, RDX)
             let d = o.dest(i, RAX)
-            o.j.md(0, false, 0x0fb6, d, a, b, 0xff)
+            o.j.md(LDB, d, a, b, 0xff)
             // Not the byte but its string.
             if x.t.to_u32() == STR { o.j.ri(false, X_ADD, d, 1) }
             o.keep(i, d, false)
@@ -1342,7 +1350,7 @@ priv fn Out.one(mut o: Out, i: u64) {
             let a = o.gpr(x.a, RCX)
             let b = o.gpr(x.b, RDX)
             let d = o.dest(i, RAX)
-            o.j.mx(0, true, 0x8d, d, a, b, match x.k { 1 => 0, 2 => 1, 4 => 2, _ => 3 })
+            o.j.mx(LEA, d, a, b, match x.k { 1 => 0, 2 => 1, 4 => 2, _ => 3 })
             o.keep(i, d, false)
         }
         IR_PEEK => {
@@ -1367,20 +1375,20 @@ priv fn Out.one(mut o: Out, i: u64) {
             let d = o.dest(i, RAX)
             // With 2^52 + 2^51 added, the low bits are the whole number, if the exponent is still that of 2^52.
             o.j.movi(RDX, 0x4338000000000000)
-            o.j.r(0x66, true, 0x0f6e, 1, RDX)
-            o.j.r(0xf2, false, 0x0f58, 1, a)
-            o.j.r(0x66, true, 0x0f7e, 1, d)
+            o.j.r(G2F, 1, RDX)
+            o.j.r(FADD, 1, a)
+            o.j.r(F2G, 1, d)
             o.j.mov(RDX, d)
             o.j.shift(true, 5, RDX, 52)
             o.j.ri(false, X_CMP, RDX, 0x433)
             o.leave(CC_NE, x.snap)
-            o.j.r(0, true, 0x63, d, d)
+            o.j.r(LDSW, d, d)
             o.keep(i, d, false)
         }
         IR_TRUNC => {
             let a = o.xmm(x.a, 0)
             let d = o.dest(i, RAX)
-            o.j.r(0xf2, true, 0x0f2c, d, a)
+            o.j.r(F2I, d, a)
             // What does not fit is the smallest one.
             o.j.ri(true, X_CMP, d, 1)
             o.leave(CC_O, x.snap)
@@ -1423,7 +1431,7 @@ priv fn Out.one(mut o: Out, i: u64) {
             // What it may change goes where a way out would put it.
             let keep: [bool; 32] = [false; 32]
             for v in 1..i { let p = o.at[v].to_u64(); if p < 32 && p != 0 && o.last[v].to_u64() > i && p != o.at[i].to_u64() && (p >= 16 || p < R12.to_u64()) { keep[p] = true } }
-            for p in 1..32 { if keep[p] { if p < 16 { o.j.st(RBX, area(p), p.to_u8()) } else { o.j.m(0xf2, false, 0x0f11, (p - 16).to_u8(), RBX, area(p)) } } }
+            for p in 1..32 { if keep[p] { if p < 16 { o.j.st(RBX, area(p), p.to_u8()) } else { o.j.m(FST, (p - 16).to_u8(), RBX, area(p)) } } }
             if own {
                 // The first argument on any system.
                 o.j.mov(RDI, RBX)
@@ -1431,40 +1439,40 @@ priv fn Out.one(mut o: Out, i: u64) {
                 o.j.mov(RCX, RDI)
             } else {
             let a = o.xmm(x.a, 0)
-            if x.b != 0 { let b = o.xmm(x.b, 1); if b != 1 { o.j.r(0, false, 0x0f28, 1, b) } }
-            if a != 0 { o.j.r(0, false, 0x0f28, 0, a) }
+            if x.b != 0 { let b = o.xmm(x.b, 1); if b != 1 { o.j.r(QMOV, 1, b) } }
+            if a != 0 { o.j.r(QMOV, 0, a) }
             }
             o.j.movi(RAX, x.k)
-            o.j.r(0, false, 0xff, 2, RAX)
-            for p in 1..32 { if keep[p] { if p < 16 { o.j.ld(p.to_u8(), RBX, area(p)) } else { o.j.m(0xf2, false, 0x0f10, (p - 16).to_u8(), RBX, area(p)) } } }
+            o.j.call(RAX)
+            for p in 1..32 { if keep[p] { if p < 16 { o.j.ld(p.to_u8(), RBX, area(p)) } else { o.j.m(FLD, (p - 16).to_u8(), RBX, area(p)) } } }
             if own {
                 if o.at[i] == 0 { return }
                 let float = x.t.to_u32() == FLT
                 let d = o.dest(i, if float { 0 } else { RAX })
-                if float { o.j.m(0xf2, false, 0x0f10, d, RBX, area(CALL)) } else { o.j.ld(d, RBX, area(CALL)) }
+                if float { o.j.m(FLD, d, RBX, area(CALL)) } else { o.j.ld(d, RBX, area(CALL)) }
                 o.keep(i, d, float)
                 return
             }
             let d = o.dest(i, 0)
-            if d != 0 { o.j.r(0, false, 0x0f28, d, 0) }
+            if d != 0 { o.j.r(QMOV, d, 0) }
             o.keep(i, d, true)
         }
         IR_CARG => {
             let at = area(CALL + (x.k & 255))
             if x.k & 256 != 0 {
                 let v = o.xmm(x.a, 0)
-                o.j.r(0xf2, false, 0x0f5a, 1, v)
-                o.j.m(0xf2, false, 0x0f11, 1, RBX, at)
+                o.j.r(F2S, 1, v)
+                o.j.m(FST, 1, RBX, at)
             } else { o.store(x.a, RBX, at) }
         }
         IR_QUIET => { o.j.mi(true, X_CMP, RBX, area(CALL_BACKS), 0); o.leave(CC_NE, x.snap) }
-        IR_SQRT => { if o.at[i] == 0 { return }; let d = o.dest(i, 0); let a = o.xmm(x.a, 1); o.j.r(0xf2, false, 0x0f51, d, a); o.keep(i, d, true) }
+        IR_SQRT => { if o.at[i] == 0 { return }; let d = o.dest(i, 0); let a = o.xmm(x.a, 1); o.j.r(FSQRT, d, a); o.keep(i, d, true) }
         IR_FLOOR | IR_CEIL => {
             let a = o.xmm(x.a, 0)
-            o.j.r(0, false, 0x0f57, 1, 1)
-            o.j.r(0x66, false, 0x0f3a0b, 1, a); o.j.b(if x.k & 2 != 0 { 11 } else if x.op == IR_FLOOR { 9 } else { 10 })
+            o.j.r(FZERO, 1, 1)
+            o.j.round(1, a, if x.k & 2 != 0 { 11 } else if x.op == IR_FLOOR { 9 } else { 10 })
             let d = o.dest(i, RAX)
-            o.j.r(0xf2, true, 0x0f2c, d, 1)
+            o.j.r(F2I, d, 1)
             // What does not fit comes out as the smallest integer.
             if x.k & 1 != 0 { o.exact(d, x.snap) } else { o.j.ri(true, X_CMP, d, 1); o.leave(CC_O, x.snap) }
             o.keep(i, d, false)
@@ -1475,8 +1483,8 @@ priv fn Out.one(mut o: Out, i: u64) {
             let a = o.gpr(x.a, RAX)
             if a == d { o.j.mov(RCX, a); a = RCX } else { o.j.mov(d, a) }
             // The number itself again if this was not less than 0.
-            o.j.r(0, true, 0xf7, 3, d)
-            o.j.r(0, true, 0x0f48, d, a)
+            o.j.neg(d)
+            o.j.cmov(CC_S, d, a)
             o.keep(i, d, false)
         }
         IR_ABS | IR_NEG => {
@@ -1484,9 +1492,9 @@ priv fn Out.one(mut o: Out, i: u64) {
             let a = o.xmm(x.a, 0)
             let sign = o.number(if x.op == IR_ABS { ~0u64 >> 1 } else { 1 << 63 })
             let d = o.dest(i, 0)
-            if d != a { o.j.r(0, false, 0x0f28, d, a) }
-            o.j.rip(0xf2, 0x0f10, 1, sign)
-            o.j.r(0x66, false, if x.op == IR_ABS { 0x0f54 } else { 0x0f57 }, d, 1)
+            if d != a { o.j.r(QMOV, d, a) }
+            o.j.rip(FLD, 1, sign)
+            o.j.r(if x.op == IR_ABS { FAND } else { FXOR }, d, 1)
             o.keep(i, d, true)
         }
         IR_MAX | IR_MIN if int => {
@@ -1496,14 +1504,14 @@ priv fn Out.one(mut o: Out, i: u64) {
             if a != d && o.ir[x.b].op == IR_K && fits32(o.ir[x.b].k.to_i64()) {
                 o.j.movi(d, o.ir[x.b].k)
                 o.j.ri(true, X_CMP, a, o.ir[x.b].k.to_i64())
-                o.j.r(0, true, if x.op == IR_MAX { 0x0f4f } else { 0x0f4c }, d, a)
+                o.j.cmov(if x.op == IR_MAX { CC_G } else { CC_L }, d, a)
                 o.keep(i, d, false)
                 return
             }
             if a != d { o.j.mov(d, a) }
             let b = o.gpr(x.b, RCX)
             o.j.rr(true, X_CMP, d, b)
-            o.j.r(0, true, if x.op == IR_MAX { 0x0f4c } else { 0x0f4f }, d, b)
+            o.j.cmov(if x.op == IR_MAX { CC_L } else { CC_G }, d, b)
             o.keep(i, d, false)
         }
         IR_MAX | IR_MIN => {
@@ -1513,12 +1521,12 @@ priv fn Out.one(mut o: Out, i: u64) {
             let a = o.xmm(x.a, 0)
             let b = o.xmm(x.b, 1)
             let d = o.dest(i, 0)
-            if d != a { o.j.r(0, false, 0x0f28, d, a) }
+            if d != a { o.j.r(QMOV, d, a) }
             // As LuaJIT: the second unless the first is really more, or less.
-            if x.k == 1 { o.j.r(0xf2, false, if x.op == IR_MAX { 0x0f5f } else { 0x0f5d }, d, b); o.keep(i, d, true); return }
-            if x.op == IR_MAX { o.j.r(0x66, false, 0x0f2e, b, d) } else { o.j.r(0x66, false, 0x0f2e, d, b) }
+            if x.k == 1 { o.j.r(if x.op == IR_MAX { FMAX } else { FMIN }, d, b); o.keep(i, d, true); return }
+            if x.op == IR_MAX { o.j.r(FCMP, b, d) } else { o.j.r(FCMP, d, b) }
             o.j.jcc(CC_BE, first)
-            o.j.r(0, false, 0x0f28, d, b)
+            o.j.r(QMOV, d, b)
             o.j.bind(first)
             o.keep(i, d, true)
         }
@@ -1530,27 +1538,27 @@ priv fn Out.one(mut o: Out, i: u64) {
                 // The same with all 64 bits.
                 if x.k == 74 {
                     if a != RAX { o.j.mov(RAX, a) }
-                    o.j.b(0x48); o.j.b(0x0f); o.j.b(0xc8)
+                    o.j.bswap(true)
                     if d != RAX { o.j.mov(d, RAX) }
                 } else {
                     if a != d { o.j.mov(d, a) }
                     let how: u8 = match x.k & 63 { 5 => 4, 6 => 5, 7 => 7, 8 => 0, _ => 1 }
                     if o.ir[x.b].op == IR_K { o.j.shift(true, how, d, (o.ir[x.b].k & 63).to_u8()) }
-                    else { let b = o.gpr(x.b, RCX); if b != RCX { o.j.mov(RCX, b) }; o.j.r(0, true, 0xd3, how, d) }
+                    else { let b = o.gpr(x.b, RCX); if b != RCX { o.j.mov(RCX, b) }; o.j.shift_cl(true, how, d) }
                 }
                 o.keep(i, d, false)
                 return
             }
             let r = if x.k == 0 { a } else if x.k == 10 { RAX } else { d }
             if a != r { o.j.movw(r, a) }
-            if x.k == 10 { o.j.b(0x0f); o.j.b(0xc8) }
+            if x.k == 10 { o.j.bswap(false) }
             else if x.k != 0 {
                 // lshift, rshift, arshift, rol, ror: the processor also uses the low 5 bits.
                 let how: u8 = match x.k { 5 => 4, 6 => 5, 7 => 7, 8 => 0, _ => 1 }
                 if o.ir[x.b].op == IR_K { o.j.shift(false, how, r, (o.ir[x.b].k & 31).to_u8()) }
-                else { let b = o.gpr(x.b, RCX); if b != RCX { o.j.movw(RCX, b) }; o.j.r(0, false, 0xd3, how, r) }
+                else { let b = o.gpr(x.b, RCX); if b != RCX { o.j.movw(RCX, b) }; o.j.shift_cl(false, how, r) }
             }
-            if o.full[i] { o.j.r(0, true, 0x63, d, r) }
+            if o.full[i] { o.j.r(LDSW, d, r) }
             else if d != r { o.j.movw(d, r) }
             o.keep(i, d, false)
         }
@@ -1567,25 +1575,17 @@ priv fn Out.one(mut o: Out, i: u64) {
         IR_LOAD if o.packed && (o.ir[x.a].op == IR_ELEM || o.ir[x.a].op == IR_PUSH) => o.unpack(i),
         IR_STORE if o.packed && (o.ir[x.a].op == IR_ELEM || o.ir[x.a].op == IR_PUSH) => o.pack(x),
         IR_LOAD if o.ir[x.a].op == IR_ELEM || o.ir[x.a].op == IR_PUSH => {
-            o.element(0, false, 0x83, 7, x.a, 8)
-            o.j.b(x.t)
+            o.element_is(false, x.a, 8, x.t.to_i64())
             o.leave(CC_NE, x.snap)
             if o.at[i] == 0 || o.direct(i) { return }
             if o.near[i] {
                 let a = o.gpr(o.ir[x.a].a, RCX); let b = o.gpr(o.ir[x.a].b, RDX)
-                if !o.newer {
-                    o.j.b(0x48 | (if b >= 8 { 2 } else { 0 }) | (if a >= 8 { 1 } else { 0 })); o.j.b(0x8b)
-                    o.j.b(0x44); o.j.b((b & 7) << 3 | a & 7); o.j.b(0)
-                    o.j.shift(true, 4, RAX, 6)
-                    return
-                }
-                // rorx rax, [a + b], 58: only its place, see `near`.
-                o.j.b(0xc4); o.j.b(0x83 | (if b >= 8 { 0 } else { 0x40 }) | (if a >= 8 { 0 } else { 0x20 })); o.j.b(0xfb); o.j.b(0xf0)
-                o.j.b(0x44); o.j.b((b & 7) << 3 | a & 7); o.j.b(0); o.j.b(58)
+                // Only its place, see `near`.
+                o.j.load_times_64(a, b, o.newer)
                 return
             }
-            if x.t.to_u32() == FLT { let d = o.dest(i, 0); o.element(0xf2, false, 0x0f10, d, x.a, 0); o.keep(i, d, true) }
-            else { let d = o.dest(i, RAX); o.element(0, true, 0x8b, d, x.a, 0); o.keep(i, d, false) }
+            if x.t.to_u32() == FLT { let d = o.dest(i, 0); o.element(FLD, d, x.a, 0); o.keep(i, d, true) }
+            else { let d = o.dest(i, RAX); o.element(LD, d, x.a, 0); o.keep(i, d, false) }
         }
         IR_LOAD => {
             let r = o.gpr(o.ir[x.a].a, RCX)
@@ -1594,28 +1594,27 @@ priv fn Out.one(mut o: Out, i: u64) {
                 let to = if o.at[i] == 0 { 0 } else { o.dest(i, 0) }
                 o.j.cmpb(r, d + N_VT, FLT)
                 let back = o.whole_too(CC_NE, i, to)
-                o.j.m(0xf2, false, 0x0f10, to, r, d + N_VB)
+                o.j.m(FLD, to, r, d + N_VB)
                 o.j.bind(back)
                 if o.at[i] != 0 { o.keep(i, to, true) }
                 return
             }
-            if o.loads_next(i - 1) { o.j.m(0x66, false, 0x81, 7, r, d + N_KT); o.j.b(STR.to_u8()); o.j.b(x.t) } else { o.j.cmpb(r, d + N_VT, x.t.to_u32()) }
+            if o.loads_next(i - 1) { o.j.cmph(r, d + N_KT, STR.to_u8(), x.t) } else { o.j.cmpb(r, d + N_VT, x.t.to_u32()) }
             o.leave(CC_NE, x.snap)
             o.load(i, r, d + N_VB)
         }
         IR_STORE if o.ir[x.a].op == IR_ELEM || o.ir[x.a].op == IR_PUSH => {
             let y = o.ir[x.b]
             if y.op == IR_K {
-                if x.b.to_u64() == o.kept { o.element(0, false, 0x0f11, 15, x.a, 0); return }
+                if x.b.to_u64() == o.kept { o.element(QST, 15, x.a, 0); return }
                 o.load_whole(0, y)
-                o.element(0, false, 0x0f11, 0, x.a, 0)
+                o.element(QST, 0, x.a, 0)
                 return
             }
-            if y.t.to_u32() == FLT && y.op != IR_K { let v = o.xmm(x.b, 0); o.element(0xf2, false, 0x0f11, v, x.a, 0) }
-            else if y.t.to_u32() > TRUE { let v = o.gpr(x.b, RAX); o.element(0, true, 0x89, v, x.a, 0) }
-            else { o.j.movi(RAX, 0); o.element(0, true, 0x89, RAX, x.a, 0) }
-            o.element(0, false, 0xc7, 0, x.a, 8)
-            o.j.i32(y.t.to_i64())
+            if y.t.to_u32() == FLT && y.op != IR_K { let v = o.xmm(x.b, 0); o.element(FST, v, x.a, 0) }
+            else if y.t.to_u32() > TRUE { let v = o.gpr(x.b, RAX); o.element(ST, v, x.a, 0) }
+            else { o.j.movi(RAX, 0); o.element(ST, RAX, x.a, 0) }
+            o.element_set(false, x.a, 8, y.t.to_i64())
         }
         IR_UPAT => {
             if x.a == 0 { if o.took() { o.j.ld(RAX, RBX, area(KEEP + 1)) } else { o.j.mov(RAX, R13) } } else {
@@ -1639,7 +1638,7 @@ priv fn Out.one(mut o: Out, i: u64) {
             o.j.jcc(CC_E, mine)
             o.j.shift(true, 4, RAX, 4)
             // On the stack of another coroutine, which does not run before the loop is left.
-            o.j.r(0, true, 0x69, RCX, RCX); o.j.i32(TH_SIZE)
+            o.j.times(true, RCX, RCX, TH_SIZE)
             o.j.rm(true, X_ADD, RCX, RBX, VM_THRS)
             o.j.rm(true, X_ADD, RAX, RCX, 0)
             o.j.jmp(closed)
@@ -1734,8 +1733,7 @@ priv fn Out.exact(mut o: Out, a: u8, snap: u32) {
 /// rax = rax // `by`, or the rest of that, for a positive `by`; 0 is for what rcx has.
 priv fn Out.floor_div(mut o: Out, by: u64, mod: bool) {
     if by != 0 { o.j.movi(RCX, by) }
-    o.j.b(0x48); o.j.b(0x99)
-    o.j.r(0, true, 0xf7, 7, RCX)
+    o.j.idiv(RCX)
     if mod {
         o.j.mov(RAX, RDX)
         o.j.shift(true, 7, RDX, 63)
@@ -1747,9 +1745,9 @@ priv fn Out.floor_div(mut o: Out, by: u64, mod: bool) {
 priv fn Out.move_to(mut o: Out, to: u8, from: u8) {
     if to == from { return }
     if to < 16 { if from < 16 { o.j.mov(to, from) } else { o.j.ld(to, RBX, area(from.to_u64())) } }
-    else if to < 32 { if from < 32 { o.j.r(0, false, 0x0f28, to - 16, from - 16) } else { o.j.m(0xf2, false, 0x0f10, to - 16, RBX, area(from.to_u64())) } }
+    else if to < 32 { if from < 32 { o.j.r(QMOV, to - 16, from - 16) } else { o.j.m(FLD, to - 16, RBX, area(from.to_u64())) } }
     else if from < 16 { o.j.st(RBX, area(to.to_u64()), from) }
-    else if from < 32 { o.j.m(0xf2, false, 0x0f11, from - 16, RBX, area(to.to_u64())) }
+    else if from < 32 { o.j.m(FST, from - 16, RBX, area(to.to_u64())) }
     else { o.j.ld(RAX, RBX, area(from.to_u64())); o.j.st(RBX, area(to.to_u64()), RAX) }
 }
 
@@ -1784,7 +1782,7 @@ priv fn Out.shuffle(mut o: Out) {
         if x.op != IR_PHI || o.at[x.a] == 0 || o.ir[x.b].op != IR_K { continue }
         o.j.movi(RAX, o.ir[x.b].k)
         let p = o.at[x.a]
-        if p < 16 { o.j.mov(p, RAX) } else if p < 32 { o.j.r(0x66, true, 0x0f6e, p - 16, RAX) } else { o.j.st(RBX, area(p.to_u64()), RAX) }
+        if p < 16 { o.j.mov(p, RAX) } else if p < 32 { o.j.r(G2F, p - 16, RAX) } else { o.j.st(RBX, area(p.to_u64()), RAX) }
     }
 }
 
@@ -2007,7 +2005,7 @@ pub fn Vm.aim_loop(mut vm: Vm, head: u32) -> bool needs { Native } {
         for (at, to) in [(h.lead, vm.jat[head]), (h.top, h.save), (h.out, vm.jat[head])] {
             if at == 0 { continue }
             let j = Asm.new(at.to_u64())
-            j.far(0xe9, to.to_u64())
+            j.jmp_far(to.to_u64())
             if Native.install(vm.jc[0], at.to_u64(), j.buf) == 0 { vm.jit.off = true }
         }
         for t in 0..vm.traces.len() { if vm.traces[t].head == head { vm.cont[t] = h.cont } }
@@ -2018,7 +2016,7 @@ pub fn Vm.aim_loop(mut vm: Vm, head: u32) -> bool needs { Native } {
 fn Vm.put_jump(mut vm: Vm, at: u32, to: u32) needs { Native } {
     if at == 0 { return }
     let j = Asm.new(at.to_u64())
-    if to == 0 { j.gap() } else { j.far(0xe9, to.to_u64()) }
+    if to == 0 { j.gap() } else { j.jmp_far(to.to_u64()) }
     if Native.install(vm.jc[0], at.to_u64(), j.buf) == 0 { vm.jit.off = true }
 }
 /// The loop at `head` runs in the function's code again, which counts its rounds. False if there is no code for that.
@@ -2059,7 +2057,7 @@ fn Vm.redo_loop(mut vm: Vm, fi: u64, head: u32) needs { Native } {
         // It is still the one to use if there is no new code.
         if !vm.traces[k].old || vm.traces[k].head != head || vm.traces[k].code == vm.jat[head] { continue }
         let j = Asm.new(vm.traces[k].code.to_u64())
-        j.far(0xe9, vm.jat[head].to_u64())
+        j.jmp_far(vm.jat[head].to_u64())
         j.finish()
         if Native.install(vm.jc[0], vm.traces[k].code.to_u64(), j.buf) == 0 { vm.jit.off = true }
     }
@@ -2301,7 +2299,7 @@ pub fn Vm.trace_compile(mut vm: Vm) needs { Native } {
                 o.put_slots(vm.tr.snaps[snap])
                 o.give_back()
                 o.put_open(vm.tr.snaps[snap])
-                o.j.far(0xe9, vm.jat[vm.tr.pc].to_u64())
+                o.j.jmp_far(vm.jat[vm.tr.pc].to_u64())
             } else if nested(vm.tr.ir, vm.tr.snaps, snap) && framed(vm.tr.snaps[snap]) {
                 let l = o.way(snap)
                 o.j.jmp(l)
@@ -2353,7 +2351,7 @@ pub fn Vm.trace_compile(mut vm: Vm) needs { Native } {
             // What was recorded after any other return to there will do.
             let to: u64 = if after == pc { o.j.at } else { 0 }
             for t in 0..vm.traces.len() { if to == 0 && vm.traces[t].after == pc && vm.traces[t].head != NONE { to = vm.traces[t].code.to_u64() } }
-            if to != 0 { o.j.far(0xe9, to); continue }
+            if to != 0 { o.j.jmp_far(to); continue }
             let slot = (hits + snap).to_i64() * 4
             o.j.ld(RCX, RBX, VM_SIDE)
             o.j.ldw(RCX, RCX, slot)
@@ -2461,27 +2459,27 @@ pub fn Vm.trace_compile(mut vm: Vm) needs { Native } {
         o.j.movi(RCX, (2 << 40 | (hits + snap).to_u64()) + 1)
         o.j.st(RBX, VM_AREA, RCX)
         o.j.movi(RAX, vm.tr.snaps[snap].pc.to_u64())
-        o.j.far(0xe9, vm.jit.exit)
+        o.j.jmp_far(vm.jit.exit)
     }
     o.j.bind(go)
     let none = o.j.label()
     o.j.ld(RCX, RBX, VM_JAT)
-    o.j.mx(0, false, 0x8b, RCX, RCX, RAX, 2)
+    o.j.mx(LDW, RCX, RCX, RAX, 2)
     o.j.bind(there)
     o.j.test(false, RCX)
     o.j.jcc(CC_E, none)
     o.j.rm(true, X_ADD, RCX, RBX, 0)
-    o.j.r(0, false, 0xff, 4, RCX)
+    o.j.jump(RCX)
     o.j.bind(none)
-    o.j.far(0xe9, vm.jit.exit)
+    o.j.jmp_far(vm.jit.exit)
     o.j.bind(save)
     o.j.ri(true, X_ADD, RAX, 1)
     o.j.st(RBX, area(0), RAX)
     for r in GPRS { o.j.st(RBX, area(r.to_u64()), r) }
-    for r in 2..16 { o.j.m(0xf2, false, 0x0f11, r.to_u8(), RBX, area(r + 16)) }
+    for r in 2..16 { o.j.m(FST, r.to_u8(), RBX, area(r + 16)) }
     o.give_back()
-    o.j.far(0xe9, vm.jit.done)
-    while (o.j.at + o.j.buf.len()) % 16 != 0 { o.j.b(0x90) }
+    o.j.jmp_far(vm.jit.done)
+    o.j.fill(16)
     for i in 0..o.whole.len() { let (l, k, t) = o.whole[i]; o.j.bind(l); o.j.i64(k); o.j.i64(t) }
     for i in 0..o.pool.len() { let (l, k) = o.pool[i]; o.j.bind(l); o.j.i64(k) }
     o.j.finish()
