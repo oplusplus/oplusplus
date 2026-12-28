@@ -872,6 +872,9 @@ static void do_call(Call *c) {
       if (!group) size = align = 8;
 #endif
       if (group && whole) align = even ? 16 : 8;
+#ifdef __APPLE__
+      if (group && whole && w == 'g' && !var) align = 4;
+#endif
       ns = (ns + align - 1) & ~(align - 1);
       memcpy((char *)s + ns, &v, size);
       ns += size;
