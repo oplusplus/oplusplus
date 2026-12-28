@@ -61,6 +61,11 @@ priv fn joins() needs { std.sys.Host } {
     let (a, b, d) = (opp.RCX, opp.RDX, opp.RSI)
     c.j.join = true
     // A value on the stack and its type: one store, and the type is loaded once.
+    c.j.shift(true, 4, opp.RAX, 5); c.j.rm(true, opp.X_ADD, opp.RAX, opp.RBX, 64); c.is("ldr x17, [x19, #64]; adds x8, x17, x8, lsl #5")
+    c.j.mov(opp.RDX, opp.RCX); c.j.shift(true, 4, opp.RDX, 4); c.j.rm(true, opp.X_ADD, opp.RDX, opp.RBX, 64); c.is("ldr x17, [x19, #64]; adds x2, x17, x3, lsl #4")
+    c.j.shift(true, 5, opp.RAX, 5); c.j.rm(true, opp.X_ADD, opp.RAX, opp.RBX, 64); c.is("lsr x8, x8, #5; ldr x17, [x19, #64]; adds x8, x8, x17")
+    c.j.scale(opp.RAX, opp.RCX, 32); c.is("lsl x8, x3, #5"); c.j.scale(opp.RAX, opp.RCX, 44); c.is("mov x17, #44; mul x8, x3, x17")
+    c.j.twice(opp.RCX, 0); c.is("add x3, x3, x3, lsl #32")
     c.j.st(opp.RBP, -16, opp.RCX); c.j.stwi(opp.RBP, -8, 3); c.is("mov x17, #3; stp x3, x17, [x20, #-16]")
     c.j.lea(opp.RAX, opp.RCX, 1); c.j.st(opp.RBP, 32, opp.RAX); c.j.stwi(opp.RBP, 40, 3); c.is("add x8, x3, #1; stp x8, x17, [x20, #32]")
     c.j.st(opp.RBP, 504, opp.RCX); c.j.stwi(opp.RBP, 512, 0); c.is("stp x3, xzr, [x20, #504]")
