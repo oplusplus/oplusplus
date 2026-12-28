@@ -288,8 +288,8 @@ fn Vm.jit_lib(mut vm: Vm, a: Args, op: u32) -> u64 needs { Sys } fails { Throw }
             vm.jit.stale = vm.jit.used != 0
             0
         }
-        // Whether the compiler is on, and whether for a newer processor.
-        1 => vm.ret2(a, Value.bool(!vm.jit.off), Value.bool(Native.newer())),
+        // Whether the compiler is on, whether for a newer processor, and whether for ARM64.
+        1 => vm.ret3(a, Value.bool(!vm.jit.off), Value.bool(Native.newer()), Value.bool(Native.target() & 1 != 0)),
         2 => { let ms = vm.need_int(a, 1)?; let ok = Native.sample(mut vm, std.num.clamp(ms, 0, 1000000).to_u32()); vm.ret(a, Value.bool(ok)) }
         3 => vm.ret(a, Value.obj(THR, vm.cur)),
         4 => { vm.set_field(vm.registry.to_u64(), "samples", v); 0 }
@@ -502,8 +502,8 @@ return {
   on = setter("on", 1), off = setter("off", 0), flush = setter("flush", 2), start = start,
   security = function(what) return ({ prng = 0, strhash = 1, strid = 0, mcode = 1 })[what] end,
   status = function()
-    local on, newer = control.state()
-    local t = { "SSE3", "SSE4.1", newer and "BMI2" or nil }
+    local on, newer, arm = control.state()
+    local t = arm and {} or { "SSE3", "SSE4.1", newer and "BMI2" or nil }
     for i = 1, #names do if opts[names[i]] then t[#t + 1] = names[i] end end
     return on, unpack(t)
   end,
