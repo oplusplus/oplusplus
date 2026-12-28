@@ -1848,6 +1848,14 @@ fn Vm.usual(vm: Vm) -> bool {
     let t = vm.exit_of(i)
     vm.traces[t].head == vm.tr.pc && vm.in_doubt(t, i) && (vm.traces[t].turn == 0 || (vm.traces[t].trial == i + 1 && vm.area[TURNS] <= GOES_ROUND))
 }
+/// Whether the recording is another way through a loop only because an object there has its fields in other places. Made anew, the loop looks for them.
+fn Vm.spread(vm: Vm) -> bool {
+    if !vm.tr.spread || vm.tr.why != "done" || vm.tr.ir[vm.tr.ir.len() - 1].op != IR_LINK { return false }
+    let i = vm.tr.from - 1
+    let t = vm.exit_of(i)
+    let op = vm.traces[t].ir[vm.traces[t].snaps[i - vm.traces[t].hits].at].op
+    vm.traces[t].root && !vm.traces[t].old && vm.traces[t].head == vm.tr.pc && (op == IR_NODE || op == IR_NODES) && vm.versions(vm.tr.pc) < 6
+}
 /// Whether the recorded round went the way for which its loop is no longer to be made.
 fn Vm.is_rare(mut vm: Vm) -> bool {
     for k in 0..vm.rare.len() {
@@ -2093,13 +2101,16 @@ pub fn Vm.trace_end(mut vm: Vm) needs { Native } {
         let i = vm.tr.from - 1
         let t = vm.exit_of(i)
         let usual = vm.usual()
+        let spread = vm.spread()
         if vm.traces[t].trial == i + 1 { vm.put_turn(t, false) }
-        if usual && vm.tr.depth < vm.x.frames.len() && vm.x.frames[vm.tr.depth].kind == K_LUA && vm.x.frames[vm.tr.depth].base.to_u64() == vm.tr.base {
+        if (usual || spread) && vm.tr.depth < vm.x.frames.len() && vm.x.frames[vm.tr.depth].kind == K_LUA && vm.x.frames[vm.tr.depth].base.to_u64() == vm.tr.base {
             let sn = vm.traces[t].snaps[i - vm.traces[t].hits]
             let x = vm.traces[t].ir[sn.at]
             let head = vm.tr.pc
-            vm.rare.retain(|r| r.0 != head)
-            vm.rare.push((head, sn.pc, x.op, x.t.to_u32(), 8))
+            if usual {
+                vm.rare.retain(|r| r.0 != head)
+                vm.rare.push((head, sn.pc, x.op, x.t.to_u32(), 8))
+            }
             vm.traces[t].old = true
             vm.hits[i] = 0 - HOT_EXIT
             vm.redo_loop(vm.tr.depth, vm.tr.pc)
