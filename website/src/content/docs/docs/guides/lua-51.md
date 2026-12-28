@@ -44,5 +44,5 @@ Functions that LuaJIT doesn't have, such as `utf8.char`, are absent, so programs
 - **Large remainders:** `%` of whole numbers from 2^52 on is exact, where Lua 5.1 and LuaJIT round.
 - **Modules written in C** have to be built for Lua 5.5, in these modes too.
 - **LuaJIT's internals:** O++ has its own bytecode and compiler. It can't load LuaJIT's bytecode, `-jv`, `-jdump` and `-bl` are missing, `jit.attach` never reports anything, and the settings of `jit.opt.start` and `-O` have no effect.
-- **On Windows,** `ffi.C` finds what `ucrtbase`, `msvcrt`, `kernel32`, `user32` and `gdi32` export. On processors other than x86-64, C can't call back into Lua.
+- **On Windows,** `ffi.C` finds what `ucrtbase`, `msvcrt`, `kernel32`, `user32` and `gdi32` export. On processors other than x86-64 and ARM64, C can't call back into Lua.
 - **Weak tables:** a value that refers to its own weak key doesn't keep it alive. In LuaJIT it does.
