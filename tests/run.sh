@@ -31,6 +31,7 @@ for b in out/opp out/opp-eager; do timeout 60 $b --lua51 tests/bit.lua 2>&1 | cm
 # What LuaJIT 2.1 prints for each is in a .txt file.
 ln -s "$root/out/opp" "$W/luajit"
 for b in "out/opp --luajit" "out/opp-eager --luajit" "$W/luajit"; do for t in luajit bit ffi cdata callbacks buffer syntax rules nans late late2 old old2; do timeout 60 $b tests/$t.lua 2>&1 | cmp - tests/$t.txt && echo "LuaJIT mode is as LuaJIT" || { echo "FAIL $t.lua with $b"; bad=1; }; done; done
+for b in out/opp out/opp-eager; do timeout 60 $b --luajit tests/carray.lua || { echo "FAIL carray.lua with $b"; bad=1; }; done
 for b in out/opp out/opp-eager; do timeout 60 $b --lua51 tests/lists51.lua || { echo "FAIL lists51.lua with $b"; bad=1; }; done
 "$W/ref/lua" tests/loops.lua > "$W/want" 2>&1 || bad=1
 for b in out/opp out/opp-eager; do timeout 60 $b tests/loops.lua 2>&1 | cmp - "$W/want" && echo "hot loops are as in C Lua" || { echo "FAIL loops.lua with $b"; bad=1; }; done

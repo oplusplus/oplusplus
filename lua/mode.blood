@@ -99,11 +99,14 @@ pub fn Vm.use_mode(mut vm: Vm, mode: Mode) needs { Sys } fails { Throw } {
 fn Vm.ready_str(mut vm: Vm, code: [u8], source: str) -> Value { if code.len() > 0 { vm.str(code) } else { vm.str(source) } }
 /// Runs the compiled `code`, or `source` where there is none.
 fn Vm.run_ready(mut vm: Vm, code: [u8], source: str, name: str) needs { Sys } fails { Throw } {
+    let f = vm.load_ready(code, source, name)?
+    let _ = vm.call(f, [])?
+}
+fn Vm.load_ready(mut vm: Vm, code: [u8], source: str, name: str) -> Value needs { Sys } fails { Throw } {
     let text = std.bytes.Bytes.with_capacity(code.len())
     text.push_bytes(code)
     if code.len() == 0 { text.push_str(source) }
-    let f = vm.load(move text, name, true, true)?
-    let _ = vm.call(f, [])?
+    vm.load(move text, name, true, true)?
 }
 pub fn Vm.use_lua51(mut vm: Vm) needs { Sys } fails { Throw } { vm.use_mode(LUA51)? }
 pub fn Vm.use_luajit(mut vm: Vm) needs { Sys } fails { Throw } { vm.use_mode(LUAJIT)? }
