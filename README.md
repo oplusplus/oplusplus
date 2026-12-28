@@ -222,6 +222,7 @@ The values are the CPU cycles used by PUC Lua 5.5.1 (`-O2`) or LuaJIT 2.1 divide
   hundreds of thousands of those, a program can pause for tens of milliseconds.
 - Each interpreter reserves about 240 MB of address space, not memory, so it does not start under a lower `ulimit -v`. `--no-res` reserves none, except 32 MB once there is machine code, and `--res size` another amount in megabytes; in Blood that is `Vm.with_reserve(bytes)`.
 - Windows and Intel Macs are new, and only have the command. [What differs there](https://oplusplus.org/docs/dev/platforms/).
+- ARM64 is new too: O++ [works there](https://oplusplus.org/docs/dev/platforms/#arm64) on Linux, Windows and Macs, but has to be built from source.
 - `%Z` in `os.date` prints an offset.
 
 ## License
