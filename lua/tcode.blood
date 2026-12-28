@@ -1457,11 +1457,11 @@ priv fn Out.one(mut o: Out, i: u64) {
         IR_FLOOR | IR_CEIL => {
             let a = o.xmm(x.a, 0)
             o.j.r(0, false, 0x0f57, 1, 1)
-            o.j.r(0x66, false, 0x0f3a0b, 1, a); o.j.b(if x.op == IR_FLOOR { 9 } else { 10 })
+            o.j.r(0x66, false, 0x0f3a0b, 1, a); o.j.b(if x.k & 2 != 0 { 11 } else if x.op == IR_FLOOR { 9 } else { 10 })
             let d = o.dest(i, RAX)
             o.j.r(0xf2, true, 0x0f2c, d, 1)
             // What does not fit comes out as the smallest integer.
-            if x.k == 1 { o.exact(d, x.snap) } else { o.j.ri(true, X_CMP, d, 1); o.leave(CC_O, x.snap) }
+            if x.k & 1 != 0 { o.exact(d, x.snap) } else { o.j.ri(true, X_CMP, d, 1); o.leave(CC_O, x.snap) }
             o.keep(i, d, false)
         }
         IR_ABS if int => {
