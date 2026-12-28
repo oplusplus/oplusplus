@@ -35,7 +35,7 @@ jobs:
     if: contains(github.event.head_commit.message, '[speed]')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
-    env: { BASES: 4314738 66b922b }
+    env: { BASES: '' } # commits to compare with, such as '4314738 66b922b'
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }

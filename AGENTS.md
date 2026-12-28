@@ -703,6 +703,10 @@ Started 2026-12-28. The interpreter, C modules, the FFI and callbacks work on AR
 - Blood: `BLOOD_CPU=generic`, as its default wants ARMv8.2. It has no compiler that runs on ARM64 Windows, so that is cross-compiled. It cannot tell the processor at build time: `Native.target() & 1`.
 - Ctrl-C did not stop loops that are only interpreted, on any processor (`-joff`): backwards jumps look at `JC_STOP` now.
 - NaN is written `nan` on ARM64 where x86-64 writes `-nan`, as in C Lua.
+- Speed (2026-12-28, GitHub's `ubuntu-24.04-arm`, tuned builds, 61 benchmarks against LuaJIT's ARM64 compiler): 0.894 to 0.946 (median 0.855 to 0.905), where x86-64 has 1.02; interpreted 0.16, C Lua 5.5 0.19. Two things gave
+  that: a copy and the instruction that overwrites it are one (`Asm.origin`, 1.05x; mandelbrot 1.9x, scimark-sor 1.55x), and `INT_AT`, which lists add to whole numbers, stays in x25 (`Asm.take_int`, 1.01x; fannkuch 1.16x, nsieve-bit 1.14x).
+  Left, furthest behind x86-64's ratio: recursive-ack 0.53, queen 0.56, life 0.65, euler14-bit 0.68, array3d 0.69; looked at the first two: ordinary calls, checks and stores, no single cause. `times` always works out the overflow, also where nobody asks.
+- GitHub's ARM64 machines have different processors (parts 0xd84 and 0xd49; the second took 1.3 times as long for everything), so never compare two runs. `BASES` in the `speed` job builds older commits and measures them in the same run.
 
 ## Goal and working tree
 
