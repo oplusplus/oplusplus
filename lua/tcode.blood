@@ -2,346 +2,23 @@
 /// it is made to where it is last needed. A guard that fails saves the registers there; `Vm.trace_exit` then puts the
 /// stack, the frames and the tables that were never made in order, and the program goes on at that instruction.
 namespace opp
-
 // Places: 0 is none, 1 to 15 a general register, 16 to 31 an xmm one, 40 and up a slot of `area`.
 priv const SPILL: u8 = 40
 priv const SPILLS: u64 = 56
-/// In `Vm.area`: how many rounds loops have left before one is recorded, by their place.
-pub const ROUNDS: u64 = 278
-/// So many rounds that went on, for each `HOT_EXIT` that did not, say that a loop was made for the right way.
-priv const GOES_ROUND: u64 = 50
-/// In `Vm.area`: what `Done.turn` counts.
-pub const TURNS: u64 = 471
-priv const MORE_ROUNDS: u64 = 61
-priv const TRIES: u32 = 4
-/// After how many times a way out gets code of its own.
-pub const HOT_EXIT: u32 = 25
-/// In `Out.outs`: leaving here says nothing about the loop.
-const UNCOUNTED: u32 = 1 << 31
 /// The last two belong to the function around the loop: `area` keeps what they had.
 priv const GPRS: [u8; 9] = [RSI, RDI, R8, R9, R10, R11, R15, R14, R13]
 priv const KEEP: u64 = 36
-
-/// A loop's code: what `trace_exit` needs of it.
-priv const MAX_SIDE: i64 = 100
-/// The stack always has room for 512 slots from a function's first one. Here the last of them start.
-pub const PARTS: u64 = 400
-pub struct Done { pub ir: Vec<Ins>, pub snaps: Vec<Snap>, pub at: Vec<u8>, pub head: u32, pub fails: u32, pub hits: u32, pub root: bool, pub code: u32, pub old: bool, pub past: bool, pub after: u32, pub deep: u8, pub protos: Vec<u32>, pub fixed: Vec<u32>, pub mixed: bool, pub turn: u32, pub trial: u32, pub counted: u64 }
 
 /// The code at `turn` runs each time the first round of a loop went through, and once for a few rounds after it. It does nothing, or counts while `trial` is not 0: one more than the way out in doubt.
 /// `kept` is the value whose copy is in xmm15 all through the loop, or 0. `cold` has divisions that need `floor_div`: where from, where to, by what, whether for the rest, the registers, and the way out for what is not exact as a float. `ways` has the label of each in `outs`,
 /// twice for each snapshot, and `goes` which values are others in the next round. `given` has the registers from `Vm.given`,
 /// `near` is from `Trace.near` and `soon` from `Trace.soon`. `saved` has the value that each register's place in memory has since the last call of a C function, 0 if none. `whole_ones` has loads that find a whole number: where from, where to, which, and its register.
-priv struct Out { j: Asm, ir: Vec<Ins>, at: Vec<u8>, last: Vec<u32>, full: Vec<bool>, outs: Vec<(u32, u32)>, cold: Vec<(u32, u32, u64, bool, u8, u8, u32)>, pool: Vec<(u32, u64)>, whole: Vec<(u32, u64, u64)>, kept: u64, packed: bool, ways: Vec<u32>, goes: Vec<bool>, given: Vec<u8>, near: Vec<bool>, soon: Vec<u32>, saved: [u32; 32], modulo: u64, loose: bool, newer: bool, whole_ones: Vec<(u32, u32, u64, u8)> }
+struct Out { j: Asm, ir: Vec<Ins>, at: Vec<u8>, last: Vec<u32>, full: Vec<bool>, outs: Vec<(u32, u32)>, cold: Vec<(u32, u32, u64, bool, u8, u8, u32)>, pool: Vec<(u32, u64)>, whole: Vec<(u32, u64, u64)>, kept: u64, packed: bool, ways: Vec<u32>, goes: Vec<bool>, given: Vec<u8>, near: Vec<bool>, soon: Vec<u32>, saved: [u32; 32], modulo: u64, loose: bool, newer: bool, whole_ones: Vec<(u32, u32, u64, u8)> }
 
-priv fn area(x: u64) -> i64 { VM_AREA + x.to_i64() * 8 }
+fn area(x: u64) -> i64 { VM_AREA + x.to_i64() * 8 }
 /// 1 / `k` for the bits of a float that is a power of two, or 0: multiplying by that is as exact as dividing.
 fn inverse(k: u64) -> u64 { let e = k >> 52; if k << 12 == 0 && e > 0 && e < 2046 { (2046 - e) << 52 } else { 0 } }
 priv fn slot_at(k: u64) -> i64 { k.to_i64() * 16 - 128 }
-
-/// The values that `x` needs. An element or a node is no value: what uses it needs where the list or the nodes are.
-priv fn Trace.reads(t: Trace, x: Ins) -> [u32; 4] {
-    if x.op == IR_BACK { return [0; 4] }
-    let rs: [u32; 4] = [x.a, if x.op == IR_NODE || x.op == IR_CAP { 0 } else { x.b }, 0, 0]
-    if x.op != IR_LOAD && x.op != IR_STORE && x.op != IR_THERE { return rs }
-    let y = t.ir[x.a]
-    if y.op == IR_NODE || y.op == IR_ELEM || y.op == IR_HERE { rs[2] = y.a }
-    if y.op == IR_ELEM { rs[3] = y.b }
-    rs
-}
-
-/// The values that a snapshot needs.
-priv fn Trace.held(t: Trace, snap: u32) -> Vec<u32> {
-    let rs: Vec<u32> = []
-    for k in 0..t.snaps[snap].slots.len() {
-        let r = t.snaps[snap].slots[k].1
-        if t.ir[r].op != IR_BACK { rs.push(r); continue }
-        rs.push(t.ir[r].a)
-        if t.ir[r].b != 0 { rs.push(t.ir[r].b) }
-    }
-    rs
-}
-
-/// Loops count rounds, an index and its offset in a list. The snapshots do without the first, which is 0 when the loop
-/// ends, and get the second from the third.
-@overflow(wrap)
-fn Trace.thin(mut t: Trace) {
-    let n = t.ir.len()
-    for i in 1..n {
-        let x = t.ir[i]
-        if x.op != IR_NE || x.t.to_u32() != INT || t.ir[x.b].op != IR_K || t.ir[x.b].k != 0 { continue }
-        for k in 0..t.snaps[x.snap].slots.len() { if t.snaps[x.snap].slots[k].1 == x.a { t.snaps[x.snap].slots[k].1 = x.b } }
-    }
-    let loop_at = t.loop_at.to_u64()
-    if loop_at == 0 { return }
-    for p in loop_at..n {
-        // Index i1 = i0 + step becomes i2 in the next round, and offset o0 of i0 becomes o1, which is that of i1.
-        if t.ir[p].op != IR_PHI { continue }
-        let i1 = t.ir[p].a; let i2 = t.ir[p].b
-        let x = t.ir[i1]; let y = t.ir[i2]
-        if x.op != IR_ADD || x.t.to_u32() != INT || y.op != IR_ADD || y.a != i1 || y.b != x.b { continue }
-        let step = t.ir[x.b]
-        if step.op != IR_K && t.sure.len() == 0 { continue }
-        let o0: u32 = 0; let o1: u32 = 0
-        for q in loop_at..n {
-            if t.ir[q].op != IR_PHI { continue }
-            let u = t.ir[t.ir[q].a]; let v = t.ir[t.ir[q].b]
-            if u.op != IR_OFS || u.a != x.a || v.op != IR_ADD || v.a != t.ir[q].a { continue }
-            let by = t.ir[v.b]
-            let fits = if step.op == IR_K { by.op == IR_K && by.k == step.k * t.unit }
-                else { by.op == IR_ADD && t.ir[by.a].op == IR_OFS && t.ir[by.a].a == x.b && t.ir[by.b].op == IR_K && t.ir[by.b].k == t.unit }
-            if fits { o0 = t.ir[q].a; o1 = t.ir[q].b }
-        }
-        if o0 == 0 || o1.to_u64() <= loop_at || i2 < o1 { continue }
-        // Within a list, so that it can't have wrapped.
-        let inside = false
-        for k in 1..loop_at { if t.ir[k].op == IR_BOUND && t.ir[k].b == o0 { inside = true } }
-        if !inside { continue }
-        let other = false
-        for k in loop_at + 1..n { if k != p && k != i2.to_u64() { for r in t.reads(t.ir[k]) { if r != 0 && (r == i1 || r == i2) { other = true } } } }
-        if other { continue }
-        let none = Ins { op: IR_BACK, t: INT.to_u8(), a: o1, b: 0, k: 0, snap: NONE }
-        let same = t.ir.len().to_u32()
-        t.ir.push(none)
-        none.b = x.b
-        t.ir.push(none)
-        none.a = o0
-        t.ir.push(none)
-        for g in loop_at..n {
-            let s = t.ir[g].snap
-            if s == NONE { continue }
-            for k in 0..t.snaps[s].slots.len() {
-                let r = t.snaps[s].slots[k].1
-                if r == i1 { t.snaps[s].slots[k].1 = if g > o1.to_u64() { same } else { same + 2 } }
-                if r == i2 { t.snaps[s].slots[k].1 = same + 1 }
-            }
-        }
-        for k in [p.to_u32(), i2] { t.ir[k].op = IR_NONE; t.ir[k].a = 0; t.ir[k].b = 0 }
-        return
-    }
-}
-
-/// A sum with a constant that only ways out need is left to them.
-fn Trace.late(mut t: Trace) {
-    let n = t.ir.len()
-    let read = Vec.filled<bool>(n, false)
-    for i in 1..n { for r in t.reads(t.ir[i]) { read[r] = true } }
-    let to = Vec.filled<u32>(n, 0)
-    for s in 0..t.snaps.len() {
-        for k in 0..t.snaps[s].slots.len() {
-            let r = t.snaps[s].slots[k].1
-            if r.to_u64() >= n { continue }
-            let x = t.ir[r]
-            if x.op != IR_ADD || x.t.to_u32() != INT || x.k != 0 || read[r] || t.ir[x.b].op != IR_K || !fits32(t.ir[x.b].k.to_i64()) { continue }
-            if to[r] == 0 { to[r] = t.ir.len().to_u32(); t.ir.push(Ins { op: IR_BACK, t: x.t, a: x.a, b: x.b, k: 1, snap: NONE }) }
-            t.snaps[s].slots[k].1 = to[r]
-        }
-    }
-}
-
-/// What `old_arith` needs looked at, but less often: see `Trace.sums`. `rounds` has values that are looked at once for a few
-/// rounds and the bits they may have, `once` those that are looked at before the loop.
-struct Sums { rounds: Vec<(u32, u64)>, once: Vec<u32> }
-
-/// Results that no one needs aren't looked at. And a sum that goes round needs no look at each addition: it is below 2^52
-/// once every 8 rounds or less, and as long as what gets added is below 2^46, four times a round at most, it stays below 2^53.
-/// An addition with `k` = 2 looks at its `b` first, and with 3 at its `a`. A loop where any of that fails is made anew, without this: `go_wide`.
-fn Trace.sums(mut t: Trace, wide: bool) -> Sums {
-    let sums = Sums { rounds: [], once: [] }
-    let n = t.ir.len()
-    let seen = Vec.filled<bool>(n, false)
-    for back in 1..n {
-        let i = n - back
-        let x = t.ir[i]
-        if !seen[i] && x.k == 1 && x.t.to_u32() == INT && (x.op == IR_ADD || x.op == IR_SUB || x.op == IR_MUL) {
-            t.ir[i] = Ins { op: IR_NONE, t: 0, a: 0, b: 0, k: 0, snap: NONE }
-            continue
-        }
-        for r in t.reads(x) { seen[r] = true }
-        if x.snap != NONE { for r in t.held(x.snap) { seen[r] = true } }
-    }
-    if t.loop_at == 0 || wide { return sums }
-    let goes = Vec.filled<bool>(n, false)
-    for i in t.loop_at.to_u64()..n { if t.ir[i].op == IR_PHI { goes[t.ir[i].a] = true } }
-    // The sums that only get numbers below 2^40: which of `rounds` each value on the way is, plus 1.
-    let part = Vec.filled<u64>(n, 0)
-    for pass in 0..2 {
-        for i in t.loop_at.to_u64()..n {
-            let phi = t.ir[i]
-            if phi.op != IR_PHI || phi.t.to_u32() != INT || part[phi.b] != 0 { continue }
-            let chain: Vec<(u32, u32)> = []
-            let at = phi.b
-            let checks = false
-            let most: u64 = 0
-            while at != phi.a && at > t.loop_at && chain.len() < 4 {
-                let x = t.ir[at]
-                if x.t.to_u32() != INT || (x.op != IR_ADD && x.op != IR_SUB) { break }
-                if x.k == 1 { checks = true }
-                let left = x.a == phi.a || (x.b != phi.a && !(x.op == IR_ADD && t.ir[x.b].op == IR_ADD))
-                if !left && x.op == IR_SUB { break }
-                let y = if left { x.b } else { x.a }
-                // One that needs no look has no way out, so it can't be given one for a large number.
-                if x.snap == NONE && t.most(y, 0) > 1 << 46 { break }
-                most = std.num.max(most, t.most(y, 0))
-                chain.push((at, y))
-                at = if left { x.a } else { x.b }
-            }
-            if at != phi.a || !checks || (pass == 0 && most > 1 << 40) { continue }
-            if pass == 0 { for (c, _y) in chain { part[c] = sums.rounds.len() + 1 }; part[phi.a] = sums.rounds.len() + 1 }
-            for (c, y) in chain {
-                let big = t.most(y, 0) > 1 << 46
-                if big && part[y] != 0 { sums.rounds[part[y] - 1].1 = 45; big = false }
-                if big && y < t.loop_at && !goes[y] { sums.once.push(y); big = false }
-                t.ir[c].k = if !big { 0 } else if y == t.ir[c].b { 2 } else { 3 }
-                if !big { t.ir[c].snap = NONE }
-            }
-            sums.rounds.push((phi.a, 52))
-        }
-    }
-    sums
-}
-/// Whether what goes round is the index of a `for` loop.
-fn Trace.counts(t: Trace, phi: Ins) -> bool {
-    let x = t.ir[phi.a]; let y = t.ir[phi.b]
-    if x.op != IR_ADD || x.k != 0 || y.op != IR_ADD || y.a != phi.a || y.b != x.b || t.ir[x.a].op != IR_SLOT { return false }
-    for s in t.index { if s == t.ir[x.a].k { return true } }
-    false
-}
-/// Where a sum has to be looked at anyway, it is made sure that it is below 2^46, `k` = 4: then most of those that build on it
-/// need no look. What goes round a loop may be anything again.
-fn Trace.tighten(mut t: Trace) {
-    if t.big { return }
-    let n = t.ir.len()
-    t.bounds = []
-    let goes = Vec.filled<bool>(n, false)
-    for x in t.ir { if x.op == IR_PHI { goes[x.a] = true } }
-    for i in 1..n {
-        if i == t.loop_at.to_u64() { for p in i..n { if t.ir[p].op == IR_PHI { t.bounds[t.ir[p].a] = if t.counts(t.ir[p]) { 1 << 50 } else { ANY_INT } } } }
-        let x = t.ir[i]
-        if x.k == 1 && x.t.to_u32() == INT && (x.op == IR_ADD || x.op == IR_SUB || x.op == IR_MUL) {
-            if t.reach(x.op, x.a, x.b, 0) <= ANY_INT { t.ir[i].k = 0; t.ir[i].snap = NONE }
-            // Only one of the two can be large: a look at that one, `k` = 5, and the other may be cut to 32 bits.
-            // Before a loop only for one that does not change in it.
-            else if (t.loop_at == 0 || (i < t.loop_at.to_u64() && !goes[x.a] && !goes[x.b])) && x.op != IR_MUL && (t.most(x.a, 0) <= 1 << 50 || (x.op == IR_ADD && t.most(x.b, 0) <= 1 << 50)) {
-                if t.most(x.a, 0) > 1 << 50 { t.ir[i].a = x.b; t.ir[i].b = x.a }
-                t.ir[i].k = 5
-                t.bounds[t.ir[i].b] = 1 << 46
-                t.bounds[i] = t.most(t.ir[i].a, 0) + (1 << 46)
-            }
-            else if x.op != IR_MUL && t.ir[x.a].op != IR_MUL && t.ir[x.b].op != IR_MUL {
-                t.ir[i].k = 4
-                let _ = t.most(i.to_u32(), 0)
-                t.bounds[i] = 1 << 46
-            }
-        }
-        let _ = t.most(i.to_u32(), 0)
-    }
-}
-/// Guards that hardly ever fail go back to where the first of them is, if all that is done again then is without effect: what
-/// comes between is not kept for them. Comparisons go on from where they are. Not in loops, which would keep two of what goes round.
-/// Loads of other types than whole numbers fail more often: `ray` got slower with those.
-fn Trace.share(mut t: Trace) {
-    if t.from == 0 || t.loop_at != 0 { return }
-    let first: u32 = NONE
-    for i in 1..t.ir.len() {
-        let x = t.ir[i]
-        let pure = x.op <= IR_FLOAT || x.op == IR_NODE || x.op == IR_ELEM || (x.op >= IR_SQRT && x.op <= IR_IDIV) || x.op == IR_ARR || x.op == IR_ALEN ||
-            (x.op >= IR_NODES && x.op <= IR_BYTE) || x.op == IR_BIT || x.op == IR_HERE
-        let rare = x.op == IR_CAP || x.op == IR_PROTO || x.op == IR_UPIS || x.op == IR_UPAT || x.op == IR_META || x.op == IR_UP || x.op == IR_NODE || x.op == IR_NODES || x.op == IR_BOUND ||
-            x.op == IR_WITHIN || x.op == IR_AMONG || x.op == IR_THERE || x.op == IR_BASE || x.op == IR_FITS || x.op == IR_OFS || x.op == IR_LEN ||
-            (x.op == IR_FIND && x.k == STR.to_u64() && t.ir[x.b].op == IR_K) ||
-            (x.op == IR_LOAD && x.t.to_u32() == INT) || x.op == IR_ADD || x.op == IR_SUB || x.op == IR_MUL
-        if x.snap == NONE { if !pure && !rare { first = NONE } }
-        else if !rare { if x.op != IR_SLOT { first = NONE } }
-        else if first == NONE { first = x.snap }
-        else { t.ir[i].snap = first }
-    }
-}
-/// Where only the second operand is not needed any more, the result can take its place.
-fn Trace.swap(mut t: Trace, last: Vec<u32>) {
-    let goes = Vec.filled<bool>(t.ir.len(), false)
-    for x in t.ir { if x.op == IR_PHI { goes[x.a] = true } }
-    for i in 1..t.ir.len() {
-        let x = t.ir[i]
-        let either = x.op == IR_AND || x.op == IR_OR || x.op == IR_XOR || (x.op == IR_ADD && x.t.to_u32() == INT && x.snap == NONE)
-        if either && x.a != 0 && x.b != 0 && t.ir[x.b].op != IR_K && last[x.b] == i.to_u32() && last[x.a] != i.to_u32() && !goes[x.a] && !goes[x.b] { t.ir[i].a = x.b; t.ir[i].b = x.a }
-    }
-}
-/// Whether snapshot `s` is for what `Trace.sums` or `Trace.tighten` takes for granted in a loop. What comes after a way out goes on
-/// from there like from any other: it can't be made anew, as it starts with values in registers.
-fn Done.hoped(d: Done, s: u64) -> bool {
-    let at = d.snaps[s].at.to_u64()
-    let x = d.ir[at]
-    (x.op == IR_LOOP && x.snap.to_u64() != s) || ((x.op == IR_ADD || x.op == IR_SUB) && x.t.to_u32() == INT && x.k >= 2 && (x.k < 4 || d.root))
-}
-fn Vm.go_wide(mut vm: Vm, id: u64, fi: u64) needs { Native } {
-    let head = vm.traces[id].head
-    if head == NONE || vm.traces[id].old || vm.x.frames[fi].kind != K_LUA { return }
-    vm.wide.push(head)
-    vm.traces[id].old = true
-    vm.redo_loop(fi, head)
-}
-
-/// Takes out of the snapshots what the stack has anyway and what no one reads before it is set again.
-fn Vm.trim_snaps(mut vm: Vm) {
-    let n = vm.tr.ir.len()
-    let moves = Vec.filled<bool>(n, false)
-    for i in 1..n { if vm.tr.ir[i].op == IR_PHI { moves[vm.tr.ir[i].a] = true } }
-    let at: u32 = NONE
-    let dead: [bool; 256] = [false; 256]
-    for s in 0..vm.tr.snaps.len() {
-        let k = vm.tr.snaps[s].levels.len()
-        let o: u64 = if k == 0 { 0 } else { vm.tr.snaps[s].levels[k - 1].base.to_u64() }
-        if vm.tr.snaps[s].pc != at { at = vm.tr.snaps[s].pc; dead = vm.dead_regs(at.to_u64()) }
-        if vm.tr.ir[vm.tr.snaps[s].at].op == IR_POP { continue }
-        let keep: Vec<(u32, u32)> = []
-        for i in 0..vm.tr.snaps[s].slots.len() {
-            let (slot, r) = vm.tr.snaps[s].slots[i]
-            if vm.tr.ir[r].op == IR_SLOT && vm.tr.ir[r].k == slot.to_u64() && !moves[r] { continue }
-            if slot.to_u64() >= o && slot.to_u64() - o < 256 && dead[slot.to_u64() - o] { continue }
-            keep.push((slot, r))
-        }
-        vm.tr.snaps[s].slots = move keep
-    }
-    let at = vm.tr.loop_at.to_u64()
-    if at == 0 { return }
-    let sub: Vec<u32> = Vec.filled<u32>(at, 0)
-    for i in at..n { let x = vm.tr.ir[i]; if x.op == IR_PHI { sub[x.a] = x.b } }
-    let need = vm.tr.needed(sub, at)
-    for i in at..n { let x = vm.tr.ir[i]; if x.op == IR_PHI && !need[x.a] { vm.tr.ir[i].op = IR_NONE; vm.tr.ir[i].a = 0; vm.tr.ir[i].b = 0 } }
-}
-/// Which registers the code from `pc` on sets without having read them, as far as it goes straight on.
-fn Vm.dead_regs(vm: Vm, pc: u64) -> [bool; 256] {
-    let dead: [bool; 256] = [false; 256]
-    let read: [bool; 256] = [false; 256]
-    for at in pc..std.num.min(pc + 40, vm.code.len()) {
-        let i = vm.code[at]
-        let op = i_op(i)
-        let a = i_a(i).to_u64(); let b = i_rb(i).to_u64(); let c = i_rc(i).to_u64()
-        if op == OP_FORLOOP {
-            // What the loop's body had is gone, whether there is another round or not.
-            for r in a + 3..256 { if !read[r] { dead[r] = true } }
-            return dead
-        }
-        let last = a
-        let rs: [u64; 3] = [256, 256, 256]
-        let sets = true
-        match op {
-            OP_MOVE | OP_GETI | OP_GETFIELD | OP_UNM | OP_NOT | OP_LEN => rs[0] = b,
-            OP_GETTABLE => { rs[0] = b; rs[1] = c }
-            OP_LOADI | OP_LOADF | OP_LOADK | OP_LOADTRUE | OP_LOADFALSE | OP_GETUPVAL | OP_GETTABUP => {}
-            OP_LOADNIL => last = a + b,
-            OP_SELF => { rs[0] = b; last = a + 1 }
-            OP_SETFIELD | OP_SETI => { rs[0] = a; if !i_k(i) { rs[1] = c }; sets = false }
-            OP_SETTABLE => { rs = [a, b, if i_k(i) { 256 } else { c }]; sets = false }
-            OP_SETUPVAL => { rs[0] = a; sets = false }
-            _ => { if op < OP_ADDI || op > OP_SHR { return dead }; rs = reads(i) }
-        }
-        for r in rs { if r < 256 && !dead[r] { read[r] = true } }
-        if sets { for r in a..std.num.min(last + 1, 256) { if !read[r] { dead[r] = true } } }
-    }
-    dead
-}
 
 /// Which tables are loaded from a list only for the instructions right after that, which look for where the table's own list
 /// is and take something from it. All of these leave rax alone: it has the table's place, and a way out gets the number from that.
@@ -441,7 +118,7 @@ priv fn Trace.lives(mut t: Trace, mut last: Vec<u32>, mut full: Vec<bool>) -> st
     ""
 }
 
-priv fn Trace.places(t: Trace, last: Vec<u32>, given: Vec<u8>) -> Option<Vec<u8>> {
+fn Trace.places(t: Trace, last: Vec<u32>, given: Vec<u8>) -> Option<Vec<u8>> {
     let at: Vec<u8> = Vec.filled<u8>(t.ir.len(), 0)
     let taken: Vec<bool> = Vec.filled<bool>(SPILL.to_u64() + SPILLS, false)
     let n = t.ir.len()
@@ -555,7 +232,7 @@ priv fn Out.gpr(mut o: Out, r: u32, temp: u8) -> u8 {
     temp
 }
 /// Where float `k` is, after the code.
-priv fn Out.number(mut o: Out, k: u64) -> u32 {
+fn Out.number(mut o: Out, k: u64) -> u32 {
     for i in 0..o.pool.len() { if o.pool[i].1 == k { return o.pool[i].0 } }
     let l = o.j.label()
     o.pool.push((l, k))
@@ -574,14 +251,14 @@ priv fn Out.xmm(mut o: Out, r: u32, temp: u8) -> u8 {
 }
 /// The register to make value `i` in, and `keep` after that.
 priv fn Out.dest(o: Out, i: u64, temp: u8) -> u8 { let p = o.at[i]; if p >= 16 && p < 32 { p - 16 } else if p < 16 && p != 0 { p } else { temp } }
-priv fn Out.keep(mut o: Out, i: u64, reg: u8, float: bool) {
+fn Out.keep(mut o: Out, i: u64, reg: u8, float: bool) {
     let p = o.at[i]
     if p < SPILL { return }
     if float { o.j.m(FST, reg, RBX, area(p.to_u64())) } else { o.j.st(RBX, area(p.to_u64()), reg) }
 }
 priv fn Out.leave(mut o: Out, cc: u8, snap: u32) { let l = o.way(snap); o.j.jcc(cc, l) }
 /// Each round has the same ways out.
-priv fn Out.way(mut o: Out, which: u32) -> u32 {
+fn Out.way(mut o: Out, which: u32) -> u32 {
     let at = (which & ~UNCOUNTED).to_u64() * 2 + (if which & UNCOUNTED == 0 { 0 } else { 1 })
     if o.ways[at] == NONE { let l = o.j.label(); o.ways[at] = l; o.outs.push((l, which)) }
     o.ways[at]
@@ -605,9 +282,9 @@ priv fn Out.took(o: Out) -> bool { for i in 1..o.at.len() { if o.at[i] == R13 ||
 priv fn Out.give_back(mut o: Out) { if o.took() { o.j.ld(R14, RBX, area(KEEP)); o.j.ld(R13, RBX, area(KEEP + 1)) } }
 
 /// rax = the address of table `r`.
-priv fn Out.table(mut o: Out, r: u32) { o.place(r); o.j.rr(true, X_ADD, RAX, R12) }
+fn Out.table(mut o: Out, r: u32) { o.place(r); o.j.rr(true, X_ADD, RAX, R12) }
 /// rax = how far from r12 table `r` is. Reading at both together takes the processor less than the address does.
-priv fn Out.place(mut o: Out, r: u32) {
+fn Out.place(mut o: Out, r: u32) {
     let p = o.gpr(r, RAX)
     o.j.times_64(p, o.newer)
 }
@@ -620,7 +297,7 @@ priv fn Out.load(mut o: Out, i: u64, base: u8, bits: i64) {
 }
 
 /// An instruction on `reg` and what is `d` bytes into list element `e`. Uses rcx and rdx.
-priv fn Out.element(mut o: Out, op: u32, reg: u8, e: u32, d: u8) {
+fn Out.element(mut o: Out, op: u32, reg: u8, e: u32, d: u8) {
     let (a, b, at) = o.spot(e, d)
     if b == NO_BASE { o.j.m(op, reg, a, at) } else { o.j.md(op, reg, a, b, d) }
 }
@@ -786,7 +463,7 @@ priv fn Out.upval(mut o: Out, x: Ins) {
 }
 
 @overflow(wrap)
-priv fn Out.one(mut o: Out, i: u64) {
+fn Out.one(mut o: Out, i: u64) {
     let x = o.ir[i]
     let int = x.t.to_u32() == INT
     match x.op {
@@ -1810,132 +1487,7 @@ priv fn Out.shuffle(mut o: Out) {
     }
 }
 
-/// Loops with more instructions than this are not unrolled.
-priv const UNROLL: u64 = 48
-/// Whether a recording that stopped for this may well get further another time.
-priv fn for_now(why: str) -> bool { why == "a table was needed" || why == "return" || why == "last round" || why == "new key" || why == "new element" || why == "no such element" }
-
 pub fn round_count(pc: u64) -> i64 { area(ROUNDS + pc % 32) }
-
-/// Whether the loop at `pc` has given `trace_start` reason to stop.
-pub fn Vm.gave_up(vm: Vm, pc: u64) -> bool {
-    for i in 0..vm.tried.len() { if vm.tried[i].0.to_u64() == pc { return vm.tried[i].1 >= TRIES * 4 } }
-    false
-}
-/// Whether to record the loop at `pc` before function `p` has any code, which it then needs to get only once.
-/// Not if there is a loop inside, which has not been hot, or if that was tried.
-pub fn Vm.record_first(vm: Vm, p: u64, pc: u64) -> bool {
-    if vm.hot[p].flags & F_SLOW != 0 { return false }
-    for i in 0..vm.tried.len() { if vm.tried[i].0.to_u64() == pc { return false } }
-    let end = (vm.hot[p].code + vm.hot[p].ncode).to_u64()
-    for at in pc..end {
-        let i = vm.code[at]
-        let op = i_op(i)
-        if (op == OP_JMP || op == OP_FORLOOP || op == OP_TFORLOOP) && i_sbx(i) < 0 { return at.to_i64() + 1 + i_sbx(i) == pc.to_i64() }
-    }
-    false
-}
-/// How many rounds the interpreter does not count for each one that it does, in WebAssembly, more or less.
-pub const SKIPPED: u32 = 6
-/// So many rounds until a loop is recorded in WebAssembly, and so many times that a way out is taken: a new module costs far more there.
-pub const WEB_ROUNDS: u64 = 200
-priv const WEB_EXIT: u32 = 25
-fn Vm.hot_exit(vm: Vm) -> u32 { if vm.jit.web { WEB_EXIT } else { HOT_EXIT } }
-/// The first recording in WebAssembly has to wait for so many rounds of all loops, or so many microseconds: the browser compiles the
-/// recorder itself then, which takes as long as some programs run.
-pub const WEB_FIRST: u64 = 600000
-const WEB_WAIT: i64 = 200000
-/// Microseconds that may be spent on loops' code then, besides `WEB_SHARE` of the time since the start and what such code has saved.
-pub const WEB_PURSE: i64 = 30000
-const WEB_SHARE: i64 = 8
-/// Instructions that a loop's code has to run to save a microsecond.
-const WEB_SAVES: i64 = 1000
-/// Whether there is time for one more recording. `Vm.web_compile` takes the price.
-fn Vm.can_pay(vm: Vm) -> bool needs { Native } {
-    if !vm.jit.web { return true }
-    let time = Native.clock() - vm.jit.since
-    if vm.jit.rounds < WEB_FIRST && time < WEB_WAIT { return false }
-    vm.jit.spent <= WEB_PURSE + time / WEB_SHARE + vm.jit.work / WEB_SAVES
-}
-/// Counts a round of the loop at `pc` of function `p`, for which there is no code. Whether to record it now.
-@overflow(wrap)
-pub fn Vm.round(mut vm: Vm, p: u64, pc: u64) -> bool {
-    vm.jit.rounds += SKIPPED.to_u64() + 1
-    let at = ROUNDS + pc % 32
-    // 0 is a loop that is counted for the first time.
-    if vm.area[at] == 0 { vm.area[at] = WEB_ROUNDS; return false }
-    if vm.area[at] > SKIPPED.to_u64() + 1 { vm.area[at] -= SKIPPED.to_u64() + 1; return false }
-    vm.area[at] = WEB_ROUNDS
-    for q in pc..(vm.hot[p].code + vm.hot[p].ncode).to_u64() {
-        let i = vm.code[q]
-        let op = i_op(i)
-        if (op == OP_JMP || op == OP_FORLOOP || op == OP_TFORLOOP) && q.to_i64() + 1 + i_sbx(i) == pc.to_i64() { return vm.hot[p].flags & F_SLOW == 0 }
-    }
-    false
-}
-/// Records the loop at `pc` from here on.
-pub fn Vm.trace_start(mut vm: Vm, pc: u64, fi: u64) needs { Native } {
-    vm.area[ROUNDS + pc % 32] = if vm.jit.web { WEB_ROUNDS } else { MORE_ROUNDS }
-    if vm.traced(pc) || vm.gave_up(pc) || !vm.can_pay() { return }
-    vm.trace_new(pc, fi)
-}
-/// The one of `traces` that way out `i` is from.
-fn Vm.exit_of(vm: Vm, i: u32) -> u64 {
-    let t = vm.traces.len() - 1
-    while vm.traces[t].hits > i { t -= 1 }
-    t
-}
-/// How many loops were made for `head`, one after another.
-fn Vm.versions(vm: Vm, head: u32) -> u64 {
-    let n: u64 = 0
-    for t in vm.traces { if t.root && t.head == head { n += 1 } }
-    n
-}
-/// Whether way out `i` is a condition that fails in the first round of a loop, so that most rounds may go another way than the one it was made for.
-fn Vm.in_doubt(vm: Vm, t: u64, i: u32) -> bool {
-    if !vm.traces[t].root || vm.traces[t].old || vm.versions(vm.traces[t].head) >= 3 { return false }
-    let at = vm.traces[t].snaps[i - vm.traces[t].hits].at.to_u64()
-    for k in 1..at { if vm.traces[t].ir[k].op == IR_LOOP { return false } }
-    if vm.traces[t].ir[vm.traces[t].ir.len() - 1].op == IR_LINK { return false }
-    let x = vm.traces[t].ir[at]
-    let ty = x.t.to_u32()
-    // A list that was filled when the loop was recorded, and gets new values in the same places since then.
-    x.op == IR_PUSH || (x.op == IR_LOAD && (ty == NIL || ty == TRUE || ty == FALSE)) || (x.op >= IR_LT && x.op <= IR_NE && ty != 0)
-}
-/// Whether the recording is just another way through a loop, and most rounds go that way: then the loop should. The first round runs again each
-/// time a later one has left, so that it often fails does not say that. See `Vm.put_turn`.
-fn Vm.usual(vm: Vm) -> bool {
-    if vm.tr.why != "done" || vm.tr.ir[vm.tr.ir.len() - 1].op != IR_LINK { return false }
-    let i = vm.tr.from - 1
-    let t = vm.exit_of(i)
-    vm.traces[t].head == vm.tr.pc && vm.in_doubt(t, i) && (vm.traces[t].turn == 0 || (vm.traces[t].trial == i + 1 && vm.area[TURNS] <= GOES_ROUND))
-}
-/// Whether the recording is another way through a loop only because an object there has its fields in other places. Made anew, the loop looks for them.
-fn Vm.spread(vm: Vm) -> bool {
-    if !vm.tr.spread || vm.tr.why != "done" || vm.tr.ir[vm.tr.ir.len() - 1].op != IR_LINK { return false }
-    let i = vm.tr.from - 1
-    let t = vm.exit_of(i)
-    let op = vm.traces[t].ir[vm.traces[t].snaps[i - vm.traces[t].hits].at].op
-    vm.traces[t].root && !vm.traces[t].old && vm.traces[t].head == vm.tr.pc && (op == IR_NODE || op == IR_NODES) && vm.versions(vm.tr.pc) < 6
-}
-/// Whether the recorded round went the way for which its loop is no longer to be made.
-fn Vm.is_rare(mut vm: Vm) -> bool {
-    for k in 0..vm.rare.len() {
-        let (head, pc, op, ty, tries) = vm.rare[k]
-        if head != vm.tr.head || tries == 0 { continue }
-        for i in 1..vm.tr.ir.len() {
-            let x = vm.tr.ir[i]
-            if x.op == IR_LOOP { break }
-            if x.op == op && x.t.to_u32() == ty && x.snap != NONE && vm.tr.snaps[x.snap].pc == pc {
-                vm.rare[k].4 = tries - 1
-                // Not the same number each time: every second round may go this way.
-                vm.area[ROUNDS + head.to_u64() % 32] = 1 + (tries % 3).to_u64()
-                return true
-            }
-        }
-    }
-    false
-}
 /// From now on, or no longer, the loop counts what did not leave in its first round. There is one counter.
 fn Vm.put_turn(mut vm: Vm, t: u64, on: bool) needs { Native } {
     let at = vm.traces[t].turn.to_u64()
@@ -1944,127 +1496,6 @@ fn Vm.put_turn(mut vm: Vm, t: u64, on: bool) needs { Native } {
     if Native.install(vm.jc[0], at, j.buf) == 0 { vm.jit.off = true }
     vm.area[TURNS] = 0
     if !on { vm.traces[t].trial = 0 }
-}
-/// Load `s` of `traces[t]` found another kind of number, or something else. Whether that is news: from now on it, and those that are
-/// only wanted as floats, take whole numbers as such.
-fn Vm.mix(mut vm: Vm, t: u64, s: u64) -> bool {
-    let n = vm.mixed.len()
-    let head = vm.traces[t].head
-    vm.mix_at(head)
-    vm.mix_at(vm.traces[t].snaps[s].pc)
-    for k in 1..vm.traces[t].ir.len() {
-        let x = vm.traces[t].ir[k]
-        if x.op != IR_FLOAT || vm.traces[t].ir[x.a].op != IR_LOAD { continue }
-        let snap = vm.traces[t].ir[x.a].snap
-        if snap != NONE { vm.mix_at(vm.traces[t].snaps[snap].pc) }
-    }
-    vm.mixed.len() > n
-}
-fn Vm.mix_at(mut vm: Vm, pc: u32) {
-    for p in vm.mixed { if p == pc { return } }
-    vm.mixed.push(pc)
-}
-/// Whether loop `n` >> 16 was left at snapshot `n` & 0xffff once more because a variable has no table or C data as when it was
-/// recorded, and that often enough to start over. Only for ways out that make something, as others count themselves.
-@overflow(wrap)
-fn Vm.other_type(mut vm: Vm, n: u64) -> bool {
-    let id = n >> 16
-    if !vm.traces[id].root || vm.traces[id].old || vm.traces[id].head == NONE { return false }
-    let x = vm.traces[id].ir[vm.traces[id].snaps[n & 0xffff].at]
-    if x.op != IR_SLOT || (x.t.to_u32() != TAB && x.t.to_u32() != UDATA) || vm.versions(vm.traces[id].head) >= 3 { return false }
-    let i = vm.traces[id].hits.to_u64() + (n & 0xffff)
-    vm.hits[i] += 1
-    vm.hits[i] == 0
-}
-/// Records what comes after way out `i`, which is often taken.
-@overflow(wrap)
-pub fn Vm.trace_side(mut vm: Vm, i: u32, fi: u64) needs { Native } {
-    let t = vm.exit_of(i)
-    if vm.side[i] != 0 || vm.traces[t].head == NONE || vm.traces.len() > 1000 || vm.traces[t].deep > 8 { return }
-    // A loop with many ways through it branches again at each new one (LuaJIT's maxside).
-    let head = vm.traces[t].head
-    let ways: i64 = 0
-    for j in 0..vm.traces.len() { if vm.traces[j].head == head { ways += 1i64 } }
-    if ways > MAX_SIDE { return }
-    if !vm.can_pay() { vm.hits[i] = 0 - vm.hot_exit(); return }
-    let s = i - vm.traces[t].hits
-    let pc = vm.traces[t].snaps[s].pc
-    let guard = vm.traces[t].ir[vm.traces[t].snaps[s].at].op
-    let ty = vm.traces[t].ir[vm.traces[t].snaps[s].at].t.to_u32()
-    let rhs = vm.traces[t].ir[vm.traces[t].snaps[s].at].b
-    let past = (guard == IR_BOUND || guard == IR_WITHIN) && vm.traces[t].ir[vm.traces[t].snaps[s].at].k == 1
-    let other = past || guard == IR_CAP || guard == IR_UPIS || (guard == IR_EQ && vm.traces[t].ir[rhs].op == IR_K && vm.traces[t].ir[rhs].t.to_u32() == FN)
-    if past { vm.traces[t].past = true }
-    if guard == IR_EQ && other && vm.traces[t].ir[rhs].op == IR_K && vm.traces[t].ir[rhs].t.to_u32() == FN {
-        let p = vm.clos[vm.traces[t].ir[rhs].k].proto
-        if p < NATIVE {
-            vm.hot[p].flags |= F_ANEW
-            let c = vm.traces[t].ir[rhs].k
-            for n in 0..vm.clos[c].up.len() { let u = vm.clos[c].up[n]; vm.note_up(p, n.to_u32(), u) }
-        }
-    }
-    if guard == IR_CAP {
-        let cl = vm.x.frames[fi].cl
-        for k in 1..vm.traces[t].ir.len() {
-            let x = vm.traces[t].ir[k]
-            if x.op != IR_CAP { continue }
-            let p = vm.clos[cl].proto
-            vm.note_up(p, x.b - 1, x.k.to_u32())
-            if x.b <= vm.clos[cl].up.len().to_u32() { let u = vm.clos[cl].up[x.b - 1]; vm.note_up(p, x.b - 1, u) }
-        }
-    }
-    if vm.traces[t].hoped(s.to_u64()) { vm.go_wide(t, fi); return }
-    let now_mixed = guard == IR_LOAD && (ty == INT || ty == FLT) && vm.mode.old && vm.mix(t, s.to_u64())
-    if now_mixed && vm.traces[t].root && !vm.traces[t].old && vm.versions(vm.traces[t].head) < 10 {
-        vm.traces[t].old = true
-        vm.hits[i] = 0 - vm.hot_exit()
-        vm.redo_loop(fi, vm.traces[t].head)
-        return
-    }
-    if vm.traces[t].root && !vm.traces[t].old && (other || (guard == IR_SLOT || guard == IR_LOAD) && ty == INT || guard == IR_SLOT && (ty == TAB || ty == UDATA)) {
-        // Integers have probably become floats, a function was made anew, or a variable has C data for a table: that is likely to stay, so start over,
-        // unless that was tried.
-        // A function made anew each time may come round often. A list that fills is no reason to start over for long: the
-        // next one that is made starts small again.
-        if vm.versions(vm.traces[t].head) < (if other && guard != IR_CAP { 30u64 } else { 3 }) {
-            vm.traces[t].old = true
-            vm.hits[i] = 0 - vm.hot_exit()
-            vm.redo_loop(fi, vm.traces[t].head)
-            return
-        }
-    }
-    if vm.traces[t].turn != 0 && vm.traces[t].counted >> (s & 63) & 1 == 0 && vm.in_doubt(t, i) {
-        // Its rounds are counted first, until this way was taken as often again. Once for each way, or two could wait for each other for ever.
-        vm.traces[t].counted |= 1u64 << (s & 63)
-        for k in 0..vm.traces.len() { if vm.traces[k].trial != 0 { vm.put_turn(k, false) } }
-        vm.put_turn(t, true)
-        vm.traces[t].trial = i + 1
-        vm.hits[i] = 0 - vm.hot_exit()
-        return
-    }
-    let calls = vm.traces[t].snaps[s].levels.len() > 0
-    vm.trace_new(if calls { vm.traces[t].snaps[s].levels[0].pc.to_u64() } else { pc.to_u64() }, fi)
-    vm.tr.from = i + 1
-    if calls {
-        vm.tr.nested = true
-        vm.tr.levels = vm.traces[t].snaps[s].levels.clone()
-        vm.tr.protos = vm.traces[t].protos.clone()
-    }
-    vm.tr.mixed = vm.mode.old && (now_mixed || vm.traces[t].mixed)
-    vm.tr.open = vm.traces[t].snaps[s].open
-    // What the loop has not made comes in parts, see `bare`.
-    if bare(vm.traces[t].ir, vm.traces[t].snaps, s) {
-        let made: Vec<(u32, u32)> = []
-        let limit = vm.traces[t].snaps[s].at
-        let all = parts(vm.traces[t].ir, vm.traces[t].snaps, s)
-        for n in 0..vm.traces[t].snaps[s].slots.len() {
-            let (slot, r) = vm.traces[t].snaps[s].slots[n]
-            if unmade(vm.traces[t].ir[r].op) { let c = vm.again(t, limit, r, all, mut made); vm.tr.set(slot.to_u64(), c); vm.tr.brought.push((slot, c)) }
-        }
-        vm.tr.first = vm.tr.ir.len()
-    }
-    // A variable has another type now, which it probably keeps.
-    vm.tr.own = !calls && guard == IR_SLOT && pc == vm.traces[t].head && vm.side_tries[i] == 0
 }
 /// Has the function's code at loop `head` go to the loop's own code. False if there is no code with that loop.
 pub fn Vm.aim_loop(mut vm: Vm, head: u32) -> bool needs { Native } {
@@ -2109,174 +1540,6 @@ fn Vm.pass_loop(mut vm: Vm, head: u32) -> bool needs { Native } {
     if !any || !vm.free_loop(head) { return false }
     for k in 0..vm.heads.len() { let h = vm.heads[k]; if h.pc == head { vm.put_jump(h.top, h.past) } }
     true
-}
-pub fn Vm.forget_heads(mut vm: Vm, p: u64) {
-    let h = vm.hot[p]
-    vm.heads.retain(|w| w.pc < h.code || w.pc >= h.code + h.ncode)
-}
-/// The function of frame `fi` gets new code, and what goes to earlier versions of its loop at `head` now goes there.
-fn Vm.redo_loop(mut vm: Vm, fi: u64, head: u32) needs { Native } {
-    let f = vm.x.frames[fi]
-    let p = vm.clos[f.cl].proto.to_u64()
-    if vm.jit.web {
-        // The interpreter counts its rounds again.
-        if !vm.traced(head.to_u64()) { vm.jat[head] = 0 }
-        else { for t in 0..vm.traces.len() { if vm.traces[t].root && !vm.traces[t].old && vm.traces[t].head == head { let ties = vm.ties_of(p); vm.keep_trace(ties, t) } } }
-        return
-    }
-    // If its own code did not last, variables probably have other types now, which the function's code does not expect either.
-    if !vm.traced(head.to_u64()) {
-        if !(if vm.gave_up(head.to_u64()) { vm.pass_loop(head) } else { vm.free_loop(head) }) { vm.jit_compile(p, f.base.to_u64(), f.cl.to_u64(), true) }
-    } else if !vm.aim_loop(head) { vm.jit_compile(p, f.base.to_u64(), f.cl.to_u64(), true) }
-    else { for t in 0..vm.traces.len() { if vm.traces[t].root && !vm.traces[t].old && vm.traces[t].head == head { let ties = vm.ties_of(p); vm.keep_trace(ties, t) } } }
-    if vm.jat[head] == 0 { return }
-    for k in 0..vm.traces.len() {
-        // It is still the one to use if there is no new code.
-        if !vm.traces[k].old || vm.traces[k].head != head || vm.traces[k].code == vm.jat[head] { continue }
-        let j = Asm.new(vm.traces[k].code.to_u64(), vm.jit.arm)
-        j.jmp_far(vm.jat[head].to_u64())
-        let _ = j.finish()
-        if Native.install(vm.jc[0], vm.traces[k].code.to_u64(), j.buf) == 0 { vm.jit.off = true }
-    }
-}
-fn Vm.trace_new(mut vm: Vm, pc: u64, fi: u64) {
-    vm.tr = Trace.new()
-    if vm.t.packed { vm.tr.unit = 8 }
-    vm.tr.ir.push(Ins { op: IR_NONE, t: 0, a: 0, b: 0, k: 0, snap: NONE })
-    vm.tr.on = true
-    vm.tr.head = pc.to_u32()
-    vm.tr.base = vm.x.frames[fi].base.to_u64()
-    vm.tr.depth = fi
-    if !vm.mode.old || vm.x.frames[fi].kind != K_LUA { return }
-    let h = vm.hot[vm.clos[vm.x.frames[fi].cl].proto]
-    vm.tr.old = h.flags & F_OLD != 0
-    for p in vm.mixed { if p == vm.tr.head { vm.tr.mixed = true } }
-    for (head, slot) in vm.floats {
-        if !vm.tr.old || head != vm.tr.head { continue }
-        vm.tr.floats.push(slot)
-        let v = vm.at(vm.tr.base + slot)
-        if v.tag == INT { vm.put(vm.tr.base + slot, Value.float(v.as_int().to_f64())) }
-    }
-    for q in pc..std.num.min((h.code + h.ncode).to_u64(), pc + 2000) {
-        let i = vm.code[q]
-        if i_op(i) == OP_FORLOOP && q.to_i64() + 1 + i_sbx(i) <= pc.to_i64() { vm.tr.index.push(i_a(i).to_u64() + 2) }
-    }
-}
-/// The recording is over: its function gets new code, which goes to the loop's own, or no longer counts its rounds.
-@inline(never)
-@overflow(wrap)
-pub fn Vm.trace_end(mut vm: Vm) needs { Native } {
-    if vm.tr.from != 0 && vm.tr.from.to_u64() <= vm.hits.len() {
-        let i = vm.tr.from - 1
-        let t = vm.exit_of(i)
-        let usual = vm.usual()
-        let spread = vm.spread()
-        if vm.traces[t].trial == i + 1 { vm.put_turn(t, false) }
-        if (usual || spread) && vm.tr.depth < vm.x.frames.len() && vm.x.frames[vm.tr.depth].kind == K_LUA && vm.x.frames[vm.tr.depth].base.to_u64() == vm.tr.base {
-            let sn = vm.traces[t].snaps[i - vm.traces[t].hits]
-            let x = vm.traces[t].ir[sn.at]
-            let head = vm.tr.pc
-            if usual {
-                vm.rare.retain(|r| r.0 != head)
-                vm.rare.push((head, sn.pc, x.op, x.t.to_u32(), 8))
-            }
-            vm.traces[t].old = true
-            vm.hits[i] = 0 - vm.hot_exit()
-            vm.redo_loop(vm.tr.depth, vm.tr.pc)
-            return
-        }
-    }
-    if vm.tr.from == 0 && vm.tr.why == "done" && vm.is_rare() { return }
-    if vm.tr.why == "done" { vm.trace_compile() }
-    for p in vm.tr.need { vm.real.push(p) }
-    if vm.tr.from != 0 {
-        let i = vm.tr.from - 1
-        if i.to_u64() >= vm.side.len() { return }
-        if vm.side[i] == 0 {
-            // What comes after leaves the function, or a list was full, if that is why this way was taken: that will not change.
-            // Another list may have been full just this time: once more, much later.
-            let t = vm.exit_of(i)
-            let full = vm.tr.why == "no room" && vm.traces[t].ir[vm.traces[t].snaps[i - vm.traces[t].hits].at].op == IR_PUSH
-            vm.side_tries[i] = if vm.tr.why == "return" || full { TRIES.to_u8() } else if vm.tr.why == "no room" { std.num.max(vm.side_tries[i] + 1, TRIES.to_u8() - 1) } else { vm.side_tries[i] + 1 }
-            vm.hits[i] = if vm.side_tries[i] < TRIES { 0 - (vm.hot_exit() << vm.side_tries[i]) } else { 1 << 31 }
-        } else if vm.tr.depth < vm.x.frames.len() {
-            let f = vm.x.frames[vm.tr.depth]
-            if f.kind == K_LUA {
-                let ties = vm.ties_of(vm.clos[f.cl].proto.to_u64())
-                vm.keep_trace(ties, vm.traces.len() - 1)
-            }
-        }
-        return
-    }
-    let pc = vm.tr.head.to_u64()
-    if vm.tr.lost != NONE.to_u64() {
-        let one = (vm.tr.head, vm.tr.lost)
-        vm.floats.push(one)
-        if vm.tr.floats.len() < 8 { return }
-    }
-    if !vm.traced(pc) {
-        let k: u64 = 0
-        while k < vm.tried.len() && vm.tried[k].0.to_u64() != pc { k += 1 }
-        if k == vm.tried.len() { vm.tried.push((vm.tr.head, 0)) }
-        // A loop with a long one inside hardly ever gets better. One that just ended may go on for longer next time.
-        vm.tried[k].1 += if vm.tr.why == "a long loop inside" { 8 } else if for_now(vm.tr.why) { 1 } else { 4 }
-        // Longer until each next time.
-        if vm.tried[k].1 < TRIES * 4 { vm.area[ROUNDS + pc % 32] = (if vm.jit.web { WEB_ROUNDS } else { MORE_ROUNDS }) << std.num.min(vm.tried[k].1.to_u64() / 2, 8); return }
-    }
-    if vm.tr.depth >= vm.x.frames.len() { return }
-    let f = vm.x.frames[vm.tr.depth]
-    if f.kind != K_LUA || f.base.to_u64() != vm.tr.base { return }
-    vm.tried.retain(|t| t.0.to_u64() != pc || t.1 >= TRIES * 4)
-    vm.hot[vm.clos[f.cl].proto].heat = vm.jit.heat
-    vm.redo_loop(vm.tr.depth, vm.tr.head)
-}
-/// The code of a function is gone.
-pub fn Vm.forget_loops(mut vm: Vm, p: u32) {
-    let h = vm.hot[p]
-    let k: u64 = 0
-    while k < vm.tried.len() {
-        if vm.tried[k].0 >= h.code && vm.tried[k].0 < h.code + h.ncode { vm.tried[k] = vm.tried[vm.tried.len() - 1]; vm.tried.truncate(vm.tried.len() - 1) } else { k += 1 }
-    }
-    vm.forget_heads(p.to_u64())
-    vm.wide.retain(|w| w < h.code || w >= h.code + h.ncode)
-    vm.floats.retain(|w| w.0 < h.code || w.0 >= h.code + h.ncode)
-    vm.mixed.retain(|w| w < h.code || w >= h.code + h.ncode)
-    vm.rare.retain(|w| w.0 < h.code || w.0 >= h.code + h.ncode)
-    vm.real.retain(|w| w / 16 < h.code || w / 16 >= h.code + h.ncode)
-    vm.backs.retain(|w| w.0 < h.code.to_u64() || w.0 >= (h.code + h.ncode).to_u64())
-    for i in 0..vm.traces.len() { if vm.traces[i].head >= h.code && vm.traces[i].head < h.code + h.ncode { vm.jat[vm.traces[i].head] = 0; vm.traces[i].head = NONE } }
-}
-
-/// The functions whose code is in the loops of `p` live as long as that does.
-pub fn Vm.keep_traced(mut vm: Vm, p: u64) {
-    let h = vm.hot[p]
-    let ties = vm.ties_of(p)
-    vm.ties[ties].held = []
-    vm.ties[ties].fixed = []
-    vm.ties[ties].types = []
-    for i in 0..vm.traces.len() {
-        if vm.traces[i].head >= h.code && vm.traces[i].head < h.code + h.ncode { vm.keep_trace(ties, i) }
-    }
-}
-pub fn Vm.keep_type(mut vm: Vm, ties: u64, t: u32) {
-    if vm.ties[ties].types.contains(t) { return }
-    vm.ties[ties].types.push(t)
-    if vm.t.phase == GC_MARK { vm.mark(Value.obj(TAB, t)) }
-}
-/// What loop `i` needs, added to what its function keeps.
-fn Vm.keep_trace(mut vm: Vm, ties: u64, i: u64) {
-    for j in 1..vm.traces[i].ir.len() {
-        let x = vm.traces[i].ir[j]
-        if x.op == IR_K && x.t.to_u32() == STR { vm.ties[ties].held.push(x.k.to_u32()); if vm.t.phase == GC_MARK { vm.mark(Value.string(x.k.to_u32())) } }
-        if x.op == IR_CDATA || x.op == IR_CNEW { vm.keep_type(ties, x.k.to_u32()) }
-    }
-    for j in 0..vm.traces[i].fixed.len() { let u = vm.traces[i].fixed[j]; vm.ties[ties].fixed.push(u); if vm.t.phase == GC_MARK { vm.mark_up(u) } }
-    for j in 0..vm.traces[i].protos.len() {
-        let one = vm.traces[i].protos[j]
-        let new = true
-        for k in 0..vm.ties[ties].pasted.len() { if vm.ties[ties].pasted[k] == one { new = false; break } }
-        if new { vm.ties[ties].pasted.push(one); if vm.t.phase == GC_MARK { vm.mark_proto(one) } }
-    }
 }
 
 /// Makes and installs the code of the loop that was just recorded.
@@ -2624,87 +1887,6 @@ priv fn Out.overwrote(mut o: Out, i: u64) {
     let p = o.at[i]
     for k in i + 1..o.ir.len() { if o.given[k] != 0 && (runs_c(o.ir[i].op) || (o.given[k] == p && o.given[i] != p)) { o.given[k] = 0 } }
 }
-/// Whether instruction `pc` starts a loop that has its own code.
-pub fn Vm.traced(vm: Vm, pc: u64) -> bool {
-    if vm.begins[pc / 64 % 64] >> (pc % 64) & 1 == 0 { return false }
-    for i in 0..vm.traces.len() { if vm.traces[i].root && !vm.traces[i].old && vm.traces[i].head.to_u64() == pc && vm.jat[pc] != 0 { return true } }
-    false
-}
-/// Whether leaving at this snapshot only has to put values on the stack. Not after a Ctrl-C, which the interpreter sees to.
-fn plain(ir: Vec<Ins>, snaps: Vec<Snap>, snap: u32) -> bool {
-    let op = ir[snaps[snap].at].op
-    op != IR_LOOP && op != IR_LINK && op != IR_POP && simple(ir, snaps, snap)
-}
-/// The same inside functions that the loop has called: what comes next can be a way through the loop too, which needs no frames for
-/// them until it leaves. The stack always has room for 512 slots from a function's first one.
-fn nested(ir: Vec<Ins>, snaps: Vec<Snap>, snap: u32) -> bool {
-    let n = snaps[snap].levels.len()
-    n > 0 && snaps[snap].levels[n - 1].base <= 256 && ir[snaps[snap].at].op != IR_LOOP && !makes(ir, snaps, snap)
-}
-/// Whether what has to be made for a snapshot can be left to the code that goes on from there: that gets the parts in
-/// slots of their own, from `PARTS` on, and may never have to make it.
-fn bare(ir: Vec<Ins>, snaps: Vec<Snap>, snap: u32) -> bool {
-    let n = snaps[snap].levels.len()
-    let op = ir[snaps[snap].at].op
-    (n == 0 || snaps[snap].levels[n - 1].base.to_u64() + 256 <= PARTS) && op != IR_LOOP && op != IR_LINK && op != IR_POP && makes(ir, snaps, snap) && parts(ir, snaps, snap).len() <= 100
-}
-/// The values in what has to be made for a snapshot, other than constants.
-fn parts(ir: Vec<Ins>, snaps: Vec<Snap>, snap: u32) -> Vec<u32> {
-    let all: Vec<u32> = []
-    let left: Vec<u32> = []
-    for (_, r) in snaps[snap].slots { if unmade(ir[r].op) { left.push(r) } }
-    let k: u64 = 0
-    while k < left.len() {
-        let r = left[k]
-        k += 1
-        let x = ir[r]
-        let has: Vec<u32> = []
-        if x.op == IR_CNEW { has.push(x.a) }
-        else if x.op == IR_SNEW { has.push(x.a); has.push(ir[x.b].a); has.push(ir[x.b].b) }
-        else { for i in r + 1..snaps[snap].at { let y = ir[i]; if y.op == IR_STORE && ir[y.a].op == IR_NEWKEY && ir[y.a].a == r { has.push(y.b) } } }
-        for h in has {
-            let to_make = unmade(ir[h].op)
-            if ir[h].op == IR_K || (to_make && left.contains(h)) || (!to_make && all.contains(h)) { continue }
-            if to_make { left.push(h) } else { all.push(h) }
-        }
-    }
-    all
-}
-fn unmade(op: u8) -> bool { op == IR_NEW || op == IR_SNEW || op == IR_CNEW }
-/// `r` of loop `t`, which has to be made for the way out at `limit`, once more for the code after it, or one of its `parts`.
-fn Vm.again(mut vm: Vm, t: u64, limit: u32, r: u32, parts: Vec<u32>, mut made: Vec<(u32, u32)>) -> u32 {
-    for (was, is) in made { if was == r { return is } }
-    let x = vm.traces[t].ir[r]
-    let c: u32 = 0
-    if x.op == IR_K { return vm.tr.k(Value { tag: x.t.to_u32(), bits: x.k }) }
-    if !unmade(x.op) {
-        let k: u64 = 0
-        while parts[k] != r { k += 1 }
-        c = vm.tr.emit(IR_SLOT, x.t.to_u32(), 0, 0, PARTS + k)
-    } else if x.op == IR_CNEW {
-        let v = vm.again(t, limit, x.a, parts, mut made)
-        c = vm.tr.raw(IR_CNEW, UDATA, v, 0, x.k)
-    } else if x.op == IR_SNEW {
-        let span = vm.traces[t].ir[x.b]
-        let s = vm.again(t, limit, x.a, parts, mut made)
-        let from = vm.again(t, limit, span.a, parts, mut made)
-        let n = vm.again(t, limit, span.b, parts, mut made)
-        let y = vm.tr.emit(IR_SPAN, 0, from, n, 0)
-        c = vm.tr.emit(IR_SNEW, STR, s, y, 0)
-    } else {
-        let keys: Vec<(u32, u32)> = []
-        c = vm.tr.raw(IR_NEW, x.t.to_u32(), 0, 0, x.k)
-        for i in r + 1..limit {
-            let y = vm.traces[t].ir[i]
-            if y.op == IR_NEWKEY && y.a == r { let key = vm.tr.raw(IR_NEWKEY, y.t.to_u32(), c, 0, y.k); keys.push((i, key)) }
-            if y.op == IR_SETMETA && y.a == r { let m = vm.again(t, limit, y.b, parts, mut made); let _ = vm.tr.raw(IR_SETMETA, y.t.to_u32(), c, m, y.k) }
-            if y.op != IR_STORE { continue }
-            for (was, key) in keys { if was == y.a { let v = vm.again(t, limit, y.b, parts, mut made); let _ = vm.tr.raw(IR_STORE, y.t.to_u32(), key, v, y.k); break } }
-        }
-    }
-    made.push((r, c))
-    c
-}
 /// Whether machine code can make the frames for that: not the one for a `pcall`.
 priv fn framed(s: Snap) -> bool {
     for l in s.levels { if l.cont == C_PCALL { return false } }
@@ -2728,14 +1910,6 @@ priv fn Asm.push_level(mut j: Asm, l: Level, k: u32) {
     j.stwi(R14, F_NRET, 0)
     j.stwi(R14, F_KIND, K_LUA.to_i64() | l.cont.to_i64() << 8 | (if l.tail { FL_TAIL.to_i64() << 16 } else { 0 }) | l.ext.to_i64() << 24)
 }
-/// Whether something has to be made for snapshot `snap`.
-fn makes(ir: Vec<Ins>, snaps: Vec<Snap>, snap: u32) -> bool {
-    for i in 0..snaps[snap].slots.len() { let op = ir[snaps[snap].slots[i].1].op; if op == IR_NEW || op == IR_SNEW || op == IR_CNEW { return true } }
-    false
-}
-fn simple(ir: Vec<Ins>, snaps: Vec<Snap>, snap: u32) -> bool {
-    snaps[snap].levels.len() == 0 && !makes(ir, snaps, snap)
-}
 /// Puts on the stack what a snapshot has there.
 priv fn Out.put_slots(mut o: Out, s: Snap) {
     for n in 0..s.slots.len() {
@@ -2754,130 +1928,4 @@ priv fn Out.put_open(mut o: Out, s: Snap) {
     o.j.ldw(RAX, R14, F_BASE)
     o.j.ri(true, X_ADD, RAX, s.open.to_i64())
     o.j.st(RBX, VM_TOP, RAX)
-}
-fn Trace.take_snaps(mut t: Trace) -> Vec<Snap> { let s: Vec<Snap> = []; std.mem.swap(mut s, mut t.snaps); s }
-
-/// The bits of value `r` of loop `id`, which was just left.
-fn Vm.left_in(vm: Vm, id: u64, r: u32) -> u64 needs { Native } {
-    if vm.jit.web { return if vm.traces[id].ir[r].t.to_u32() <= TRUE { 0 } else { Native.f_peek(vm.jit.held + r.to_u64() * 8, 7) } }
-    let at = vm.traces[id].at[r]
-    if at == 0 { 0 } else { vm.area[at] }
-}
-/// The value that instruction `r` had when guard number `limit` failed; makes the tables that the loop did without.
-fn Vm.trace_value(mut vm: Vm, id: u64, r: u32, limit: u32, mut made: Vec<(u32, u32)>) -> Value needs { Native } {
-    let x = vm.traces[id].ir[r]
-    if x.op == IR_K { return Value { tag: x.t.to_u32(), bits: x.k } }
-    if x.op == IR_BACK {
-        if x.k == 1 { return Value.int(vm.trace_value(id, x.a, limit, mut made).bits.to_i64() + vm.traces[id].ir[x.b].k.to_i64()) }
-        let more = if x.b == 0 { 0i64 } else { vm.trace_value(id, x.b, limit, mut made).bits.to_i64() }
-        return Value.int((vm.trace_value(id, x.a, limit, mut made).bits.to_i64() >> (if vm.jit.packed { 3 } else { 4 })) + 1 + more)
-    }
-    if x.op == IR_CNEW {
-        // In two variables it is one object.
-        for k in 0..made.len() { if made[k].0 == r { return Value.obj(UDATA, made[k].1) } }
-        let v = vm.new_udata(UD_CDATA, vm.trace_value(id, x.a, limit, mut made).bits, x.k.to_u32())
-        made.push((r, v.bits.to_u32()))
-        return v
-    }
-    if x.op == IR_SNEW {
-        let s = vm.trace_value(id, x.a, limit, mut made)
-        let from = vm.trace_value(id, vm.traces[id].ir[x.b].a, limit, mut made).bits
-        let n = vm.trace_value(id, vm.traces[id].ir[x.b].b, limit, mut made).bits
-        return vm.sub_str(s, from - 1, from - 1 + n)
-    }
-    if x.op != IR_NEW { return Value { tag: x.t.to_u32(), bits: vm.left_in(id, r) } }
-    for k in 0..made.len() { if made[k].0 == r { return Value.obj(x.t.to_u32(), made[k].1) } }
-    if x.t.to_u32() == UDATA {
-        // shortcut: without memory the program ends here, once a way out can throw it is an error.
-        let v = vm.c_block(x.k.to_u32(), vm.plan_of(x.k.to_u32()).1)
-        made.push((r, v.bits.to_u32()))
-        for i in r.to_u64() + 1..limit.to_u64() {
-            let y = vm.traces[id].ir[i]
-            if y.op != IR_STORE { continue }
-            let key = vm.traces[id].ir[y.a]
-            if key.op != IR_NEWKEY || key.a != r { continue }
-            let z = vm.trace_value(id, y.b, limit, mut made)
-            Native.f_poke(vm.uds[v.bits].data + (key.k >> 16), (key.k & 255).to_u32(), z.bits)
-        }
-        return v
-    }
-    let t = vm.t.alloc()
-    made.push((r, t))
-    let nh = x.k & 0xff
-    vm.t.reserve(t.to_u64(), x.k >> 8 & 0xffffff, if nh == 0 { 0 } else { 1u64 << (nh - 1) })
-    for i in r.to_u64() + 1..limit.to_u64() {
-        let y = vm.traces[id].ir[i]
-        if y.op == IR_SETMETA && y.a == r { vm.t.v[t].meta = vm.traces[id].ir[y.b].k.to_u32() }
-        if y.op != IR_STORE { continue }
-        let key = vm.traces[id].ir[y.a]
-        if key.op != IR_NEWKEY || key.a != r { continue }
-        let v = vm.trace_value(id, y.b, limit, mut made)
-        // May change the lists; the code that was just left is dropped before it would run again.
-        if key.t.to_u32() == INT { vm.t.hold(v) }
-        vm.t.fresh += vm.t.v[t].set(Value { tag: key.t.to_u32(), bits: key.k }, v)
-    }
-    Value.obj(TAB, t)
-}
-
-/// More userdata from which loops can make C data, once there are none left.
-fn Vm.more_boxes(mut vm: Vm) {
-    if vm.area[BOXES] != 0 { return }
-    for i in 0..64 {
-        let id = vm.uds.len().to_u32()
-        if vm.free_uds.len() > 0 { id = vm.free_uds[vm.free_uds.len() - 1]; vm.free_uds.truncate(vm.free_uds.len() - 1) }
-        else { vm.uds.push(Udata { kind: UD_CDATA, data: 0, size: 0, meta: 0, user: [], mark: 0, live: false, fin: false }) }
-        let at = BOXES + 1 + i / 2
-        vm.area[at] = if i % 2 == 0 { id.to_u64() } else { vm.area[at] | id.to_u64() << 32 }
-    }
-    vm.area[BOXES] = 64
-}
-/// Machine code left loop `n` >> 16 at its snapshot number `n` & 0xffff: everything as the interpreter has it there.
-pub fn Vm.trace_exit(mut vm: Vm, n: u64) needs { Native } {
-    let id = n >> 16
-    let snap = n & 0xffff
-    let fi = vm.x.frames.len() - 1
-    let base = vm.x.frames[fi].base.to_u64()
-    let made: Vec<(u32, u32)> = []
-    let limit = vm.traces[id].snaps[snap].at
-    if vm.traces[id].ir[limit].op == IR_BOX { vm.more_boxes() }
-    // The interpreter goes on with `vm.real`, which may ask for larger ones by now, and would never get more of these.
-    if vm.traces[id].ir[limit].op == IR_MAKE { let k = vm.traces[id].ir[limit].k; vm.t.refill(k >> 8 & 0xffffff, k & 255) }
-    let calls = vm.traces[id].snaps[snap].levels.len()
-    // The functions that it called in the loop did not ask for room yet.
-    if calls > 0 { let l = vm.traces[id].snaps[snap].levels[calls - 1]; vm.stretch(base + l.base.to_u64() + 512) }
-    let slots = std.mem.replace(mut vm.traces[id].snaps[snap].slots, [])
-    for (slot, r) in slots {
-        let x = vm.traces[id].ir[r]
-        let plain = x.op != IR_K && x.op != IR_BACK && x.op != IR_CNEW && x.op != IR_SNEW && x.op != IR_NEW
-        let v = if x.op == IR_K { Value { tag: x.t.to_u32(), bits: x.k } } else if plain {
-            Value { tag: x.t.to_u32(), bits: vm.left_in(id, r) }
-        } else { vm.trace_value(id, r, limit, mut made) }
-        vm.put(base + slot.to_u64(), v)
-    }
-    vm.traces[id].snaps[snap].slots = move slots
-    for k in 0..vm.traces[id].snaps[snap].levels.len() {
-        let l = vm.traces[id].snaps[snap].levels[k]
-        let up = vm.x.frames.len() - 1
-        vm.x.frames[up].pc = l.pc + 1
-        let at = base.to_u32() + l.base
-        // Not `l.cl`: any function of that code will do for the loop, and the recorded one may be gone.
-        let fun = at - 1 - l.gap
-        let cl = vm.at(fun.to_u64()).bits.to_u32()
-        let h = vm.hot[vm.clos[cl].proto]
-        if l.cont == C_PCALL {
-            vm.x.frames.push(Frame { func: fun - 1, base: fun, pc: 0, cl: 0, kb: vm.x.pcalls, nvar: 0, want: l.want, cdst: 0, saved: 0, nret: 0, kind: K_PCALL, cont: C_CALL, flags: 0, ext: 0 })
-            vm.x.pcalls += 1
-        }
-        vm.x.frames.push(Frame { func: fun, base: at, pc: h.code, cl, kb: h.k, nvar: l.n, want: if l.cont == C_PCALL { -1 } else { l.want }, cdst: if l.cont == C_STORE { base.to_u32() + l.cdst } else { l.cdst }, saved: 0, nret: 0, kind: K_LUA, cont: l.cont, flags: if l.tail { FL_TAIL } else { 0 }, ext: l.ext })
-    }
-    if vm.traces[id].snaps[snap].open != 0 { vm.x.top = base + vm.traces[id].snaps[snap].open.to_u64() }
-    let top = vm.x.frames.len() - 1
-    vm.x.frames[top].pc = vm.traces[id].snaps[snap].pc
-    if vm.traces[id].root && vm.traces[id].snaps[snap].pc == vm.traces[id].head && snap < 4 {
-        // It did not even start: not worth another try after some of these.
-        vm.traces[id].fails += 1
-        if vm.traces[id].fails > 100 { vm.jat[vm.traces[id].head] = 0; vm.traces[id].head = NONE }
-    }
-    // Last, as the new code may need the room of all old loops.
-    if vm.traces[id].hoped(snap) { vm.go_wide(id, fi) }
 }
