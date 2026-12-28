@@ -288,3 +288,30 @@ do -- calls at a depth where the stack has to grow, the ends of lists that go aw
     print(sum, told)
   end
 end
+do -- built-in functions as the last argument of a call, also once the guesses about types were wrong too often
+  local max, min, abs, atan = math.max, math.min, math.abs, math.atan
+  local function count(...) return select('#', ...) end
+  local function span(p, q, k)
+    local x, y = (p.x - q.x) * k, (p.y - q.y) * k
+    local lo = max(min(x, y), min(1, abs(y)))
+    return max(lo, min(p.x, max(q.y, x))), count(abs(x)), count(1, max(x, y, k)), min(9, atan(0, abs(k)))
+  end
+  local a, b, c = { x = 1, y = 2 }, { x = 0.5, y = -3 }, { x = 7, y = 7.5 }
+  local function go(n, k) if n == 0 then return 0 end local r, m, o, z = span(n % 3 == 0 and a or b, n % 2 == 0 and c or a, k) return r + m + o + z + go(n - 1, k) end
+  local s = 0
+  for i = 1, 200 do s = s + go(40, 0.5) end
+  for i = 1, 200 do s = s + go(40, i % 2 == 0 and 2 or 0.5) end
+  print(s, pcall(span, a, { x = 1, y = {} }, 1) == false, pcall(span, a, b, '2'))
+  local old = min
+  min = function(p, q) return p, q end
+  print(go(30, 2), go(30, 0.5))
+  min = old
+  print(go(30, 2))
+  local tostring = tostring
+  local function id(...) return ... end
+  local function text(x) return id(tostring(x)) end
+  for i = 1, 300 do s = text(i) end
+  tostring = setmetatable({}, { __call = function(_, x) return x, 2 end })
+  for i = 1, 300 do s = count(text(i)) + text(i) end
+  print(s)
+end

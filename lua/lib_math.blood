@@ -169,9 +169,11 @@ pub fn Vm.math(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw 
         }
         3 | 4 => {
             if a.n == 0 { fail vm.arg_error(1, "value expected") }
-            let best = v
+            // The older versions make numbers of strings, and take nothing else.
+            let best = if vm.mode.old && v.tag != INT { Value.float(vm.need_num(a, 1)?) } else { v }
             for i in 2..a.n + 1 {
-                let w = vm.arg(a, i)
+                let u = vm.arg(a, i)
+                let w = if vm.mode.old && u.tag != INT { Value.float(vm.need_num(a, i)?) } else { u }
                 // LuaJIT takes the later one unless the first is really more, or less: that matters for nan and -0.0.
                 let (x, y) = if (op == 3) == vm.mode.binary { (w, best) } else { (best, w) }
                 if vm.is_less(x, y)? != vm.mode.binary { best = w }
