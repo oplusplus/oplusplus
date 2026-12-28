@@ -41,7 +41,7 @@ for b in out/opp out/opp-eager; do for o in --luajit --lua51; do timeout 60 $b $
 for t in ipairs builtins; do "$W/ref/lua" tests/$t.lua > "$W/want" 2>&1 || bad=1
 for b in "out/opp" "out/opp -joff" "out/opp-eager"; do timeout 60 $b tests/$t.lua 2>&1 | cmp - "$W/want" && echo "$t is as in C Lua" || { echo "FAIL $t.lua with $b"; bad=1; }; done; done
 # The interpreter alone says what is right: lists that end in nil have another length in LuaJIT.
-for t in returns objects lookups heads order; do for m in "" --lua51 --luajit; do out/opp $m -joff tests/$t.lua > "$W/want" 2>&1 || bad=1
+for t in returns objects lookups heads order far; do for m in "" --lua51 --luajit; do out/opp $m -joff tests/$t.lua > "$W/want" 2>&1 || bad=1
 for b in out/opp out/opp-eager; do timeout 60 $b $m tests/$t.lua 2>&1 | cmp - "$W/want" && echo "$t are as in the interpreter" || { echo "FAIL $t.lua $m with $b"; bad=1; }; done; done; done
 "$W/ref/lua" tests/numbers.lua > "$W/want" 2>&1 || bad=1
 for b in out/opp out/opp-eager; do timeout 60 $b tests/numbers.lua 2>&1 | cmp - "$W/want" && echo "numbers are as in C Lua" || { echo "FAIL numbers.lua with $b"; bad=1; }; done

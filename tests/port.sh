@@ -28,7 +28,7 @@ for f in tests/text.lua tests/jit.lua tests/calls.lua bench/*.lua; do
   for b in opp opp-eager; do "out/$b$exe" $f > "$W/got" 2>&1; cmp -s "$W/want" "$W/got" || { fail "$f with $b"; diff "$W/want" "$W/got" | head -5; }; done
 done
 # These print what the C library's `sin` and `%a` make of numbers, so only the two builds have to agree.
-for f in tests/numbers.lua tests/loops.lua; do "out/opp$exe" $f > "$W/want" 2>&1 || fail $f; "out/opp-eager$exe" $f 2>&1 | cmp - "$W/want" || fail "$f with opp-eager"; done
+for f in tests/numbers.lua tests/loops.lua tests/far.lua; do "out/opp$exe" $f > "$W/want" 2>&1 || fail $f; "out/opp-eager$exe" $f 2>&1 | cmp - "$W/want" || fail "$f with opp-eager"; done
 for t in luajit bit buffer syntax callbacks loops51 nans; do for b in opp opp-eager; do
   "out/$b$exe" --luajit tests/$t.lua 2>&1 | tr -d '\r' > "$W/got"; w=tests/$t.txt; cmp -s $w "$W/got" || { fail "$t.lua in LuaJIT mode with $b"; diff $w "$W/got" | head -20; }; done; done
 python=$(command -v python || command -v python3)
