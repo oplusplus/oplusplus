@@ -315,3 +315,20 @@ do -- built-in functions as the last argument of a call, also once the guesses a
   for i = 1, 300 do s = count(text(i)) + text(i) end
   print(s)
 end
+do -- a function that calls itself, pasted into itself, and ends with a built-in function that becomes another one
+  for _, first in ipairs { math.max, math.min, math.floor } do
+    local last = first
+    local function down(n, a) if n == 0 then return last(a, 1) end return (down(n - 1, a)) end
+    local function sum(n, a) if n == 0 then local r = last(a, 1) return r end return 1 + sum(n - 1, a) end
+    local function go() local s = 0 for i = 1, 300 do s = s + down(i % 30, 2.5) + sum(i % 13, 2.5) end return s end
+    local before = go()
+    last = function(a, b) return a - b end
+    print(before, go())
+    last = setmetatable({}, { __call = function(_, a, b) return a * b end })
+    print(go())
+    last = nil
+    print(pcall(go) == false)
+    last = first
+    print(go() == before)
+  end
+end
