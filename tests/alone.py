@@ -7,7 +7,7 @@ seed = int(sys.argv[3]) if len(sys.argv) > 3 else random.randrange(10**8)
 here = os.path.dirname(os.path.abspath(__file__))
 work = tempfile.mkdtemp()
 OLD = "ffi carray big mixed made sums".split()
-BOTH = "joins keys patterns clears objects constructors closures copies descend stacks nested order".split()
+BOTH = "joins keys patterns clears objects constructors closures copies descend stacks nested order ccalls".split()
 def run(args, limit):
     try: p = subprocess.run([opp, "-m", "1500"] + args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=limit, cwd=work)
     except subprocess.TimeoutExpired: return None

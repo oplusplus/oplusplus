@@ -31,8 +31,8 @@ pub struct Done { pub ir: Vec<Ins>, pub snaps: Vec<Snap>, pub at: Vec<u8>, pub h
 /// The code at `turn` runs each time the first round of a loop went through, and once for a few rounds after it. It does nothing, or counts while `trial` is not 0: one more than the way out in doubt.
 /// `kept` is the value whose copy is in xmm15 all through the loop, or 0. `cold` has divisions that need `floor_div`: where from, where to, by what, whether for the rest, the registers, and the way out for what is not exact as a float. `ways` has the label of each in `outs`,
 /// twice for each snapshot, and `goes` which values are others in the next round. `given` has the registers from `Vm.given`,
-/// and `near` is from `Trace.near`. `whole_ones` has loads that find a whole number: where from, where to, which, and its register.
-priv struct Out { j: Asm, ir: Vec<Ins>, at: Vec<u8>, last: Vec<u32>, full: Vec<bool>, outs: Vec<(u32, u32)>, cold: Vec<(u32, u32, u64, bool, u8, u8, u32)>, pool: Vec<(u32, u64)>, whole: Vec<(u32, u64, u64)>, kept: u64, packed: bool, ways: Vec<u32>, goes: Vec<bool>, given: Vec<u8>, near: Vec<bool>, modulo: u64, loose: bool, newer: bool, whole_ones: Vec<(u32, u32, u64, u8)> }
+/// `near` is from `Trace.near` and `soon` from `Trace.soon`. `saved` has the value that each register's place in memory has since the last call of a C function, 0 if none. `whole_ones` has loads that find a whole number: where from, where to, which, and its register.
+priv struct Out { j: Asm, ir: Vec<Ins>, at: Vec<u8>, last: Vec<u32>, full: Vec<bool>, outs: Vec<(u32, u32)>, cold: Vec<(u32, u32, u64, bool, u8, u8, u32)>, pool: Vec<(u32, u64)>, whole: Vec<(u32, u64, u64)>, kept: u64, packed: bool, ways: Vec<u32>, goes: Vec<bool>, given: Vec<u8>, near: Vec<bool>, soon: Vec<u32>, saved: [u32; 32], modulo: u64, loose: bool, newer: bool, whole_ones: Vec<(u32, u32, u64, u8)> }
 
 priv fn area(x: u64) -> i64 { VM_AREA + x.to_i64() * 8 }
 /// 1 / `k` for the bits of a float that is a power of two, or 0: multiplying by that is as exact as dividing.
@@ -365,6 +365,28 @@ priv fn Trace.near(t: Trace, last: Vec<u32>, at: Vec<u8>) -> Vec<bool> {
 
 /// Changes all registers that a C function may.
 priv fn runs_c(op: u8) -> bool { op == IR_CMATH || op == IR_CCALL }
+
+/// For each call of a C function, the registers that something reads before the next one. The others can stay in memory until then.
+/// All of them if a loop or the end comes first, or a way out that makes something: that reads more than its snapshot has.
+priv fn Trace.soon(t: Trace, at: Vec<u8>) -> Vec<u32> {
+    let n = t.ir.len()
+    let soon = Vec.filled<u32>(n, ~0)
+    let read: u32 = ~0
+    for back in 1..n {
+        let i = n - back
+        let x = t.ir[i]
+        if runs_c(x.op) && (at[i] != 0 || x.op == IR_CCALL) { soon[i] = read; read = 0 }
+        if x.op == IR_LOOP { read = ~0 }
+        for r in t.reads(x) { if at[r] < 32 { read |= 1u32 << at[r].to_u32() } }
+        if x.snap == NONE { continue }
+        for r in t.held(x.snap) {
+            let op = t.ir[r].op
+            if op == IR_NEW || op == IR_CNEW || op == IR_SNEW { read = ~0 }
+            if at[r] < 32 { read |= 1u32 << at[r].to_u32() }
+        }
+    }
+    soon
+}
 
 priv fn has_place(x: Ins) -> bool {
     match x.op {
@@ -1429,9 +1451,10 @@ priv fn Out.one(mut o: Out, i: u64) {
             let own = x.op == IR_CCALL
             if o.at[i] == 0 && !own { return }
             // What it may change goes where a way out would put it.
-            let keep: [bool; 32] = [false; 32]
-            for v in 1..i { let p = o.at[v].to_u64(); if p < 32 && p != 0 && o.last[v].to_u64() > i && p != o.at[i].to_u64() && (p >= 16 || p < R12.to_u64()) { keep[p] = true } }
-            for p in 1..32 { if keep[p] { if p < 16 { o.j.st(RBX, area(p), p.to_u8()) } else { o.j.m(FST, (p - 16).to_u8(), RBX, area(p)) } } }
+            // The last value in a register is the one that it has now.
+            let keep: [u32; 32] = [0; 32]
+            for v in 1..i { let p = o.at[v].to_u64(); if p < 32 && p != 0 && o.last[v].to_u64() > i && p != o.at[i].to_u64() && (p >= 16 || p < R12.to_u64()) { keep[p] = v.to_u32() } }
+            for p in 1..32 { if keep[p] != 0 && keep[p] != o.saved[p] { if p < 16 { o.j.st(RBX, area(p), p.to_u8()) } else { o.j.m(FST, (p - 16).to_u8(), RBX, area(p)) } } }
             if own {
                 // The first argument on any system.
                 o.j.mov(RDI, RBX)
@@ -1444,7 +1467,8 @@ priv fn Out.one(mut o: Out, i: u64) {
             }
             o.j.movi(RAX, x.k)
             o.j.call(RAX)
-            for p in 1..32 { if keep[p] { if p < 16 { o.j.ld(p.to_u8(), RBX, area(p)) } else { o.j.m(FLD, (p - 16).to_u8(), RBX, area(p)) } } }
+            o.saved = keep
+            for p in 1..32 { if keep[p] != 0 && o.soon[i] >> p.to_u32() & 1 != 0 { if p < 16 { o.j.ld(p.to_u8(), RBX, area(p)) } else { o.j.m(FLD, (p - 16).to_u8(), RBX, area(p)) } } }
             if own {
                 if o.at[i] == 0 { return }
                 let float = x.t.to_u32() == FLT
@@ -2261,7 +2285,7 @@ pub fn Vm.trace_compile(mut vm: Vm) needs { Native } {
     if ways == 0 && vm.tr.loop_at != 0 { vm.tr.why = "no way out"; return }
     let at: Vec<u8> = []
     if vm.tr.places(last, given) is .Some(p) { at = p.clone() } else { vm.tr.why = "too many values"; return }
-    let o = Out { j: Asm.new((vm.jit.used + 63) & ~63u64, vm.jit.arm), ir: vm.tr.ir.clone(), at, last, full, outs: [], cold: [], pool: [], whole: [], kept: 0, packed: vm.t.packed, ways: Vec.filled<u32>(vm.tr.snaps.len() * 2, NONE), goes: Vec.filled<bool>(vm.tr.ir.len(), false), given, near: vm.tr.near(last, at), modulo: vm.jit.modulo, loose: vm.jit.loose, newer: vm.jit.newer, whole_ones: [] }
+    let o = Out { j: Asm.new((vm.jit.used + 63) & ~63u64, vm.jit.arm), ir: vm.tr.ir.clone(), at, last, full, outs: [], cold: [], pool: [], whole: [], kept: 0, packed: vm.t.packed, ways: Vec.filled<u32>(vm.tr.snaps.len() * 2, NONE), goes: Vec.filled<bool>(vm.tr.ir.len(), false), given, soon: vm.tr.soon(at), saved: [0; 32], near: vm.tr.near(last, at), modulo: vm.jit.modulo, loose: vm.jit.loose, newer: vm.jit.newer, whole_ones: [] }
     o.j.join = true
     for i in 1..o.ir.len() { if o.ir[i].op == IR_PHI { o.goes[o.ir[i].a] = true } }
     let id = vm.traces.len()
@@ -2283,6 +2307,7 @@ pub fn Vm.trace_compile(mut vm: Vm) needs { Native } {
                 let x = o.ir[k]
                 if free && !o.packed && x.op == IR_STORE && (o.ir[x.a].op == IR_ELEM || o.ir[x.a].op == IR_PUSH) && o.ir[x.b].op == IR_K { let y = o.ir[x.b]; o.load_whole(15, y); o.kept = x.b.to_u64(); break }
             }
+            o.saved = [0; 32]
             o.j.bind(top)
             o.j.rm(true, X_CMP, RBX, RBX, VM_STOP)
             o.leave(CC_E, snap | UNCOUNTED)
@@ -2328,6 +2353,7 @@ pub fn Vm.trace_compile(mut vm: Vm) needs { Native } {
         let rounds: u64 = if size <= 28 { 8 } else if size <= UNROLL { 2 } else { 1 }
         for _round in 1..rounds {
             o.shuffle()
+            o.saved = [0; 32]
             o.ir = ir.clone()
             for i in vm.tr.loop_at.to_u64() + 1..ir.len() { o.one(i) }
         }

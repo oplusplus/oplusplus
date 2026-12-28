@@ -4,6 +4,9 @@ on:
     branches: [main, arm64-ci]
   pull_request:
   workflow_dispatch:
+    inputs:
+      speed: { type: boolean, default: false }
+      bases: { type: string, default: '', description: 'commits to compare with' }
   workflow_call:
     inputs:
       speed: { type: boolean, default: false }
@@ -33,12 +36,12 @@ jobs:
             out/opp
             out/opp-eager
           if-no-files-found: ignore
-  # Only for commits that ask for it, on arm64-ci: every engine on the same machine, taking turns.
+  # Only when asked for, by hand or by a commit on arm64-ci: every engine on the same machine, taking turns.
   speed:
     if: inputs.speed || contains(github.event.head_commit.message, '[speed]')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
-    env: { BASES: '' } # commits to compare with, such as '4314738 66b922b'
+    env: { BASES: "${{ inputs.bases }}" } # commits to compare with, such as '4314738 66b922b'
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }

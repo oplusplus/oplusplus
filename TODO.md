@@ -3,7 +3,7 @@
 In this order. Background is in [`notes/status.md`](notes/status.md).
 
 - [ ] **Find out whether `gc` is still 15% slower** (and `trees` 4%) than before version 0.4. It came with the change that lets a compiled loop go on inside a function's machine code (`framed` in `lua/tcode.blood`). Check first whether it is the change itself or only how the tuned build turned out.
-- [ ] **The slowest of the 61 published benchmarks** against LuaJIT, measured with 0.5. x86-64: `sieve` 0.65x, `basic` 0.68x, `raytrace` 0.70x, `scimark` 0.72x, `trig` 0.73x. ARM64: `recursive-ack` 0.44x, `queen` 0.57x, `life` 0.61x. `basic`, `trig` and `queen` were not looked at yet.
+- [ ] **The slowest of the 61 published benchmarks** against LuaJIT, measured with 0.5. x86-64: `sieve` 0.65x, `basic` 0.68x, `raytrace` 0.70x, `scimark` 0.72x, `trig` 0.73x. ARM64: `recursive-ack` 0.44x, `queen` 0.57x, `life` 0.61x. `basic`, `trig` and `queen` were looked at on 28 December (see `AGENTS.md`): `basic` is at about 0.87x on average, as LuaJIT's own time varies, and `queen` runs 9% fewer instructions on ARM64. Left there: calls, as in `recursive-ack`, with 2.8 times LuaJIT's instructions.
 - [ ] **A separate loop for each system in `ecs`**, only if other programs would gain too. Its systems go through one loop in tiny-ecs, which is made for one of them. Three copies of that loop in the library gain 14% (264 to 228M cycles, 28 December), so no more than that is in it.
 
 - [ ] **After 0.5: try what x86-64-v3 processors can do.** Two separate experiments, each kept only if it clearly gains

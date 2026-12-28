@@ -60,6 +60,16 @@ priv fn joins() needs { std.sys.Host } {
     let c = Check { j: opp.Asm.new(0, true), from: 0 }
     let (a, b, d) = (opp.RCX, opp.RDX, opp.RSI)
     c.j.join = true
+    // A value on the stack and its type: one store, and the type is loaded once.
+    c.j.st(opp.RBP, -16, opp.RCX); c.j.stwi(opp.RBP, -8, 3); c.is("mov x17, #3; stp x3, x17, [x20, #-16]")
+    c.j.lea(opp.RAX, opp.RCX, 1); c.j.st(opp.RBP, 32, opp.RAX); c.j.stwi(opp.RBP, 40, 3); c.is("add x8, x3, #1; stp x8, x17, [x20, #32]")
+    c.j.st(opp.RBP, 504, opp.RCX); c.j.stwi(opp.RBP, 512, 0); c.is("stp x3, xzr, [x20, #504]")
+    c.j.st(opp.RBP, 512, opp.RCX); c.j.stwi(opp.RBP, 520, 7); c.is("str x3, [x20, #512]; mov x17, #7; str w17, [x20, #520]")
+    c.j.st(opp.RBP, 16, opp.RCX); c.j.stwi(opp.RBP, 40, 7); c.is("str x3, [x20, #16]; str w17, [x20, #40]")
+    c.j.st(opp.RBP, 16, opp.RCX); let _ = c.j.here(); c.j.stwi(opp.RBP, 24, 7); c.is("str x3, [x20, #16]; mov x17, #7; str w17, [x20, #24]")
+    c.j.sti(opp.RBP, 16, 5); c.j.stwi(opp.RBP, 24, 7); c.is("mov x17, #5; str x17, [x20, #16]; mov x17, #7; str w17, [x20, #24]")
+    c.j.call(opp.RAX); c.j.stwi(opp.RBP, 24, 7); c.is("blr x8; mov x8, x0; mov x17, #7; str w17, [x20, #24]")
+    c.j.st(opp.RBX, 16, opp.RCX); c.j.stwi(opp.RBX, 24, 7); c.is("str x3, [x19, #16]; mov x17, #7; str w17, [x19, #24]")
     c.j.mov(a, b); c.j.rr(true, opp.X_ADD, a, d); c.is("adds x3, x2, x1")
     c.j.mov(a, b); c.j.rr(true, opp.X_SUB, a, a); c.is("subs x3, x2, x2")
     c.j.mov(a, b); c.j.rr(false, opp.X_XOR, a, d); c.is("eor w3, w2, w1")

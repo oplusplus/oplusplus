@@ -31,6 +31,8 @@ priv const X16: u32 = 16
 priv const X17: u32 = 17
 priv const X9: u32 = 9
 priv const V31: u32 = 31
+/// No register.
+priv const NONE_YET: u32 = 32
 /// `INT_AT`, see `arm_saves`.
 priv const X25: u32 = 25
 
@@ -72,6 +74,12 @@ priv fn Asm.from(mut j: Asm, w: bool, rd: u32) -> u32 { let r = j.origin(rd); if
 priv fn sf(w: bool) -> u32 { if w { 1 << 31 } else { 0 } }
 
 fn Asm.arm_nop(mut j: Asm) { j.e(0xd503201f) }
+/// Many of them take longer than a jump over them.
+fn Asm.arm_align(mut j: Asm, n: u64) {
+    let left = (n - (j.at + j.buf.len()) % n) % n
+    if left > 16 { j.e(0x14000000 | (left / 4).to_u32()) }
+    while (j.at + j.buf.len()) % n != 0 { j.arm_nop() }
+}
 /// Whether `v` can be a constant of `and`, `orr` and `eor`, and how: a pattern of 2 to 64 bits, over and over, that is a turned run of ones.
 @overflow(wrap)
 pub fn pattern(v: u64, w: bool) -> u32 {
@@ -295,8 +303,39 @@ priv fn store_of(op: u32, v: i64) -> (u32, u32, u64) {
 @overflow(wrap)
 fn Asm.arm_sti(mut j: Asm, op: u32, base: u8, d: i64, v: i64) {
     let (enc, log, x) = store_of(op, v)
+    if j.join && op == STW && base == RBP { j.tag(d, x); return }
     if x != 0 { j.k(X17, x) }
     j.mem(enc, log, if x == 0 { ZERO } else { X17 }, gpr(base), d)
+}
+/// Whether x17 still has the type `x` from a few instructions ago.
+priv fn Asm.has_tag(j: Asm, x: u64) -> bool {
+    let n = j.buf.len()
+    if j.tag_at == 0 || j.tag_is != x || j.tag_at > n || n - j.tag_at > 16 || j.bound >= j.tag_at { return false }
+    for k in 0..(n - j.tag_at) / 4 {
+        let i = j.word(j.tag_at + k * 4)
+        // Jumps and calls, and whatever may write to x17.
+        if i >> 26 & 7 == 5 || i & 31 == X17 || i >> 10 & 31 == X17 { return false }
+    }
+    true
+}
+priv fn Asm.word(j: Asm, at: u64) -> u32 { let x: u32 = 0; for k in 0..4 { x |= j.buf[at + k].to_u32() << (k * 8).to_u32() }; x }
+/// Stores the type `x` of a value on the stack, whose bits are 8 bytes before `d`: together with those if they were stored just now.
+/// The 4 bytes after a type mean nothing.
+@overflow(wrap)
+priv fn Asm.tag(mut j: Asm, d: i64, x: u64) {
+    let (rn, at, n) = (gpr(RBP), d - 8, j.buf.len())
+    let rt = NONE_YET
+    if n >= 4 && j.bound != n && at & 7 == 0 && at >= -512 && at <= 504 {
+        let i = j.word(n - 4)
+        if at >= 0 && i & ~31u32 == 0xf9000000 | (at / 8).to_u32() << 10 | rn << 5 { rt = i & 31 }
+        if at >= -256 && at < 0 && i & ~31u32 == 0xf8000000 | (at & 511).to_u32() << 12 | rn << 5 { rt = i & 31 }
+        if rt == X17 { rt = NONE_YET }
+    }
+    if rt != NONE_YET { j.buf.truncate(n - 4) }
+    if x != 0 && !j.has_tag(x) { j.k(X17, x) }
+    let from = if x == 0 { ZERO } else { X17 }
+    if rt != NONE_YET { j.e(0xa9000000 | ((at / 8) & 127).to_u32() << 15 | from << 10 | rn << 5 | rt) } else { j.mem(0xb9000000, 2, from, rn, d) }
+    if x != 0 { j.tag_at = j.buf.len(); j.tag_is = x }
 }
 fn Asm.arm_cmpi(mut j: Asm, op: u32, base: u8, d: i64, v: i64) {
     let (enc, log, _) = load_of(op)

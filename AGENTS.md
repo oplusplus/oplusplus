@@ -668,6 +668,17 @@ ecs and lualinq, 13% and 5% slower in 0.5 than in 0.4.1 (2026-12-28, branch `cle
 - That its systems share one loop, as `TODO.md` said, was not the reason. At first glance the numbers fitted.
 - A stack overflow: Lua looks for room for a tail call above the caller's registers, before it moves the arguments down. We looked after that and got one call further.
 
+basic and trig of Luau's benchmarks, and queen on ARM64 (2026-12-28, branch `trig-basic-queen`):
+- basic (0.68x on the website) is really at about 0.87x: LuaJIT takes 385M cycles in some runs and 540M in most, O++ always 570M. Look at the spread of LuaJIT too before calling a program slow. Its profile is flat.
+- trig: in LuaJIT mode there is no `table.create`, so the list grows, and each time `Table.mostly_nil` counted all of its elements. It stops at a quarter now. Around each call of `sin` a loop stored and loaded all registers in use; now it stores a value once
+  and loads it when something reads it before the next call (`Trace.soon`, `Out.saved`). 14% fewer instructions, but hardly fewer cycles: the processor hides such stores. What is left is adding to the list, and page faults, which depend on when the old list is freed.
+- Without gain and taken out: passing over 64 cells without objects at once when marking a list. Lists with a few tables took twice as long.
+- queen is level with LuaJIT on x86-64 (205M cycles against 208M) with 1.4 times its instructions. ARM's large cores run so many at once that the number of instructions decides there: 5.7M a round against 3.95M. Now a value on the stack and its type
+  are one `stp`, x17 keeps the type for the next one (`Asm.tag`), and long padding is jumped over: 5.2M. fib 10% fewer, ack 2%.
+- `out/goal/arm/count.py` counts instructions from the log of `qemu-aarch64-static -d in_asm,exec,nochain -D LOG`, and shows the pieces that run most. Two run lengths, so that the start drops out.
+- `tests/fuzz/ccalls.py`: loops with C calls while many values are in use. A build in which ways out do not count as readers fails 7 of 60.
+Left on ARM64: ack still runs 2.8 times LuaJIT's instructions.
+
 **How to measure small gains**: a new binary alone can move the average of the 81 programs by 0.006 and one program by 5%. An identical copy gives the same average to 0.001. So compare with
 the same code that has the change turned off by one condition, not with the build before.
 
