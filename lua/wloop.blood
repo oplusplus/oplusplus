@@ -77,6 +77,8 @@ priv fn Web.bits(mut o: Web, r: u32) {
         if y.b != 0 { o.val(y.b); o.op(Q_ADD) }
         return
     }
+    // An address may have no type.
+    if is_place(y.op) { o.val(r); o.op(WIDEN); return }
     if y.t.to_u32() <= TRUE { o.w.k64(0); return }
     o.val(r)
     if y.t.to_u32() == FLT { o.op(D_BITS) }
@@ -504,7 +506,7 @@ priv fn Web.one(mut o: Web, i: u64) {
         }
         IR_ADDR => {
             if !o.used(i) { return }
-            o.val(x.a); o.val(x.b); o.w.k64(match x.k { 1 => 0, 2 => 1, 4 => 2, _ => 3 }); o.op(Q_SHL); o.op(Q_ADD); o.keep(i)
+            o.bits(x.a); o.val(x.b); o.w.k64(match x.k { 1 => 0, 2 => 1, 4 => 2, _ => 3 }); o.op(Q_SHL); o.op(Q_ADD); o.keep(i)
         }
         IR_PEEK => {
             if !o.used(i) { return }
@@ -879,7 +881,8 @@ pub fn Vm.web_compile(mut vm: Vm, parent: u64, after: u32, sums: Sums, hoped: u3
     for b in o.w.buf { body.push(b) }
     o.w.buf = move body
     let code = o.w.module()
-    if vm.jit.used + code.len() > JIT_AREA { return }
+    // Full: the next recording begins by forgetting all of it. On processors, compiling a function does.
+    if vm.jit.used + code.len() > JIT_AREA { vm.jit.stale = code.len() < JIT_AREA / 4; return }
     let to = Native.install(0, 0, code).to_u32()
     if to == 0 { vm.jit.off = true; return }
     vm.jit.used += code.len()

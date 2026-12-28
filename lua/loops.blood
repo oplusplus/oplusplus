@@ -388,6 +388,7 @@ pub fn Vm.round(mut vm: Vm, p: u64, pc: u64) -> bool {
 }
 /// Records the loop at `pc` from here on.
 pub fn Vm.trace_start(mut vm: Vm, pc: u64, fi: u64) needs { Native } {
+    if vm.jit.web { let _ = vm.settle() }
     vm.area[ROUNDS + pc % 32] = if vm.jit.web { WEB_ROUNDS } else { MORE_ROUNDS }
     if vm.traced(pc) || vm.gave_up(pc) || !vm.can_pay() { return }
     vm.trace_new(pc, fi)

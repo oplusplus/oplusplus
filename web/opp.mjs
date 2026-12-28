@@ -6,7 +6,8 @@ import { readFileSync, readdirSync, writeSync, existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 const site = new URL('../website/public/', import.meta.url), wasm = process.env.OPP_WASM ?? new URL('opp.wasm', site);
-const worker = readFileSync(new URL('playground.js', site), 'utf8');
+// Here a module that the engine refuses is a mistake. On the page the program would go on without a compiler.
+const worker = 'globalThis.OPP_DEBUG = 1;' + readFileSync(new URL('playground.js', site), 'utf8');
 const quoted = b => '"' + b.toString('latin1').replace(/[^ !#-[\]-~]/g, c => '\\' + String(c.charCodeAt()).padStart(3, '0')) + '"';
 
 function job(args) {
