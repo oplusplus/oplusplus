@@ -1,7 +1,7 @@
 #!/bin/bash
 # Profile-guided build of the command-line tool: writes out/opp. Needs clang with compiler-rt, llvm-profdata and blood.
 set -e
-cd "$(dirname "$0")/.."; P=$PWD/out/prof; export BLOOD_CPU=x86-64-v2; rm -rf "$P"; mkdir -p "$P"
+cd "$(dirname "$0")/.."; P=$PWD/out/prof; export BLOOD_CPU=$([ "$(uname -m)" = x86_64 ] && echo x86-64-v2 || echo generic); rm -rf "$P"; mkdir -p "$P"
 blood build cli --export-rt --opt 3 --pgo generate="$P" -o out/opp-gen
 ls bench/*.lua | LLVM_PROFILE_FILE="$P/%p.profraw" xargs -P 4 -n 1 out/opp-gen >/dev/null
 # And only interpreted, as on other processors and where machine code is turned off.
