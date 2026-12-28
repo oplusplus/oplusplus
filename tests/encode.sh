@@ -1,8 +1,10 @@
 #!/bin/bash
 # encode.sh: are the instructions of lua/arm.blood what clang makes of the text next to them in tests/encode? Runs on any processor.
+# encode.sh FILE: also writes the modules for tests/encode.mjs there.
 cd "$(dirname "$0")/.." || exit 1; W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 blood build tests/encode -o "$W/encode" > "$W/log" 2>&1 || { cat "$W/log"; exit 1; }
-"$W/encode" > "$W/all" || exit 1
+"$W/encode" > "$W/both" || exit 1
+grep -v '^wasm' "$W/both" > "$W/all"; [ $# = 0 ] || grep '^wasm' "$W/both" > "$1"
 python3 - "$W" <<'P'
 import re, struct, subprocess, sys
 W = sys.argv[1]

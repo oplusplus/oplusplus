@@ -4,6 +4,7 @@
 cd "$(dirname "$0")/.."; root=$PWD; bad=0; W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 export BLOOD_CPU=$([ "$(uname -m)" = x86_64 ] && echo x86-64-v2 || echo generic)
 web/build.sh out/web.wasm && tests/eager.sh "$W/eager" && (cd "$W/eager" && web/build.sh "$root/out/web-eager.wasm") || exit 1
+tests/encode.sh "$W/modules" && node tests/encode.mjs "$W/modules" || bad=1
 for m in web web-eager; do python3 tests/web.py out/opp out/$m.wasm || bad=1; done
 [ $# = 0 ] || python3 tests/web.py out/opp out/web.wasm "$@" || bad=1
 export JOBS=${JOBS:-4}

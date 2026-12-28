@@ -10,10 +10,15 @@ priv shareable extern service Page {
     priv fn page_zone(ms: f64) -> f64 = "page_zone";
     /// Does not return.
     priv fn page_exit(code: i32) = "page_exit";
+    /// Adds a module's function to the table and gives its place there, or 0. Without a module all of those are free again.
+    priv fn page_add(code: [u8]) -> u32 = "page_add";
 }
 
 /// What web.c does, as opp.native.Sys has it.
 priv extern service C {
+    /// Calls the function at place `at` of the table, then the one that it names, until that is 0.
+    priv fn w_math() -> u64 = "opp_w_math";
+    priv fn w_run(@ptr mut vm: [u64], at: u32) = "opp_w_run";
     priv fn c_copy(s: [u8]) -> u64 = "opp_c_copy";
     priv fn c_free(p: u64) = "opp_c_free";
     priv fn c_read(@ptr mut out: [u8], at: u64, n: u64) = "opp_c_read";
@@ -63,6 +68,14 @@ priv layer PageProcess: std.sys.Process needs { Page } {
 }
 
 priv layer Web: opp.Native needs { opp.Native, Page, C } {
+    fn target() -> u32 { 16 }
+    fn install(base: u64, at: u64, code: [u8]) -> u64 { Page.page_add(code).to_u64() }
+    /// Only `jc` is given, but all of the state changes.
+    @inline(never)
+    fn enter(mut vm: opp.Vm, at: u64) { C.w_run(mut vm.jc, at.to_u32()) }
+    /// No addresses but the functions' numbers, from 2 on; for `opp.LM_MOD` where `opp_math` is in the table.
+    fn math(f: u64) -> u64 { if f == opp.LM_MOD { C.w_math() } else { f + 2 } }
+    fn call(at: u64, x: f64, y: f64) -> f64 { opp.math_of(at - 2, x, y) }
     fn clock() -> i64 { Page.page_clock_us().to_i64() }
     fn c_bytes(at: u64, n: u64, mut out: std.bytes.Bytes) {
         if n <= 64 {
@@ -98,6 +111,10 @@ priv layer Web: opp.Native needs { opp.Native, Page, C } {
     ..
 }
 
+/// What loops call for `opp.math_of`.
+@export("opp_math")
+pub fn opp_math(f: u32, x: f64, y: f64) -> f64 { if f.to_u64() == opp.LM_MOD { opp.float_mod(x, y) } else { opp.math_of(f.to_u64(), x, y) } }
+
 /// Runs a program in a new interpreter: 0, or 1 after an error, which it has shown with its traceback.
 /// `how` is 0 for Lua 5.5, 1 for 5.1 or 2 for LuaJIT, plus 4 to compile nothing. `name` is the
 /// chunk's name, or "=playground" if empty, and then the arguments, with a zero before each.
@@ -109,6 +126,8 @@ pub fn opp_run(source: [u8], how: u32, name: [u8]) -> i32 {
         // Before the page itself runs out.
         vm.limit_memory(512 << 20)
         vm.jit.off = how & 4 != 0
+        vm.jit.web = true
+        vm.jit.since = Page.page_clock_us().to_i64()
         let words = std.text.split(std.text.from_utf8_lossy(name), "\0")
         let ok = try {
             vm.use_mode(if how & 3 == 1 { opp.LUA51 } else if how & 3 == 2 { opp.LUAJIT } else { opp.LUA55 })?

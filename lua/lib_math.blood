@@ -57,6 +57,8 @@ pub const LM_LOG2: u64 = 8
 pub const LM_LOG10: u64 = 9
 pub const LM_POW: u64 = 10
 pub const LM_FMOD: u64 = 11
+/// `float_mod`, only in WebAssembly.
+pub const LM_MOD: u64 = 12
 
 /// The address of C function `f`, or 1 if there is none.
 pub fn Vm.libm_at(mut vm: Vm, f: u64) -> u64 needs { Native } {
@@ -67,6 +69,11 @@ pub fn Vm.libm_at(mut vm: Vm, f: u64) -> u64 needs { Native } {
 pub fn Vm.c_math(mut vm: Vm, f: u64, x: f64, y: f64) -> f64 needs { Native } {
     let at = vm.libm_at(f)
     if at != 1 { return Native.call(at, x, y) }
+    math_of(f, x, y)
+}
+
+/// The same without the C library.
+pub fn math_of(f: u64, x: f64, y: f64) -> f64 {
     match f {
         LM_SIN => std.f64.sin(x),
         LM_COS => std.f64.cos(x),

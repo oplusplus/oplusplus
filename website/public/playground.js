@@ -2,7 +2,7 @@
 const MAX = 1 << 20; // characters of output shown
 
 onmessage = async ({ data: { module, source, how = 0, name = '', max = MAX, coding } }) => {
-  let out = [], size = 0, writes = 0, sent = 0, memory;
+  let out = [], size = 0, writes = 0, sent = 0, memory, table, first, free = 0;
   const text = { 1: new TextDecoder(coding), 2: new TextDecoder(coding) };
   const flush = () => { if (out.length) postMessage({ out }); out = []; sent = Date.now(); };
   class Exit { constructor(code) { this.code = code; } }
@@ -18,12 +18,24 @@ onmessage = async ({ data: { module, source, how = 0, name = '', max = MAX, codi
     page_wall_ms: Date.now,
     page_clock_us: () => performance.now() * 1000,
     page_zone: ms => -60 * new Date(ms).getTimezoneOffset(),
+    page_add(at, n) {
+      if (!n) { free = 0; return 0; }
+      try {
+        const { exports: { f } } = new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array(memory.buffer, at >>> 0, Number(n))), { e: { m: memory, t: table } });
+        if (!free) free = first;
+        if (free === table.length) table.grow(64);
+        table.set(free, f);
+        return free++;
+      } catch (err) { if (globalThis.OPP_DEBUG) throw err; return 0; }
+    },
     page_exit(code) { throw new Exit(code); },
   };
   let code;
   try {
     const { exports: e } = await WebAssembly.instantiate(module, { env });
     memory = e.memory;
+    table = e.__indirect_function_table;
+    first = table.length;
     e.__wasm_call_ctors();
     const put = s => { // text, or bytes as they are
       const bytes = typeof s === 'string' ? new TextEncoder().encode(s) : s;

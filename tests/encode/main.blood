@@ -107,6 +107,74 @@ priv fn joins() needs { std.sys.Host } {
     let l = c.j.label(); c.j.mov(a, b); c.j.jmp(l); c.j.bind(l); c.j.ri(true, opp.X_ADD, a, 1); c.is("mov x3, x2; adds x3, x3, #1")
     if !c.j.finish() { say("\tthese copies are given up") }
 }
+/// Small modules of `lua/wasm.blood`, each of which gives 1 if its instructions do what they should: `wasm<tab>name<tab>hex`, for tests/web.sh.
+/// The memory of a module is empty, and `f` gets address 64.
+priv struct Web { w: opp.Wasm }
+priv fn Web.done(mut c: Web, name: str) needs { std.sys.Host } {
+    let digits = b"0123456789abcdef"
+    let s: Vec<u8> = []
+    for x in c.w.module() { s.push(digits[x.to_u64() >> 4]); s.push(digits[x.to_u64() & 15]) }
+    say("wasm\t$name\t${std.text.from_utf8_lossy(s[0..s.len()])}")
+    c.w = opp.Wasm.new()
+}
+@overflow(wrap)
+priv fn web() needs { std.sys.Host } {
+    let c = Web { w: opp.Wasm.new() }
+    let i32s: Vec<(u8, u64, u64, u64)> = [(opp.I_EQ, 0x89abcdef, 0x89abcdef, 0x1), (opp.I_NE, 0x89abcdef, 0x5, 0x1), (opp.I_LTU, 0x5, 0x89abcdef, 0x1), (opp.I_GTU, 0x89abcdef, 0x5, 0x1), (opp.I_LEU, 0x5, 0x5, 0x1), (opp.I_GEU, 0x5, 0x89abcdef, 0x0), (opp.I_ADD, 0x89abcdef, 0x89abcdef, 0x13579bde), (opp.I_SUB, 0x5, 0x89abcdef, 0x76543216), (opp.I_MUL, 0x89abcdef, 0x5, 0xb05b05ab), (opp.I_DIVU, 0x89abcdef, 0x5, 0x1b88c2c9), (opp.I_REMU, 0x89abcdef, 0x7, 0x5), (opp.I_AND, 0x89abcdef, 0xff0f, 0xcd0f), (opp.I_OR, 0x89abcdef, 0x1010, 0x89abddff), (opp.I_SHL, 0x89abcdef, 0x5, 0x3579bde0), (opp.I_SHRS, 0x89abcdef, 0x5, 0xfc4d5e6f), (opp.I_SHRU, 0x89abcdef, 0x5, 0x44d5e6f), (opp.I_ROTL, 0x89abcdef, 0x5, 0x3579bdf1), (opp.I_ROTR, 0x89abcdef, 0x5, 0x7c4d5e6f)]
+    for (op, a, b, want) in i32s { c.w.k32(a.to_i64()); c.w.k32(b.to_i64()); c.w.o(op); c.w.k32(want.to_i64()); c.w.o(opp.I_EQ); c.done("i32 $op") }
+    let tests: Vec<(u8, u64, u64, u64)> = [(opp.Q_EQ, 0x89abcdeffedcba99, 0x89abcdeffedcba99, 0x1), (opp.Q_NE, 0x89abcdeffedcba99, 0x9, 0x1), (opp.Q_LTS, 0x89abcdeffedcba99, 0x9, 0x1), (opp.Q_LTU, 0x9, 0x89abcdeffedcba99, 0x1), (opp.Q_GTS, 0x9, 0x89abcdeffedcba99, 0x1), (opp.Q_GTU, 0x89abcdeffedcba99, 0x9, 0x1), (opp.Q_LES, 0x89abcdeffedcba99, 0x89abcdeffedcba99, 0x1), (opp.Q_LEU, 0x89abcdeffedcba99, 0x9, 0x0), (opp.Q_GES, 0x89abcdeffedcba99, 0x9, 0x0), (opp.Q_GEU, 0x89abcdeffedcba99, 0x9, 0x1)]
+    for (op, a, b, want) in tests { c.w.k64(a); c.w.k64(b); c.w.o(op); c.w.k32(want.to_i64()); c.w.o(opp.I_EQ); c.done("i64 $op") }
+    let sums: Vec<(u8, u64, u64, u64)> = [(opp.Q_ADD, 0x89abcdeffedcba99, 0x89abcdeffedcba99, 0x13579bdffdb97532), (opp.Q_SUB, 0x9, 0x89abcdeffedcba99, 0x7654321001234570), (opp.Q_MUL, 0x89abcdeffedcba99, 0x9, 0xd70a3d6ff5c28f61), (opp.Q_DIVS, 0x89abcdeffedcba99, 0x9, 0xf2da33538e188683), (opp.Q_REMS, 0x89abcdeffedcba99, 0x9, 0xfffffffffffffffe), (opp.Q_AND, 0x89abcdeffedcba99, 0xff00ff, 0xdc0099), (opp.Q_OR, 0x89abcdeffedcba99, 0x1111, 0x89abcdeffedcbb99), (opp.Q_XOR, 0x89abcdeffedcba99, 0xffff, 0x89abcdeffedc4566), (opp.Q_SHL, 0x89abcdeffedcba99, 0x9, 0x579bdffdb9753200), (opp.Q_SHRS, 0x89abcdeffedcba99, 0x9, 0xffc4d5e6f7ff6e5d), (opp.Q_SHRU, 0x89abcdeffedcba99, 0x9, 0x44d5e6f7ff6e5d), (opp.Q_ROTL, 0x89abcdeffedcba99, 0x9, 0x579bdffdb9753313), (opp.Q_ROTR, 0x89abcdeffedcba99, 0x9, 0x4cc4d5e6f7ff6e5d)]
+    for (op, a, b, want) in sums { c.w.k64(a); c.w.k64(b); c.w.o(op); c.w.k64(want); c.w.o(opp.Q_EQ); c.done("i64 $op") }
+    let orders: Vec<(u8, u64, u64, u64)> = [(opp.D_EQ, 0x4004000000000000, 0x4004000000000000, 0x1), (opp.D_NE, 0x4004000000000000, 0x4000000000000000, 0x1), (opp.D_LT, 0xbff8000000000000, 0x4000000000000000, 0x1), (opp.D_GT, 0x4000000000000000, 0xbff8000000000000, 0x1), (opp.D_LE, 0x4000000000000000, 0x4000000000000000, 0x1), (opp.D_GE, 0xbff8000000000000, 0x4000000000000000, 0x0)]
+    for (op, a, b, want) in orders { c.w.kf(a); c.w.kf(b); c.w.o(op); c.w.k32(want.to_i64()); c.w.o(opp.I_EQ); c.done("f64 $op") }
+    let floats: Vec<(u8, u64, u64, u64)> = [(opp.D_ADD, 0x4004000000000000, 0xc01d000000000000, 0xc013000000000000), (opp.D_SUB, 0x4004000000000000, 0xc01d000000000000, 0x4023800000000000), (opp.D_MUL, 0x4004000000000000, 0xc01d000000000000, 0xc032200000000000), (opp.D_DIV, 0x4004000000000000, 0xc020000000000000, 0xbfd4000000000000)]
+    for (op, a, b, want) in floats { c.w.kf(a); c.w.kf(b); c.w.o(op); c.w.o(opp.D_BITS); c.w.k64(want); c.w.o(opp.Q_EQ); c.done("f64 $op") }
+    let ones: Vec<(u8, u64, u64)> = [(opp.D_ABS, 0xc004000000000000, 0x4004000000000000), (opp.D_NEG, 0x4004000000000000, 0xc004000000000000), (opp.D_CEIL, 0xc004000000000000, 0xc000000000000000), (opp.D_FLOOR, 0xc004000000000000, 0xc008000000000000), (opp.D_TRUNC, 0x4006000000000000, 0x4000000000000000), (opp.D_SQRT, 0x4019000000000000, 0x4004000000000000)]
+    for (op, a, want) in ones { c.w.kf(a); c.w.o(op); c.w.o(opp.D_BITS); c.w.k64(want); c.w.o(opp.Q_EQ); c.done("f64 $op") }
+    c.w.k32(0); c.w.o(opp.I_EQZ); c.done("i32.eqz"); c.w.k64(0); c.w.o(opp.Q_EQZ); c.done("i64.eqz")
+    c.w.k64(0x1_8000_0001); c.w.o(opp.WRAP); c.w.o(opp.WIDENS); c.w.k64(0xffff_ffff_8000_0001); c.w.o(opp.Q_EQ); c.done("widen with the sign")
+    c.w.k64(0x1_8000_0001); c.w.o(opp.WRAP); c.w.o(opp.WIDEN); c.w.k64(0x8000_0001); c.w.o(opp.Q_EQ); c.done("widen")
+    c.w.k64(0 - 3u64); c.w.o(opp.Q2F); c.w.kf(0xc008000000000000); c.w.o(opp.D_EQ); c.done("to a float")
+    c.w.kf(0x3fb999999999999a); c.w.o(opp.F2SINGLE); c.w.o(opp.SINGLE_BITS); c.w.k32(0x3dcccccd); c.w.o(opp.I_EQ); c.done("to a single")
+    c.w.kf(0x3fb999999999999a); c.w.o(opp.F2SINGLE); c.w.o(opp.SINGLE2F); c.w.kf(0x3fb99999a0000000); c.w.o(opp.D_EQ); c.done("and back")
+    let ints: Vec<(u64, u64)> = [(0xc006000000000000, 0 - 2u64), (0x7ff8_0000_0000_0000, 0), (0x7ff0_0000_0000_0000, 0x7fff_ffff_ffff_ffff)]
+    for (a, want) in ints { c.w.kf(a); c.w.to_int(); c.w.k64(want); c.w.o(opp.Q_EQ); c.done("to a whole number") }
+    // What is stored, with what, and what each load finds.
+    let loads: Vec<(u8, u8, u64)> = [(opp.L64, opp.S64, 0xf1f2_f3f4_f5f6_f7f8), (opp.L64_32, opp.S64_32, 0xf5f6_f7f8), (opp.L64_32S, opp.S64_32, 0xffff_ffff_f5f6_f7f8), (opp.L64_16, opp.S64_16, 0xf7f8), (opp.L64_16S, opp.S64_16, 0xffff_ffff_ffff_f7f8), (opp.L64_8, opp.S64_8, 0xf8), (opp.L64_8S, opp.S64_8, 0xffff_ffff_ffff_fff8)]
+    for (load, store, want) in loads {
+        for at in [0i64, 200, 40000] {
+            c.w.get(0); c.w.k64(0xf1f2_f3f4_f5f6_f7f8); c.w.mem(store, at)
+            c.w.get(0); c.w.mem(load, at); c.w.k64(want); c.w.o(opp.Q_EQ); c.done("load $load at $at")
+        }
+    }
+    let words: Vec<(u8, u8, i64)> = [(opp.L32, opp.S32, 0xf5f6_f7f8), (opp.L32_8, opp.S32_8, 0xf8), (opp.L32_8S, opp.S32_8, 0 - 8)]
+    for (load, store, want) in words { c.w.get(0); c.w.k32(0xf5f6_f7f8); c.w.mem(store, 8); c.w.get(0); c.w.mem(load, 8); c.w.k32(want); c.w.o(opp.I_EQ); c.done("load $load") }
+    c.w.get(0); c.w.kf(0x3fb999999999999a); c.w.mem(opp.SF, 8); c.w.get(0); c.w.mem(opp.LF, 8); c.w.kf(0x3fb999999999999a); c.w.o(opp.D_EQ); c.done("a float in memory")
+    c.w.get(0); c.w.kf(0x3fb999999999999a); c.w.o(opp.F2SINGLE); c.w.mem(opp.SF32, 8); c.w.get(0); c.w.mem(opp.LF32, 8); c.w.o(opp.SINGLE2F); c.w.kf(0x3fb99999a0000000); c.w.o(opp.D_EQ); c.done("a single in memory")
+    // Constants where the number of bytes changes.
+    for k in 0..64 { for d in [0u64 - 1, 0, 1] {
+        let x = (1u64 << k) + d
+        let l = c.w.local(opp.W_I64); c.w.k64(x); c.w.set(l); c.w.get(l); c.w.k64(x >> 1); c.w.k64(1); c.w.o(opp.Q_SHL); c.w.k64(x & 1); c.w.o(opp.Q_OR); c.w.o(opp.Q_EQ); c.done("constant $x")
+        let y = 0 - x
+        c.w.k64(y); c.w.k64(x); c.w.o(opp.Q_ADD); c.w.o(opp.Q_EQZ); c.done("constant -$x")
+    } }
+    // 1 + 2 + .. + 10 in a loop that is left by a jump out of two blocks, and then an `if` with two sides.
+    let i = c.w.local(opp.W_I32); let s = c.w.local(opp.W_I32)
+    let out = c.w.open(opp.W_BLOCK, 0); let _ = c.w.open(opp.W_BLOCK, 0); let top = c.w.open(opp.W_LOOP, 0)
+    c.w.get(i); c.w.k32(1); c.w.o(opp.I_ADD); c.w.tee(i); c.w.get(s); c.w.o(opp.I_ADD); c.w.set(s)
+    c.w.get(i); c.w.k32(10); c.w.o(opp.I_EQ); c.w.br_if(out); c.w.br(top)
+    c.w.end(); c.w.end(); c.w.end()
+    c.w.get(s); c.w.k32(55); c.w.o(opp.I_EQ); let _ = c.w.open(opp.W_IF, opp.W_I32); c.w.k32(1); c.w.o(opp.W_ELSE); c.w.k32(0); c.w.end()
+    c.done("a loop")
+    c.w.k32(1); c.w.k32(0); c.w.k32(1); c.w.o(opp.W_SELECT); c.w.o(opp.W_RETURN); c.done("select")
+    // Out of all open blocks and one more around them, after which the 1 is.
+    c.w.buf.push(opp.W_BLOCK); c.w.buf.push(0x40); let _ = c.w.open(opp.W_BLOCK, 0); c.w.k32(1); c.w.leave_if(0); c.w.end(); c.w.k32(0); c.w.o(opp.W_RETURN); c.w.buf.push(0x0b); c.w.k32(1); c.done("leave_if")
+    c.w.buf.push(opp.W_BLOCK); c.w.buf.push(0x40); let _ = c.w.open(opp.W_BLOCK, 0); c.w.leave(0); c.w.end(); c.w.k32(0); c.w.o(opp.W_RETURN); c.w.buf.push(0x0b); c.w.k32(1); c.done("leave")
+    // Functions 0 and 1 of the table: one adds 1 to the number at the address, the other gives n * a - b.
+    c.w.get(0); c.w.k32(0); c.w.call_c(); c.w.get(0); c.w.k32(0); c.w.call_c(); c.w.get(0); c.w.mem(opp.L32, 0); c.w.k32(2); c.w.o(opp.I_EQ); c.done("call_c")
+    c.w.k32(3); c.w.kf(0x4004000000000000); c.w.kf(0x3ff8000000000000); c.w.k32(1); c.w.call_math(); c.w.kf(0x4018000000000000); c.w.o(opp.D_EQ); c.done("call_math")
+}
 pub fn main() -> u8 needs { std.sys.Host } {
     let c = Check { j: opp.Asm.new(0x100000, true), from: 0 }
     c.j.m(opp.LD, opp.RCX, opp.RBX, 0); c.is("ldr x3, [x19, #0]")
@@ -739,5 +807,6 @@ pub fn main() -> u8 needs { std.sys.Host } {
     jumps()
     patterns()
     joins()
+    web()
     0
 }

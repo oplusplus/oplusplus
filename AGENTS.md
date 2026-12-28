@@ -736,11 +736,20 @@ Started 2026-12-28. The interpreter, C modules, the FFI and callbacks work on AR
 
 ## WebAssembly
 
-The playground's module (`web/`), interpreter only so far. `web/opp.mjs` runs it as `opp`, in Node or in a browser, and `tests/web.sh` tests it against the normal build's interpreter (also on GitHub, job `web`).
+The playground's module (`web/`). `web/opp.mjs` runs it as `opp`, in Node or in a browser, and `tests/web.sh` tests it against the normal build's interpreter (also on GitHub, job `web`).
 - `web/web.c` has the parts of `native/ffi.c` that need no system (`OPP_WEB`), with a small stand-in for C's library: `string.buffer` and C data work, calls of C functions do not. A slice's length has 32 bits there.
 - Pointers take the lower 4 of the same 8 bytes: `VM_STK`, `T_ARR`, `N_SIZE` and the like hold there too.
 - What differs from the normal build: the last bit of `sin`, `tan`, `log` and `10^23`, as there is no C library (`MAY` in `tests/web.py`). `tests/alone.py` compares the module with itself: about half of the `ffi` programs stop at their first C function.
 - Speed (2026-12-28, 57 benchmarks): 0.40 of the normal build's interpreter, median.
+- Loops get code there, too (2026-12-28): `lua/wloop.blood` makes a module of what `lua/trace.blood` recorded, with one function for each piece, and `lua/wasm.blood` writes the bytes. `page_add` gives its slot in the module's table,
+  which is what `jat` and `side` have; each piece returns the slot of the next one or 0 (`opp_w_run`). Values are locals, as the browser finds the registers. Compiled functions do not exist there yet. `Native.target() & 16` says so, and `Jit.web`.
+  Against the build before, whole runs in Node: the 16 larger programs that need no files 1.85x (1.01 to 5.6x), sums 5.8x, floats 4.2x, lists 5.1x.
+- What it took so that short programs do not lose: the browser compiles our recorder itself when it is first used, 6 to 13 ms. So nothing is recorded before `WEB_FIRST` rounds or `WEB_WAIT`, and `Vm.can_pay` keeps the time for modules (100 us and 60 for each KB) to a
+  share of what has passed and what loops have saved. Without it dijkstra made 775 modules, 1.1 s instead of 0.5. A loop that does too little each time it is entered gives up its code (`Vm.enter_web`).
+- The interpreter's loop leaves its fast part for each round that is counted: only one of about 7 is (`SKIPPED`). And `Vm.run` returns now and then (`REENTER`), as browsers have a better version of a function only for its next call: brain and life 1.6x from that alone,
+  also with nothing recorded. So a build that never records is the fair one to compare with, not `-joff`.
+- The same build took 535 or 1,010 ms for one program, by the path that it was started with: check a surprising number with another path.
+- `tests/encode.mjs` runs 483 small modules, one for each instruction and constant size. The normal build records too late for random programs: test those with the eager one, and one with only `WEB_FIRST` and `WEB_PURSE` changed.
 - **Run nothing without a memory limit**: a test runner that did so used up 16 GB.
 
 ## FreeBSD (experimental)
