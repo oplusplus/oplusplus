@@ -622,7 +622,11 @@ either are only possible in the old modes, as a program can see the type in 5.5.
 
 After a memory peak (2026-12-27, branch `peak`): a sweep looks at every slot there ever was, and slots were never given back. After 3 million small tables a loop that makes tables took 6.4 s instead of 0.09, for each collection of 1 MB walked
 over 3 million empty slots; peaks of strings and functions slowed down tables too. Now `Vm.pause` waits for `SLOT_PAUSE` bytes per slot at least, and `Vm.trim` cuts off the empty slots at the end after each sweep, if they are more than half. With 32 instead of 16 bytes
-the longer pause made so many new slots that memory grew. One live object at the end still keeps all slots before it; then only the pause helps (0.24 s, LuaJIT 0.37). `Vm.trim` is called after `Vm.sweep`, not in it: that made the sweep's loop slower (8% in a loop that only makes tables). To test such changes: a build with `TRIM` 0, `GC_CHECK`, and `GC_MIN`, `GC_SMALL` and `GC_STEP` of some KB.
+the longer pause made so many new slots that memory grew. One live object at the end still keeps all slots before it, which happens easily: anything made right after the peak does it. Then the pause helps (0.24 s, LuaJIT 0.37), and `Vm.strip` frees what the empty slots still hold
+(389 to 248 MB; the slots themselves are 183). Blood's allocator keeps a quarter of the most small blocks there ever were, from 4 to 64 MB (`slab_keep_limit`). `Vm.trim` is called after `Vm.sweep`, not in it: that made the sweep's loop slower (8% in a loop that only makes tables). To test such changes: a build with `TRIM` and `PEAK` 0, `GC_CHECK`, and `GC_MIN`, `GC_SMALL` and `GC_STEP` of some KB.
+
+A crash, in 0.4 and older, that `tests/fuzz/nested.py` found once in about 8,000 programs: a function pasted into itself calls a built-in function in place, as `return add(a, 1)` with `add = math.max`, and `add` becomes a Lua function later.
+`Gen.call` then made a real call from the pasted code, without the frames of the pasted functions. In pasted code it leaves now, which makes them. A call that is not `OP_CALL` with k has to be one of a built-in function there.
 
 **How to measure small gains**: a new binary alone can move the average of the 81 programs by 0.006 and one program by 5%. An identical copy gives the same average to 0.001. So compare with
 the same code that has the change turned off by one condition, not with the build before.

@@ -26,6 +26,8 @@ pub const GC_PIECE: u64 = 4096
 priv const GC_ROUNDS: u32 = 3
 /// Empty slots at the end are only given back if there are more than this, and more than half of all.
 pub const TRIM: u64 = 1 << 14
+/// When less than half is left of more than this, what empty slots still have goes too.
+priv const PEAK: u64 = 1 << 23
 priv const GC_ALL: u64 = 1 << 62
 pub const NO_LIMIT: u64 = 1 << 62
 
@@ -611,7 +613,9 @@ fn Vm.end(mut vm: Vm) {
     vm.t.born = 0
     vm.s.born = 0
     vm.gc.live = vm.gc.sum
+    let old = vm.gc.lasting
     vm.gc.lasting = vm.gc.live - std.num.min(vm.gc.kept, vm.gc.live)
+    if old > PEAK && vm.gc.lasting < old / 2 { vm.strip() }
     vm.pause()
 }
 
@@ -723,6 +727,23 @@ fn Vm.sweep(mut vm: Vm, most: u64) -> bool {
 
 /// Whether to cut `size` slots down to the `top` that are in use.
 pub fn is_loose(top: u64, size: u64) -> bool { size - top > TRIM && top < size / 2 }
+
+/// Frees the buffers that empty slots keep for the next object. After a peak those are many, and one live object behind them is enough for `trim` to leave the slots.
+fn Vm.strip(mut vm: Vm) {
+    for k in 0..5 {
+        for i in 0..vm.t.free[k].len() {
+            let id = vm.t.free[k][i]
+            vm.t.v[id].arr = []
+            vm.t.v[id].nodes = []
+            vm.t.v[id].last_free = 0
+        }
+        if k > 0 {
+            let ids = std.mem.replace(mut vm.t.free[k], [])
+            for i in 0..ids.len() { vm.t.free[0].push(ids[i]) }
+        }
+    }
+    for i in 0..vm.free_clos.len() { let id = vm.free_clos[i]; vm.clos[id].up = [] }
+}
 
 /// Without the numbers from `top` on.
 fn cut_free(mut free: Vec<u32>, top: u64) {

@@ -5283,6 +5283,8 @@ priv fn Gen.call(mut s: Gen, i: u64, a: u64) {
     s.c_called(a)
     s.natives(a, b, want, false)
     if s.sure[s.pc] != NONE || is_lone(i) { return }
+    // In a pasted function only built-in ones are called: another one needs the frames that leaving makes.
+    if s.call[s.pc] != 0 { s.stop(); return }
     s.itself(a, b, want, false)
     let native = s.j.label()
     s.callee(a, a, native)
