@@ -2688,6 +2688,8 @@ pub fn Vm.trace_exit(mut vm: Vm, n: u64) needs { Native } {
     let made: Vec<(u32, u32)> = []
     let limit = vm.traces[id].snaps[snap].at
     if vm.traces[id].ir[limit].op == IR_BOX { vm.more_boxes() }
+    // The interpreter goes on with `vm.real`, which may ask for larger ones by now, and would never get more of these.
+    if vm.traces[id].ir[limit].op == IR_MAKE { let k = vm.traces[id].ir[limit].k; vm.t.refill(k >> 8 & 0xffffff, k & 255) }
     let calls = vm.traces[id].snaps[snap].levels.len()
     // The functions that it called in the loop did not ask for room yet.
     if calls > 0 { let l = vm.traces[id].snaps[snap].levels[calls - 1]; vm.stretch(base + l.base.to_u64() + 512) }
