@@ -2344,3 +2344,10 @@ do -- `match`, `find` and `gsub` with patterns, in loops and in functions, where
   for _, p in ipairs { "(", "a%", "[a", "(()", "a)", "%1", "a%2" } do local ok, e for i = 1, 80 do ok, e = pcall(m1, "xaab", p) end print(p, ok) end
   for _, r in ipairs { "%2", "%9" } do local ok for i = 1, 80 do ok = pcall(g1, "aab", "(a)", r) end print(r, ok) end
 end
+do -- `math.max` and `math.min` make numbers of strings
+  local max, min = math.max, math.min
+  local function f(a, b) return max(a, min(b, 10)) end
+  local s = 0
+  for i = 1, 200 do s = s + f(i % 3, '4') + f('12', i % 5) end
+  print(s, max('4', '10'), min('4', 10), type(max('4')), pcall(max, 1, {}) , pcall(max, 'x', 1), (pcall(min, 1, nil)))
+end

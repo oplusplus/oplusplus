@@ -1693,8 +1693,9 @@ priv fn is_lone(i: u64) -> bool { i_op(i) == OP_CALL && i & LONE != 0 }
 priv fn single(id: u32, b: u64) -> bool {
     if is_bit(id) { return bit_fits(id, b) }
     match id {
-        N_SQRT | N_FLOOR | N_CEIL | N_SIN | N_COS | N_TAN | N_ASIN | N_ACOS | N_EXP | N_LOG | N_TOINT => b == 2,
-        N_BYTE => b == 2 || b == 3,
+        N_SQRT | N_FLOOR | N_CEIL | N_SIN | N_COS | N_TAN | N_ASIN | N_ACOS | N_EXP | N_LOG | N_TOINT | N_ABS => b == 2,
+        N_MAX | N_MIN => b >= 2 && b <= 9,
+        N_BYTE | N_ATAN => b == 2 || b == 3,
         N_TYPE | N_GETMETATABLE | N_TOSTRING | N_UPPER | N_LOWER => b == 2,
         N_CHAR => b >= 2 && b <= 7,
         N_TONUMBER => b == 2 || b == 3,
@@ -1891,7 +1892,7 @@ priv fn Vm.paste(mut vm: Vm, mut s: Gen, inline: bool) {
         vm.follow(mut now, c, 0, s.ks, s.upvals, s.seen)
     }
     if d.code.len() == n && !changed { return }
-    s.guessed = true
+    if s.guessing { s.guessed = true }
     for i in 0..d.code.len() { if own[i] && d.aim[i] != no { if d.aim[i] >= n { return }; d.aim[i] = from[d.aim[i]] } }
     s.redo(mut d)
 }
@@ -2171,7 +2172,8 @@ pub fn Vm.jit_compile(mut vm: Vm, p: u64, base: u64, cl: u64, guess: bool) needs
     let ties = vm.ties_of(p)
     vm.ties[ties].pasted = []
     vm.keep_traced(p)
-    if guess && (!vm.mode.old || h.flags & F_OLD != 0) { vm.paste(mut gen, h.flags & F_SPLIT == 0) }
+    // Which built-in functions give the last argument of a call does not depend on types: that stays without guesses.
+    if !vm.mode.old || h.flags & F_OLD != 0 { vm.paste(mut gen, guess && h.flags & F_SPLIT == 0) }
     for i in 0..gen.ks.len() {
         let k = gen.ks[i]
         gen.names.push(if k.tag == STR { inline_id(vm.s.view(k.bits)) } else { NONE })
@@ -2918,7 +2920,8 @@ priv fn Gen.go_meta(mut s: Gen) {
     if a + 4 >= 256 { s.go_out(); return }
     if op == OP_CALL {
         let n = i_b(i)
-        if n == 0 || n > 9 || s.sure[s.pc] != NONE { s.go_out(); return }
+        // What a `lone` one calls has to give all its results.
+        if n == 0 || n > 9 || s.sure[s.pc] != NONE || is_lone(i) { s.go_out(); return }
         s.event(M_CALL, .Reg(a), .None)
         s.j.movi(R8, n - 1)
         s.j.movi(R11, n)
@@ -5498,7 +5501,8 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
             s.j.rr(true, X_XOR, RAX, RCX)
             s.j.rr(true, X_SUB, RAX, RCX)
             s.put_int(a, RAX)
-            if sure && s.fact(a + 1) == INT { s.j.bind(float); return }
+            // A `lone` one has more to do below.
+            if sure && !lone && s.fact(a + 1) == INT { s.j.bind(float); return }
             s.j.jmp(done)
             s.j.bind(float)
             s.need(a + 1, FLT)
@@ -5522,7 +5526,7 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
                 s.j.r(0, true, if id == N_MAX { 0x0f4c } else { 0x0f4f }, RAX, h)
             }
             s.put_int(a, RAX)
-            let ints = sure
+            let ints = sure && !lone
             for r in a + 1..a + b { if s.fact(r) != INT { ints = false } }
             if ints { s.j.bind(float); s.j.bind(mixed); return }
             s.j.jmp(done)

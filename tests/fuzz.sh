@@ -6,7 +6,7 @@
 root=$(cd "$(dirname "$0")/.."; pwd); export root; mkdir -p "$root/out/fuzz"
 seed=${SEED:-$RANDOM$RANDOM}; count=${COUNT:-300}
 one() { # kind, number, interpreters
-  kind=$1 n=$2 ref=$3 mode=; shift 3; case $kind in ffi|big|mixed|made|sums) mode=--luajit; ref=${LUAJIT:-$1};; joins|keys|patterns|clears|objects|constructors|closures|copies|descend|stacks) if [ $((n % 2)) = 1 ]; then mode=--luajit ref=${LUAJIT:-$1}; fi;; esac; w=$(mktemp -d); cd "$w" || exit; f=$kind-$n.lua
+  kind=$1 n=$2 ref=$3 mode=; shift 3; case $kind in ffi|big|mixed|made|sums) mode=--luajit; ref=${LUAJIT:-$1};; joins|keys|patterns|clears|objects|constructors|closures|copies|descend|stacks|nested) if [ $((n % 2)) = 1 ]; then mode=--luajit ref=${LUAJIT:-$1}; fi;; esac; w=$(mktemp -d); cd "$w" || exit; f=$kind-$n.lua
   python3 "$root/tests/fuzz/$kind.py" "$n" >"$f" || { echo "$kind broken"; exit; }
   # A traceback ends at C code whose name depends on how the interpreter itself was written.
   # How deep a stack overflow is differs a little.
@@ -24,7 +24,7 @@ one() { # kind, number, interpreters
 export -f one
 echo "random programs from seed $seed"
 export ref=$1; shift; export builds="$*"
-kinds=(general coroutines numbers inline methods format changes loops walks ffi big mixed made sums recurse varargs classes joins keys patterns clears objects constructors closures copies descend stacks)
+kinds=(general coroutines numbers inline methods format changes loops walks ffi big mixed made sums recurse varargs classes joins keys patterns clears objects constructors closures copies descend stacks nested)
 results=$(for kind in "${kinds[@]}"; do for ((i = 0; i < count; i++)); do echo $kind $((seed + i)); done; done |
   xargs -P 6 -L 1 bash -c 'one "$0" "$1" "$ref" $builds' | sort | uniq -c)
 echo "$results"

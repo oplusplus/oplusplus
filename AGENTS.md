@@ -610,6 +610,14 @@ Left in towers: spread over real calls and fields. permute has no single cause, 
 Registers kept between pieces of loop code, measured and not built (2026-12-27): ways out write all values to the stack before the next piece, which may take some from their registers (`Vm.given`). All of that, with looking up where to go,
 is 2.6% of the time of the 81 programs (median 1.1%, lpriorityqueue 19%, fannkuch 31%), so at most 1.03x, and 1 to 1.5% is likely. Going back into a loop is through the stack in LuaJIT too (`asm_tail_link`).
 
+raytrace of Luau's benchmarks (2026-12-27, branch `raytrace`; 5.5 mode 412 to 338 ms, `--luajit` 314 to 288, LuaJIT about 200; the 81 programs 1.006 to 1.005, the 29 benchmarks 1.00x):
+- A function that is compiled again without guesses about number types also lost the nested built-in calls (`single`), so `max(a, min(b, c))` left compiled code each time. `Vm.paste` runs then too now, and `max`, `min`, `abs` and `atan`
+  count as giving one result. Two traps, both found by `tests/fuzz/nested.py`: a way through `Gen.natives` that returns early skips what a `LONE` call has to do at the end, and a `LONE` call of an object with `__call` has to leave.
+- Older: `math.max` and `math.min` did not make numbers of strings in the old modes.
+- Without gain and taken out: pasting `g` in `f(g(x))` (small tests 1.3 to 1.8x, the 81 programs 0.981 to 0.980), keeping pasted functions once guesses are dropped, and reading ahead while marking (the wait only moved to the read).
+Left: the collector takes about a third of the time once warm, 85 ms a round against LuaJIT's 35, though both collect about equally often. In 5.5 mode, coordinates mix integers and floats, and each mix gets a side path of its own; loads that take
+either are only possible in the old modes, as a program can see the type in 5.5.
+
 **How to measure small gains**: a new binary alone can move the average of the 81 programs by 0.006 and one program by 5%. An identical copy gives the same average to 0.001. So compare with
 the same code that has the change turned off by one condition, not with the build before.
 
