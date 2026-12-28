@@ -54,4 +54,6 @@ blood build cabi --emit cdylib --emit-header out/opp.h -o out/libopp.so
 
 ## Other systems
 
+[FreeBSD](/docs/dev/platforms/#freebsd-experimental) support is experimental, and has no download.
+
 Machine code is made for x86-64 processors: on Linux, [Windows and Intel Macs](/docs/dev/platforms/). On other processors, O++ interprets everything.

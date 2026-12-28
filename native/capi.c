@@ -125,10 +125,14 @@ static char *new_stack(void) {
   static char own; /* the fiber has its own */
   return &own;
 #else
-#ifndef MAP_STACK
-#define MAP_STACK 0
+#ifdef __FreeBSD__
+#define STACK_FLAGS 0 /* its MAP_STACK makes one that grows by itself */
+#elif defined(MAP_STACK)
+#define STACK_FLAGS (MAP_NORESERVE | MAP_STACK)
+#else
+#define STACK_FLAGS MAP_NORESERVE
 #endif
-  char *p = mmap(NULL, STACK, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_STACK, -1, 0);
+  char *p = mmap(NULL, STACK, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | STACK_FLAGS, -1, 0);
   if (p == MAP_FAILED) return NULL;
   mprotect(p, (size_t)sysconf(_SC_PAGESIZE), PROT_NONE);
   return p;
@@ -267,7 +271,7 @@ uint64_t opp_c_find(uint64_t lib, const char *name) {
 #ifdef _WIN32
   return (uint64_t)(uintptr_t)opp_win_find((void *)(uintptr_t)lib, name);
 #else
-#ifdef __APPLE__
+#ifndef __linux__
   if (!lib) return (uint64_t)(uintptr_t)dlsym(RTLD_DEFAULT, name); /* not 0 there */
 #endif
   return (uint64_t)(uintptr_t)dlsym((void *)(uintptr_t)lib, name);
