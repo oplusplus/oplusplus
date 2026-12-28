@@ -643,6 +643,15 @@ scimark of Luau's benchmarks (2026-12-28, branch `scimark`; it uses the FFI in L
 Tuned builds: scimark 144.5M to 122.6M cycles for 7 rounds (LuaJIT 86.7M), sha2 1.09x, the 81 programs 1.019 to 1.022, the 29 benchmarks 1.00x. The program is 0.4 MB larger.
 Left: FFT and the sparse matrix have loops of a few rounds, where the way in (type, then address of each C array) takes longer than the loop. A `lea` for each access could go into the load.
 
+cdx of Luau's benchmarks (2026-12-28, branch `cdx`; quick builds, `--luajit`: 1,485M to 1,080M cycles, LuaJIT 960M): loops with `<` between strings were never compiled ("comparison of something else"), which is every search tree with string keys. They
+call `loop_order` now, as compiled functions did. `math.modf` with one result (`N_MODF`) is done as `floor` is. `tests/order.lua` and `tests/fuzz/order.py` test both; each finds a build with a wrong comparison. Left in cdx: closures made for each motion, and
+about a fifth of the time for compiling. Not as LuaJIT, in the interpreter too: `math.floor`, `ceil` and `modf` give 0 where LuaJIT gives -0.
+
+life of Luau's benchmarks (branch `life-rounds`, not merged; 281M to 204M cycles, LuaJIT 189M): `Vm.usual` records the loop anew for a rare way through it. It goes by how often the first round leaves at a condition, but the first round runs again each time a later one
+has left, and rounds that go on are not counted. The branch has loops in doubt count them (`Vm.put_turn`: 8 bytes in the loop that do nothing until then), and refuses a new recording that goes the rare way again. The 81 programs 0.991 to 0.998, cron-lua 1.40x,
+tween-lua 1.11x, heap 1.08x, but classic 0.79x and ecs 0.88x, for reasons not found; both also depend on whether a list is full when a side path is recorded ("no room", then again after exactly 200 exits: a list of 100 is full again).
+Tried before that: only looking at how often later rounds leave. classic (22 of 25) and life (21 to 25) look the same then, and events, md5 and nsieve got slower.
+
 **How to measure small gains**: a new binary alone can move the average of the 81 programs by 0.006 and one program by 5%. An identical copy gives the same average to 0.001. So compare with
 the same code that has the change turned off by one condition, not with the build before.
 
