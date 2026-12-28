@@ -706,7 +706,7 @@ Started 2026-12-28. The interpreter, C modules, the FFI and callbacks work on AR
 - Speed (2026-12-28, GitHub's `ubuntu-24.04-arm`, tuned builds, 61 benchmarks against LuaJIT's ARM64 compiler): 0.894 to 0.946 (median 0.855 to 0.905), where x86-64 has 1.02; interpreted 0.16, C Lua 5.5 0.19. Two things gave
   that: a copy and the instruction that overwrites it are one (`Asm.origin`, 1.05x; mandelbrot 1.9x, scimark-sor 1.55x), and `INT_AT`, which lists add to whole numbers, stays in x25 (`Asm.take_int`, 1.01x; fannkuch 1.16x, nsieve-bit 1.14x).
   Left, furthest behind x86-64's ratio: recursive-ack 0.53, queen 0.56, life 0.65, euler14-bit 0.68, array3d 0.69; looked at the first two: ordinary calls, checks and stores, no single cause. `times` always works out the overflow, also where nobody asks.
-- GitHub's ARM64 machines have different processors (parts 0xd84 and 0xd49; the second took 1.3 times as long for everything), so never compare two runs. `BASES` in the `speed` job builds older commits and measures them in the same run.
+- GitHub's ARM64 machines have different processors (parts 0xd84 and 0xd49; the second took 1.3 times as long for everything), so never compare two runs. On 0xd49 the same build is at 0.88 of LuaJIT (two runs, 0.881 and 0.893), not 0.946. `BASES` in the `speed` job builds older commits and measures them in the same run.
 
 ## Goal and working tree
 
