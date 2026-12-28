@@ -2151,6 +2151,7 @@ pub fn Vm.jit_compile(mut vm: Vm, p: u64, base: u64, cl: u64, guess: bool) needs
         found: [], known: [], checks: [], sure: [], steady: [], env: [], globals: vm.globals.to_i64(), spans: [], ix: vm.t.ix.to_u64()
         lazy: [], made: [], lost: [], final: false, edges: [], raw: [], stops: [], early: false, cold: [], misses: []
     }
+    gen.j.join = true
     for f in 0..12 { gen.libm[f] = vm.libm_at(f) }
     for k in 0u32..25 { gen.helpers.push(Native.b_at(k)) }
     for i in 0..n { gen.code.push(vm.code[gen.first + i]); gen.redone.push(vm.code[gen.first + i]); gen.orig.push(i); gen.way_in.push(true); gen.call.push(0); gen.was.push(NO_VALUES) }

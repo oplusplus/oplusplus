@@ -2251,6 +2251,7 @@ pub fn Vm.trace_compile(mut vm: Vm) needs { Native } {
     let at: Vec<u8> = []
     if vm.tr.places(last, given) is .Some(p) { at = p.clone() } else { vm.tr.why = "too many values"; return }
     let o = Out { j: Asm.new((vm.jit.used + 63) & ~63u64, vm.jit.arm), ir: vm.tr.ir.clone(), at, last, full, outs: [], cold: [], pool: [], whole: [], kept: 0, packed: vm.t.packed, ways: Vec.filled<u32>(vm.tr.snaps.len() * 2, NONE), goes: Vec.filled<bool>(vm.tr.ir.len(), false), given, near: vm.tr.near(last, at), modulo: vm.jit.modulo, loose: vm.jit.loose, newer: vm.jit.newer, whole_ones: [] }
+    o.j.join = true
     for i in 1..o.ir.len() { if o.ir[i].op == IR_PHI { o.goes[o.ir[i].a] = true } }
     let id = vm.traces.len()
     let turn: u32 = 0
