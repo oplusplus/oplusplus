@@ -816,11 +816,81 @@ uint64_t opp_b_at(uint32_t which) {
 static __thread int last_error;
 int32_t opp_f_errno(int32_t set, int32_t v) { int old = last_error; if (set) last_error = v; return old; }
 
-/* `sig` says where each of the `n` words goes: i, an integer register; d, a floating-point one; s, the stack. Two words
-   after a 2 go into registers together or not at all. `kind` is I or D when both result registers are of that class. */
+/* `sig` says where each of the `n` words goes: i, an integer register; d, a floating-point one, g too, with a float; s, the stack.
+   Two words after a 2 go into registers together or not at all. `kind` is I or D when both result registers are of that class.
+   ARM64 has more: b, h and w are integers of 1, 2 and 4 bytes; 1 to 4 begin a struct of that many words; r is the address for a
+   large result; before e, an even register; after v, variable arguments. `kind` H is a struct of floats, in up to four registers. */
 #define MAX_WORDS 128
 typedef struct { uint64_t fn, n, w[MAX_WORDS]; char kind, sig[2 * MAX_WORDS]; uint64_t out[4]; } Call;
 
+#ifdef __aarch64__
+/* All registers for arguments, then what comes back in them. `stack` has `size` bytes, a multiple of 16. */
+typedef struct { uint64_t x[9], d[8], fn, size, *stack; } Regs;
+void opp_arm_call(Regs *r);
+__asm__(
+  ASM_START("opp_arm_call")
+  "stp x29,x30,[sp,#-32]!\nmov x29,sp\nstr x19,[sp,#16]\nmov x19,x0\nldp x9,x10,[x0,#144]\nsub sp,sp,x9\n"
+  "1:\ncbz x9,2f\nsub x9,x9,#16\nadd x13,x10,x9\nldp x11,x12,[x13]\nadd x13,sp,x9\nstp x11,x12,[x13]\nb 1b\n2:\n"
+  "ldp d0,d1,[x19,#72]\nldp d2,d3,[x19,#88]\nldp d4,d5,[x19,#104]\nldp d6,d7,[x19,#120]\nldp x8,x9,[x19,#64]\nldr x16,[x19,#136]\n"
+  "ldp x6,x7,[x19,#48]\nldp x4,x5,[x19,#32]\nldp x2,x3,[x19,#16]\nldp x0,x1,[x19]\nblr x16\n"
+  "stp x0,x1,[x19]\nstp d0,d1,[x19,#72]\nstp d2,d3,[x19,#88]\nmov sp,x29\nldr x19,[sp,#16]\nldp x29,x30,[sp],#32\nret\n");
+
+static void do_call(Call *c) {
+  Regs r = { .fn = c->fn };
+  uint64_t s[2 * MAX_WORDS + 2] = { 0 }, ng = 0, nf = 0, ns = 0, k = 0;
+  int group = 0, whole = 0, spill = 0, even = 0, var = 0; /* words left of a struct, its first one, not in registers, … */
+  for (const char *p = c->sig; *p; p++) {
+    char w = *p;
+    if (w == 'v') { var = 1; continue; }
+    if (w == 'e') { even = 1; continue; }
+    if (w >= '1' && w <= '4') {
+      int fp = p[1] == 'd' || p[1] == 'g';
+      group = w - '0', whole = 1;
+      if (even && !fp) ng = (ng + 1) & ~1ull;
+      spill = (fp ? nf : ng) + (uint64_t)group > 8;
+#ifdef _WIN32
+      if (var) spill = 0; /* split between registers and the stack */
+#endif
+      if (spill) { if (fp) nf = 8; else ng = 8; }
+      continue;
+    }
+    uint64_t v = c->w[k++];
+    if (w == 'r') { r.x[8] = v; continue; }
+    int fp = w == 'd' || w == 'g', stack = spill;
+#ifdef _WIN32
+    if (var) fp = 0;
+#endif
+#ifdef __APPLE__
+    if (var) stack = 1;
+#endif
+    if (stack) {} else if (fp ? nf < 8 : ng < 8) { if (fp) r.d[nf++] = v; else r.x[ng++] = v; } else stack = 1;
+    if (stack) {
+      uint64_t size = w == 'g' || w == 'w' ? 4 : w == 'h' ? 2 : w == 'b' ? 1 : 8, align = size;
+#ifdef __APPLE__
+      if (!group && var) size = align = 8;
+#else
+      if (!group) size = align = 8;
+#endif
+      if (group && whole) align = even ? 16 : 8;
+#ifdef __APPLE__
+      if (group && whole && w == 'g' && !var) align = 4;
+#endif
+      ns = (ns + align - 1) & ~(align - 1);
+      memcpy((char *)s + ns, &v, size);
+      ns += size;
+    }
+    whole = 0;
+    if (group && !--group) { spill = even = 0; }
+  }
+  r.size = (ns + 15) & ~15ull;
+  r.stack = s;
+  errno = last_error;
+  opp_arm_call(&r);
+  last_error = errno;
+  if (c->kind == 'H') memcpy(c->out, r.d, 32);
+  else { memcpy(c->out, r.x, 16); memcpy(&c->out[2], r.d, 16); }
+}
+#else
 static void do_call(Call *c) {
   void *fn = (void *)(uintptr_t)c->fn;
   uint64_t s[MAX_WORDS] = { 0 }, k = 0;
@@ -854,6 +924,7 @@ static void do_call(Call *c) {
       both = ng + ints <= 6 && nf + 2 - ints <= 8 ? 0 : 2;
       continue;
     }
+    if (where == 'g') where = 'd';
     if (both > 0) { where = 's'; both--; }
     if (where == 'i' && ng < 6) g[ng++] = c->w[k++];
     else if (where == 'd' && nf < 8) memcpy(&f[nf++], &c->w[k++], 8);
@@ -869,6 +940,7 @@ static void do_call(Call *c) {
 #endif
   last_error = errno;
 }
+#endif
 /* A call as machine code makes it: c[0] is the function and then what it returned, 1 to 6 are the arguments, 7 has the
    result's kind, or 0, how many arguments there are, and a bit for each that is a float. */
 void opp_f_direct(uint64_t *c) {
@@ -876,20 +948,25 @@ void opp_f_direct(uint64_t *c) {
   uint64_t n = c[7] >> 8 & 255, floats = c[7] >> 16, x;
   struct { uint64_t a; double b; } r = { 0, 0 };
   errno = last_error;
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(__aarch64__)
   double f[6] = { 0 };
   memcpy(f, c + 1, n * 8);
   (void)floats;
   if ((c[7] & 255) == F32 || (c[7] & 255) == F64) r.b = ((double (*)(double, ...))fn)(f[0], f[1], f[2], f[3], f[4], f[5]);
   else r.a = ((uint64_t (*)(double, ...))fn)(f[0], f[1], f[2], f[3], f[4], f[5]);
 #else
-  typedef struct { uint64_t a; double b; } ID;
   uint64_t g[6] = { 0 }, ng = 0, nf = 0;
   double f[6] = { 0 };
   for (uint64_t i = 0; i < n; i++) if (floats >> i & 1) memcpy(&f[nf++], &c[1 + i], 8); else g[ng++] = c[1 + i];
-  ID q = ((ID (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, double, double, double, double, double, double))fn)
-    (g[0], g[1], g[2], g[3], g[4], g[5], f[0], f[1], f[2], f[3], f[4], f[5]);
+#define DIRECT(T) ((T (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, double, double, double, double, double, double))fn) \
+    (g[0], g[1], g[2], g[3], g[4], g[5], f[0], f[1], f[2], f[3], f[4], f[5])
+#ifdef __aarch64__
+  if ((c[7] & 255) == F32 || (c[7] & 255) == F64) r.b = DIRECT(double); else r.a = DIRECT(uint64_t);
+#else
+  typedef struct { uint64_t a; double b; } ID;
+  ID q = DIRECT(ID);
   r.a = q.a; r.b = q.b;
+#endif
 #endif
   last_error = errno;
   memcpy(&x, &r.b, 8);
@@ -954,7 +1031,22 @@ static Back call_back(uint64_t number, uint64_t *g, double *f, uint64_t *s) {
 }
 #define EIGHT(X, a, b) X(a, b, 0) X(a, b, 1) X(a, b, 2) X(a, b, 3) X(a, b, 4) X(a, b, 5) X(a, b, 6) X(a, b, 7)
 #define ALL64(X, a) EIGHT(X, a, 0) EIGHT(X, a, 1) EIGHT(X, a, 2) EIGHT(X, a, 3) EIGHT(X, a, 4) EIGHT(X, a, 5) EIGHT(X, a, 6) EIGHT(X, a, 7)
-#ifdef _WIN32
+#ifdef __aarch64__
+/* The registers for arguments are saved below what the caller put on the stack. */
+double opp_arm_back(uint64_t number, uint64_t *g, double *f, uint64_t *s) {
+  Back r = call_back(number, g, f, s);
+  g[0] = r.a;
+  return r.b;
+}
+extern char opp_arm_backs[] __asm__(SYM("opp_arm_backs"));
+#define ONE(a, b, c) "mov w9,#((" #a "*8+" #b ")*8+" #c ")\nb 0b\n"
+__asm__(
+  ".text\n.p2align 4\n0:\nstp x29,x30,[sp,#-144]!\nmov x29,sp\n"
+  "stp x0,x1,[sp,#16]\nstp x2,x3,[sp,#32]\nstp x4,x5,[sp,#48]\nstp x6,x7,[sp,#64]\nstp d0,d1,[sp,#80]\nstp d2,d3,[sp,#96]\nstp d4,d5,[sp,#112]\nstp d6,d7,[sp,#128]\n"
+  "mov w0,w9\nadd x1,sp,#16\nadd x2,sp,#80\nadd x3,sp,#144\nbl " SYM("opp_arm_back") "\nldr x0,[sp,#16]\nldp x29,x30,[sp],#144\nret\n"
+  ".p2align 4\n.globl " SYM("opp_arm_backs") "\n" SYM("opp_arm_backs") ":\n" ALL64(ONE, 0) ALL64(ONE, 1) ALL64(ONE, 2) ALL64(ONE, 3));
+uint64_t opp_f_back(uint64_t number) { return number < 256 ? (uint64_t)(uintptr_t)(opp_arm_backs + 8 * number) : 0; }
+#elif defined(_WIN32)
 /* Argument i is in g[i], or in f[i] if it is a float among the first four. The caller has left room for those before the rest. */
 uint64_t opp_win_back(uint64_t number, uint64_t *g, double *f) {
   Back r = call_back(number, g, f, g + 4);

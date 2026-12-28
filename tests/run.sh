@@ -5,7 +5,7 @@
 # whose small area for that is often full. It collects garbage all the time, in tiny steps, and checks each collection.
 cd "$(dirname "$0")/.."; root=$PWD; src=$(realpath "${1:?usage: tests/run.sh LUA_SOURCE_DIR}"); bad=0
 export root W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
-mkdir -p out; export BLOOD_CPU=x86-64-v2
+mkdir -p out; export BLOOD_CPU=$([ "$(uname -m)" = x86_64 ] && echo x86-64-v2 || echo generic)
 [ -x out/opp ] || blood build cli --export-rt -o out/opp || exit 1
 tests/eager.sh "$W/eager" || exit 1
 (cd "$W/eager" && blood build cli --export-rt -o "$root/out/opp-eager") || exit 1
@@ -28,9 +28,10 @@ for b in "out/opp --lua51" "out/opp-eager --lua51" "$W/lua5.1"; do for t in lua5
 tests/ready.sh | cmp - lua/ready.blood && echo "the compiled library code is up to date" || { echo "FAIL ready.sh: run tests/ready.sh make"; bad=1; }
 # What LuaJIT 2.1 prints for bit.lua is in bit.txt.
 for b in out/opp out/opp-eager; do timeout 60 $b --lua51 tests/bit.lua 2>&1 | cmp - tests/bit.txt && echo "bit is as in LuaJIT" || { echo "FAIL bit.lua with $b"; bad=1; }; done
-# What LuaJIT 2.1 prints for each is in a .txt file.
+# What LuaJIT 2.1 prints for each is in a .txt file. On ARM64 Linux C's `char` has no sign.
+[ "$(uname -sm)" = "Linux aarch64" ] && arm=.arm64 || arm=
 ln -s "$root/out/opp" "$W/luajit"
-for b in "out/opp --luajit" "out/opp-eager --luajit" "$W/luajit"; do for t in luajit bit ffi cdata callbacks buffer syntax rules nans late late2 old old2; do timeout 60 $b tests/$t.lua 2>&1 | cmp - tests/$t.txt && echo "LuaJIT mode is as LuaJIT" || { echo "FAIL $t.lua with $b"; bad=1; }; done; done
+for b in "out/opp --luajit" "out/opp-eager --luajit" "$W/luajit"; do for t in luajit bit ffi cdata callbacks buffer syntax rules nans late late2 old old2; do timeout 60 $b tests/$t.lua 2>&1 | cmp - tests/$t$([ -f tests/$t$arm.txt ] && echo $arm).txt && echo "LuaJIT mode is as LuaJIT" || { echo "FAIL $t.lua with $b"; bad=1; }; done; done
 for b in out/opp out/opp-eager; do timeout 60 $b --luajit tests/carray.lua || { echo "FAIL carray.lua with $b"; bad=1; }; done
 for b in out/opp out/opp-eager; do timeout 60 $b --lua51 tests/lists51.lua || { echo "FAIL lists51.lua with $b"; bad=1; }; done
 "$W/ref/lua" tests/loops.lua > "$W/want" 2>&1 || bad=1
@@ -47,6 +48,11 @@ for b in out/opp out/opp-eager; do timeout 60 $b tests/numbers.lua 2>&1 | cmp - 
 "$W/ref/lua" tests/text.lua > "$W/want" 2>&1 || bad=1
 for b in out/opp out/opp-eager; do timeout 60 $b tests/text.lua 2>&1 | cmp - "$W/want" && echo "text files are as in C Lua" || { echo "FAIL text.lua with $b"; bad=1; }; done
 for b in "$W/ref/lua" out/opp out/opp-eager; do for t in jit calls; do timeout 60 "$b" tests/$t.lua || { echo "FAIL $t.lua with $b"; bad=1; }; done; done
+# Random C functions, called through the FFI.
+for s in 1 2 $RANDOM $RANDOM; do
+  mkdir "$W/abi$s"; python3 tests/abi.py $s "$W/abi$s" && clang -O1 -w -shared -fPIC "$W/abi$s/abi.c" -o "$W/abi$s/abi.so" || bad=1
+  for b in out/opp out/opp-eager; do timeout 60 $b --luajit "$W/abi$s/abi.lua" "$W/abi$s/abi.so" || { echo "FAIL abi.py $s with $b"; bad=1; }; done
+done
 # A module written in C, built for standard Lua.
 clang -O1 -Wall -shared -fPIC -Inative/lua tests/cmod.c -o "$W/cmod.so" || bad=1
 export LUA_CPATH="$W/?.so"

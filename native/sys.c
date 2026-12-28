@@ -2,6 +2,7 @@
 #ifndef _WIN32
 #define _GNU_SOURCE
 #endif
+#pragma STDC FP_CONTRACT OFF
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -69,6 +70,18 @@ void opp_s_free(uint64_t base, uint64_t size) {
 #else
   munmap((void *)(uintptr_t)base, size);
 #endif
+}
+
+/* As in `Vm.target`: 1 for ARM64, 2 if C's `char` has no sign, 4 for a Mac. */
+uint32_t opp_s_target(void) {
+  uint32_t t = (char)-1 > 0 ? 2 : 0;
+#ifdef __aarch64__
+  t |= 1;
+#endif
+#ifdef __APPLE__
+  t |= 4;
+#endif
+  return t;
 }
 
 /* 0 if the processor is too old for how O++ is built (x86-64-v2), 2 if it has FMA and BMI2, else 1. */

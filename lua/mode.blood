@@ -264,6 +264,8 @@ priv const JIT: str = "set state sample running each_sample sizes clear"
 /// The native functions of `jit_control` in the code below.
 fn Vm.jit_lib(mut vm: Vm, a: Args, op: u32) -> u64 needs { Sys } fails { Throw } {
     let v = vm.arg(a, 1)
+    // There is no machine code for ARM64 yet.
+    if Native.target() & 1 != 0 { vm.jit.off = true; vm.jit.paused = false }
     match op {
         // `set(what, f, how)` turns the compiler off, on or, with 2, drops what it made: for all if `f` is nil, else for
         // that function, with 1 also for the ones inside, or with 2 only for those.
@@ -306,8 +308,9 @@ fn Vm.jit_lib(mut vm: Vm, a: Args, op: u32) -> u64 needs { Sys } fails { Throw }
             vm.t.v[t].wipe()
             0
         }
-        // The library code that is only loaded when a program first needs it.
+        // The library code that is only loaded when a program first needs it, and `Native.target`.
         _ => {
+            if vm.need_int(a, 1)? == 9 { return vm.ret(a, Value.int(Native.target().to_i64())) }
             let v = match vm.need_int(a, 1)? { 0 => vm.str(JIT_LUA), 1 => vm.str(BUFFER_LUA), 2 => vm.rare(), _ => vm.jit_rare() }
             vm.ret(a, v)
         }
@@ -345,7 +348,7 @@ local function lazy(name)
   end
 end
 jit = {
-  version = "LuaJIT 2.1.1795877850", version_num = 20199, arch = "x64",
+  version = "LuaJIT 2.1.1795877850", version_num = 20199, arch = library(9) & 1 == 1 and "arm64" or "x64",
   os = package.config:sub(1, 1) == "\\" and "Windows" or io.open("/proc/self/stat") and "Linux" or "OSX",
   on = lazy "on", off = lazy "off", flush = lazy "flush", opt = { start = lazy "start" },
   -- Its events are about how LuaJIT compiles, which O++ does in another way, so none ever come.

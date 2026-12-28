@@ -5,7 +5,7 @@
 namespace opp
 
 const FFI_LUA: str = r#"
-local N = ...
+local N, target = ...
 local new, ref, data, num, ctype, peek, poke, copy, fill = N.new, N.ref, N.data, N.num, N.ctype, N.peek, N.poke, N.copy, N.fill
 local text, toint, u64, fail, call, size_of_block, round = N.text, N.toint, N.u64, N.fail, N.call, N.size, N.round
 local type, next, select, tostring, error, pcall, unpack, pairs = type, next, select, tostring, error, pcall, unpack, pairs
@@ -13,6 +13,7 @@ local find, sub, byte, char, format, concat, rep, lower = string.find, string.su
 local setmetatable, debugmeta, strtonum, floor = setmetatable, debug.getmetatable, tonumber, math.floor
 local I8, U8, I16, U16, I32, U32, I64, F32, F64, BOOL = 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
 local windows = package.config:sub(1, 1) == "\\"
+local arm, unsigned_char, mac = target & 1 == 1, target & 2 == 2, target & 4 == 4
 
 -- Types.
 
@@ -109,7 +110,7 @@ local function array(t, n)
 end
 local function deref(t) if t.kind == "ref" then return t.child end return t end
 
-local numbers = { [I8] = "char", [U8] = "unsigned char", [I16] = "short", [U16] = "unsigned short", [I32] = "int", [U32] = "unsigned int", [I64] = "int64_t", [F32] = "float", [F64] = "double", [BOOL] = "bool" }
+local numbers = { [I8] = unsigned_char and "signed char" or "char", [U8] = unsigned_char and "char" or "unsigned char", [I16] = "short", [U16] = "unsigned short", [I32] = "int", [U32] = "unsigned int", [I64] = "int64_t", [F32] = "float", [F64] = "double", [BOOL] = "bool" }
 local function repr(t, name)
   local pre, post, space, to = name or "", "", name ~= nil, false
   local function word(s) pre, space = space and s .. " " .. pre or s .. pre, true end
@@ -885,7 +886,7 @@ function specifiers(allowed)
     if seen.char then size = 1 elseif seen.short then size = 2 elseif seen.longlong then size = 8
     elseif seen.long then size = windows and 4 or 8 end
     size = a.mode or size or 4
-    t = types[(seen.unsigned and "u" or "s") .. size]
+    t = seen.char and not a.mode and not seen.unsigned and not seen.signed and CHAR or types[(seen.unsigned and "u" or "s") .. size]
   else syntax("declaration specifier expected", tok) end
   if a.mode and t.raw.kind == "num" and not t.raw.fp then t = types[(t.raw.unsigned and "u" or "s") .. a.mode] end
   if a.const or a.volatile then t = qual(t, a.const, a.volatile) end
@@ -1363,6 +1364,21 @@ end
 
 -- Calls of C functions.
 
+-- For ARM64: the size of the numbers in a struct of one to four floats or doubles and nothing else, and how many.
+local function floats_only(r)
+  local size, at_all, n = nil, {}, 0
+  local function walk(t, at)
+    local r = t.raw
+    if r.kind == "struct" then for _, f in next, r.fields do if not walk(f.type, at + f.at) then return false end end return true
+    elseif r.kind == "array" then for i = 0, (r.n or 0) - 1 do if n > 4 or not walk(r.child, at + i * r.child.raw.size) then return false end end return true
+    elseif r.kind == "complex" then return walk(r.child, at) and walk(r.child, at + r.child.size) end
+    if not r.fp or r.size > 8 or size and size ~= r.size then return false end
+    size = r.size
+    if not at_all[at] then at_all[at], n = true, n + 1 end
+    return true
+  end
+  if walk({ raw = r }, 0) and n > 0 and n <= 4 and r.size == n * size then return size, n end
+end
 -- Which registers the pieces of a struct go into, or nil for memory.
 local function classes(r)
   if r.kind == "complex" then return r.size == 16 and { "d", "d" } or { "d" } end
@@ -1391,16 +1407,30 @@ local function way(t, quiet)
   local r = t.raw
   if r.kind == "num" then
     if r.size > 8 then if quiet then return end nyi() end
-    return r.fp and (r.size == 4 and "f" or "d") or "i"
+    return r.fp and (r.size == 4 and "f" or "d") or mac and arm and (r.size == 1 and "b" or r.size == 2 and "h" or r.size == 4 and "w") or "i"
+  elseif r.kind == "enum" and mac and arm then return "w"
   elseif r.pk or r.kind == "ref" then return "i" end
 end
 -- Adds the words of a struct or complex number to a call.
-local function pass(t, v, sig, args, n, arg, keep)
+local function pass(t, v, sig, args, n, arg, keep, vararg)
   local r = t.raw
   if r.kind ~= "struct" and r.kind ~= "complex" or not r.size then nyi() end
   local cd = new(r, r.size < 16 and 16 or r.size, 16)
   store(t, data(cd), v, arg)
   keep[#keep + 1] = cd
+  if arm then
+    if r.size == 0 then return n end
+    local size, count = floats_only(r)
+    if windows and vararg then size = nil end
+    if not size then
+      if r.size > 16 then sig[#sig + 1] = "i" args[n + 1] = data(cd) return n + 1 end
+      size, count = 8, (r.size + 7) // 8
+      if (r.align or 1) >= 16 and not mac then sig[#sig + 1] = "e" end
+      sig[#sig + 1] = count .. rep("i", count)
+    else sig[#sig + 1] = count .. rep(size == 4 and "g" or "d", count) end
+    for i = 0, count - 1 do args[n + i + 1] = peek(cd, size == 4 and U32 or I64, i * size) end
+    return n + count
+  end
   local c = classes(r)
   if not c and windows then sig[#sig + 1] = "i" args[n + 1] = data(cd) return n + 1 end
   if c and #c == 2 then sig[#sig + 1] = "2" end
@@ -1449,13 +1479,25 @@ local function slow_call(f, at, n, ...)
   local sig, args, words, keep, params, result, c = { f.back }, {}, 0, {}, f.params, nil, nil
   local r = f.child.raw
   if not f.back then
-    result, c = new(f.child, r.size < 16 and 16 or r.size, r.align), classes(r)
-    if c then sig[1] = #c == 2 and c[1] == c[2] and (c[1] == "i" and "I" or "D") or c[1] == "d" and #c == 1 and "D" or "x"
+    result = new(f.child, r.size < 16 and 16 or r.size, r.align)
+    if arm then
+      local size, count = floats_only(r)
+      if size then
+        c = {}
+        for i = 1, count do c[i] = size end
+        sig[1] = "H"
+      elseif r.size <= 16 then c = r.size > 8 and { "i", "i" } or r.size > 0 and { "i" } or {} sig[1] = "I" end
+    else c = classes(r) end
+    if arm and c then
+    elseif arm then sig[1], sig[2], args[1], words = "v", "r", data(result), 1
+    elseif c then sig[1] = #c == 2 and c[1] == c[2] and (c[1] == "i" and "I" or "D") or c[1] == "d" and #c == 1 and "D" or "x"
     else sig[1], sig[2], args[1], words = "v", "i", data(result), 1 end
   end
+  if arm and windows and f.vararg then sig[#sig + 1] = "v" end
   for i = 1, n do
     local v, t = (select(i, ...)), params[i]
     local arg = i .. " to '" .. (f.name or "?") .. "'"
+    if arm and mac and i == #params + 1 then sig[#sig + 1] = "v" end
     if not t then
       if not f.vararg then fail("wrong number of arguments for function call") end
       local tv = type(v)
@@ -1473,7 +1515,7 @@ local function slow_call(f, at, n, ...)
       words = words + 1
       sig[#sig + 1] = w
       args[words] = conv(t.kind == "ref" and ptr(t.child) or t, v, false, arg)
-    else words = pass(t, v, sig, args, words, arg, keep) end
+    else words = pass(t, v, sig, args, words, arg, keep, f.vararg) end
   end
   if n < #params then fail("wrong number of arguments for function call") end
   if words > 120 then nyi() end
@@ -1484,6 +1526,11 @@ local function slow_call(f, at, n, ...)
     return x
   end
   local i1, i2, d1, d2 = call(at, concat(sig), live > 0, unpack(args, 1, words))
+  if sig[1] == "H" then
+    local w = { i1, i2, d1, d2 }
+    for i, size in next, c do poke(result, size == 4 and U32 or I64, (i - 1) * size, 1, w[i]) end
+    return result
+  end
   for i, class in next, c do
     local w
     if class == "i" then w = i1 i1 = i2 else w = d1 d1 = d2 end
@@ -1577,11 +1624,16 @@ local function called_back(slot, ints, floats, rest, out)
   local args, ni, nf, ns, n = {}, 0, 0, 0, #s.f.params
   for i = 1, n do
     local p, at = s.f.params[i], nil
-    if windows then at = i > 4 and rest + (i - 5) * 8 or (p.raw.fp and floats or ints) + (i - 1) * 8
+    if windows and not arm then at = i > 4 and rest + (i - 5) * 8 or (p.raw.fp and floats or ints) + (i - 1) * 8
     elseif p.raw.fp then
       if nf < 8 then at = floats + nf * 8 nf = nf + 1 end
-    elseif ni < 6 then at = ints + ni * 8 ni = ni + 1 end
-    if not at then at = rest + ns * 8 ns = ns + 1 end
+    elseif ni < (arm and 8 or 6) then at = ints + ni * 8 ni = ni + 1 end
+    if not at then
+      local size = arm and mac and p.raw.size or 8
+      ns = (ns + size - 1) // size * size
+      at = rest + ns
+      ns = ns + size
+    end
     args[i] = load(p, at)
   end
   local r = s.f.child
@@ -1923,7 +1975,7 @@ for i, size in next, { 1, 2, 4, 8 } do
   types["s" .. size] = basic_type("num", size, { pk = i * 2 - 1, wide = size == 8 or nil })
   types["u" .. size] = basic_type("num", size, { pk = size == 8 and I64 or i * 2, unsigned = true, wide = size == 8 or nil })
 end
-CHAR, INT, UINT, INT64, UINT64 = types.s1, types.s4, types.u4, types.s8, types.u8
+CHAR, INT, UINT, INT64, UINT64 = types[unsigned_char and "u1" or "s1"], types.s4, types.u4, types.s8, types.u8
 access(INT64) access(UINT64)
 FLOAT = basic_type("num", 4, { pk = F32, fp = true })
 DOUBLE = basic_type("num", 8, { pk = F64, fp = true })

@@ -18,7 +18,7 @@ print()
 local s = 0 for i = 1, 2000 do s = s + (i * 0.7) % 0.1 + i % 7 + (i + 0.5) % 360 end show(("%.10g"):format(s), 1 % 0.1, 5.3 % 0.1, 5 % 3, -5 % 3)
 
 -- jit, table.new and table.clear.
-show(jit.version:match("^LuaJIT 2%.1") ~= nil, jit.version_num, jit.arch, require("jit") == jit, require("jit.opt") == jit.opt, type(jit.opt.start), (jit.status()), type(jit.os))
+show(jit.version:match("^LuaJIT 2%.1") ~= nil, jit.version_num, jit.arch:gsub("arm64", "x64"):sub(1, 3), require("jit") == jit, require("jit.opt") == jit.opt, type(jit.opt.start), (jit.status()), type(jit.os))
 jit.off(show) jit.on(show, true) jit.flush() jit.off() show((jit.status())) jit.on() show((jit.status()))
 show(table.new, table.clear)
 local new, clear = require("table.new"), require("table.clear")

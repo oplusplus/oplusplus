@@ -10,6 +10,7 @@ pub extern service Sys {
     priv fn math(f: u64) -> u64 = "opp_s_math";
     /// 0 if the processor is too old, 2 if it has FMA and BMI2, else 1.
     fn cpu() -> i32 = "opp_s_cpu";
+    priv fn target() -> u32 = "opp_s_target";
     priv fn clock() -> i64 = "opp_s_clock";
     priv fn popen(@ptr cmd: [u8], write: i32, @ptr mut fd: [i32]) -> u64 = "opp_s_popen";
     priv fn pclose(p: u64) -> i32 = "opp_s_pclose";
@@ -71,6 +72,7 @@ pub layer X64: opp.Native needs { Sys } {
     fn enter(mut vm: opp.Vm, at: u64) { Sys.run(vm.jc[0] + vm.jit.enter, mut vm.jc, at) }
     fn math(f: u64) -> u64 { Sys.math(f) }
     fn newer() -> bool { Sys.cpu() == 2 }
+    fn target() -> u32 { Sys.target() }
     fn call(at: u64, x: f64, y: f64) -> f64 { Sys.call(at, x, y) }
     fn clock() -> i64 { Sys.clock() }
     fn popen(cmd: str, write: bool) -> (u64, i32) {
