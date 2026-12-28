@@ -39,7 +39,7 @@ New numbers go into the table in the main `README.md`. `bench/chart.py` then dra
 
 1. The full suite, LuaJIT's own tests and the real programs pass on the exact build that will be released.
 2. Raise the version in `cli/main.blood`.
-3. Build Linux on AlmaLinux 9, so that it runs with glibc 2.34. Windows and Mac programs come from GitHub's `port` jobs, which test them.
+3. Push a branch `release-VERSION`. `release.yml` then builds and tests everything, packs all archives but the Linux one for x86-64 (`tests/pack.sh`) and tries each on its system (`tests/open.sh`). They are its artifact `release`; nothing is published. The one for x86-64 Linux is built on AlmaLinux 9, so that it runs with glibc 2.34, and packed here.
 4. Try the Linux archive on Ubuntu 22.04 and Debian 12.
 5. Check all files for private paths with `strings`.
 6. The archives need `LICENSE` and `LICENSE-fpfmt`.

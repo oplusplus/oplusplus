@@ -7,6 +7,7 @@ on:
     # New random programs every week.
     - cron: "17 4 * * 1"
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 jobs:

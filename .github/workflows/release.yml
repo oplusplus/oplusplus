@@ -1,0 +1,72 @@
+# Builds a release's archives and tries each on its system. Publishes nothing: they are the artifact `release`. The Linux one for x86-64 is made by hand.
+name: release
+on:
+  push:
+    branches: ["release-*"]
+permissions:
+  contents: read
+jobs:
+  x64:
+    uses: ./.github/workflows/test.yml
+  arm64:
+    uses: ./.github/workflows/arm64.yml
+    with: { speed: true }
+  pack:
+    needs: [x64, arm64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/a2333671b53670202f42d7a5d3d2ff7fe78319be/tools/install/install.sh
+          sh install.sh --version 0.0.25
+      - uses: actions/download-artifact@v4
+        with: { pattern: "opp-*", path: in }
+      - run: |
+          tests/pack.sh windows-x86_64 in/opp-windows-2025/opp.exe
+          tests/pack.sh macos-x86_64 in/opp-macos-15-intel/opp
+          tests/pack.sh windows-arm64 in/opp-windows-11-arm/opp.exe
+          tests/pack.sh macos-arm64 in/opp-macos-15/opp
+          tests/pack.sh linux-arm64 in/opp-linux-tuned/opp in/opp-linux-tuned
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: |
+            out/release/*.zip
+            out/release/*.tar.gz
+            out/release/*.sha256
+  open:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, file: windows-x86_64.zip }
+          - { os: windows-11-arm, file: windows-arm64.zip }
+          - { os: macos-15-intel, file: macos-x86_64.tar.gz }
+          - { os: macos-15, file: macos-arm64.tar.gz }
+          - { os: ubuntu-24.04-arm, file: linux-arm64.tar.gz }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: release, path: in }
+      - run: tests/open.sh in/opp-*-${{ matrix.file }}
+      - name: Older systems
+        if: runner.os == 'Linux'
+        run: |
+          for i in debian:12 ubuntu:22.04; do docker run --rm --network none -v "$PWD:/p:ro" $i sh -ec '. /etc/os-release; cd /tmp; tar xf /p/in/opp-*-linux-arm64.tar.gz; cd /p; echo "$PRETTY_NAME"; /tmp/opp-*/opp -v; /tmp/opp-*/opp tests/bytecode.lua; /tmp/opp-*/opp --luajit tests/luajit.lua | cmp - tests/luajit.txt'; done
+      # The other jobs test an ordinary build; this is the tuned one.
+      - name: The full suite with this program
+        if: runner.os == 'Linux'
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/a2333671b53670202f42d7a5d3d2ff7fe78319be/tools/install/install.sh
+          sh install.sh --version 0.0.25; export PATH=$HOME/.blood/bin:$PATH
+          git clone -q https://github.com/lua/lua ../lua && git -C ../lua checkout -q febad3d2
+          mkdir -p out; tar xf in/opp-*-linux-arm64.tar.gz -C /tmp; cp /tmp/opp-*-linux-arm64/opp out/opp; tests/run.sh ../lua

@@ -4,6 +4,9 @@ on:
     branches: [main, arm64-ci]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      speed: { type: boolean, default: false }
 permissions:
   contents: read
 jobs:
@@ -32,7 +35,7 @@ jobs:
           if-no-files-found: ignore
   # Only for commits that ask for it, on arm64-ci: every engine on the same machine, taking turns.
   speed:
-    if: contains(github.event.head_commit.message, '[speed]')
+    if: inputs.speed || contains(github.event.head_commit.message, '[speed]')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
     env: { BASES: '' } # commits to compare with, such as '4314738 66b922b'
@@ -57,8 +60,8 @@ jobs:
           docker run --rm -v "$PWD:$PWD" -v "$HOME/.blood:$HOME/.blood" -w "$PWD" -e HOME -e BASES -e ME=$(id -u) almalinux:9 sh -ec '
             dnf -y -q install clang compiler-rt llvm lld
             ln -s aarch64-redhat-linux-gnu $(echo /usr/lib/clang/*/lib)/aarch64-unknown-linux-gnu
-            PATH=$HOME/.blood/bin:$PATH; bench/pgo.sh; for c in $BASES; do out/base/$c/bench/pgo.sh; done; chown -R $ME out $HOME/.blood'
-          objdump -T out/opp | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1; tests/encode.sh
+            PATH=$HOME/.blood/bin:$PATH; bench/pgo.sh; BLOOD_CPU=generic blood build cabi --opt 3 --emit cdylib --emit-header out/opp.h -o out/libopp.so; for c in $BASES; do out/base/$c/bench/pgo.sh; done; chown -R $ME out $HOME/.blood'
+          objdump -T out/opp | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1; strip out/opp; tests/encode.sh
       - run: cat /proc/cpuinfo | sort | uniq -c | head -20
       - name: Benchmarks
         run: |
@@ -74,7 +77,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: opp-linux-tuned
-          path: out/opp
+          path: |
+            out/opp
+            out/opp.h
+            out/libopp.so
   # Windows and Macs only link and test: Blood has no compiler for ARM64 Windows.
   cross:
     runs-on: ubuntu-24.04
