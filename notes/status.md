@@ -1,11 +1,11 @@
 # Where things stand
 
-Last updated on 26 December 2026. Replace this page when it's out of date, instead of adding to it.
+Last updated on 27 December 2026. Replace this page when it's out of date, instead of adding to it.
 
 ## Now
 
-- **Newest release: [0.4](https://github.com/lutvzn/oplusplus/releases/tag/v0.4)**, published on 26 December 2026 from `0641f58`. It has LuaJIT mode and the first programs for Windows and Intel Macs. The README and the website are up to date with it, the article isn't.
-- **Speed against LuaJIT**, typical (median): 1.62 times as fast on our 16 benchmarks, 0.96 times on LuaJIT's 29, where O++ is behind in 17, and 1.19 times on 20 larger programs. On 19 libraries that nobody had tuned for: 0.89 times.
+- **Newest release: [0.4.1](https://github.com/lutvzn/oplusplus/releases/tag/v0.4.1)**, published on 27 December 2026 from `c206145`. It fixes two crashes and two kinds of wrong results in 0.4. The README and the website are up to date with it, the article isn't.
+- **Speed against LuaJIT**, typical (median), measured with 0.4: 1.62 times as fast on our 16 benchmarks, 0.96 times on LuaJIT's 29, where O++ is behind in 17, and 1.19 times on 20 larger programs. On 19 libraries that nobody had tuned for: 0.89 times.
 - **Tests before the release:** the full suite, and about 100,000 random programs in all three modes without a mistake in O++.
 
 ## Next

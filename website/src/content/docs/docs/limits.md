@@ -17,6 +17,16 @@ O++ is not a sandbox. Run scripts from strangers in a separate process that the 
 - **`ffi` and C modules** can read and write any memory, as in LuaJIT.
 - **Machine code:** a mistake in the compilers could let a script do harm. `-joff` turns them off.
 
+## Mistakes in release 0.4
+
+Release 0.4.1 fixes these, so please update:
+
+- **Crash in recursive functions:** O++ can crash on a function that calls itself more than once and also ends with a call of another function, such as `return visit(node)`.
+- **Crash after replacing a built-in function:** a function that calls itself and uses, for example, `math.max` through a variable can crash once that variable has a Lua function.
+- **Tail calls:** in rare cases, a function uses the variables of another copy of itself.
+- **`__newindex` in loops:** some compiled loops ignore it when they add a field to an object made in the same loop.
+- **Memory peaks:** after a program has held millions of objects for a moment, making new ones can take 70 times as long.
+
 ## Mistakes in release 0.3
 
 Release 0.4 fixes these, so please update:

@@ -23,8 +23,8 @@ Embed O++ as a Blood package or load it as a C library from other languages. Cod
 | Intel Mac | macOS 15 or newer |
 
 ```sh
-tar xf opp-0.4-linux-x86_64.tar.gz
-opp-0.4-linux-x86_64/opp script.lua
+tar xf opp-0.4.1-linux-x86_64.tar.gz
+opp-0.4.1-linux-x86_64/opp script.lua
 ```
 
 The Linux download also has the C library. Windows and Mac versions are new, and [differ in a few ways](https://oplusplus.org/docs/dev/platforms/).

@@ -9,13 +9,13 @@ description: Download O++ or build it from source.
 
 | System | File | Needs |
 |---|---|---|
-| **Linux** | `opp-0.4-linux-x86_64.tar.gz` | glibc 2.34 or newer, as in Ubuntu 22.04 and Debian 12 |
-| **Windows** | `opp-0.4-windows-x86_64.zip` | Windows 10 or newer |
-| **Intel Mac** | `opp-0.4-macos-x86_64.tar.gz` | macOS 15 or newer |
+| **Linux** | `opp-0.4.1-linux-x86_64.tar.gz` | glibc 2.34 or newer, as in Ubuntu 22.04 and Debian 12 |
+| **Windows** | `opp-0.4.1-windows-x86_64.zip` | Windows 10 or newer |
+| **Intel Mac** | `opp-0.4.1-macos-x86_64.tar.gz` | macOS 15 or newer |
 
 ```sh
-tar xf opp-0.4-linux-x86_64.tar.gz
-opp-0.4-linux-x86_64/opp script.lua
+tar xf opp-0.4.1-linux-x86_64.tar.gz
+opp-0.4.1-linux-x86_64/opp script.lua
 ```
 
 The Linux download also has the C library, for [C, Python and other languages](/docs/guides/c-and-python/).
@@ -23,7 +23,7 @@ The Linux download also has the C library, for [C, Python and other languages](/
 The Windows and Mac programs aren't signed, so the system may refuse to start them after a download with a browser. On a Mac, this allows it:
 
 ```sh
-xattr -d com.apple.quarantine opp-0.4-macos-x86_64/opp
+xattr -d com.apple.quarantine opp-0.4.1-macos-x86_64/opp
 ```
 
 [What differs on Windows and Macs](/docs/dev/platforms/)
