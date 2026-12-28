@@ -39,7 +39,7 @@ bench/pgo.sh                   # profile-guided build of the CLI, for all proces
 blood build cabi --emit cdylib --emit-header out/opp.h -o out/libopp.so
 ```
 
-`blood` itself builds for processors with AVX2. Set `BLOOD_CPU=x86-64-v2` for older ones. Decimal `%` uses FMA only where the processor has it, in either build.
+`blood` itself builds for processors with AVX2. Set `BLOOD_CPU=x86-64-v2` for older ones, or `BLOOD_CPU=generic` for ARM64 processors before ARMv8.2. Decimal `%` uses FMA only where the processor has it, in either build.
 
 ## Use modules written in C
 
@@ -89,7 +89,7 @@ Provide `opp.Native.Off` to only interpret. For machine code, also depend on `na
 
 ## How it gets fast
 
-A function or loop that has run 40 times becomes x86-64 machine code (`lua/jit.blood`), on Linux, Windows and Intel Macs; on other processors everything is interpreted. The busiest numbers of each innermost loop stay in CPU registers. The code of short functions and methods goes straight into the code that calls them, and a loop looks up the methods it uses only once. Hot loops are then recorded, through the calls they make, and compiled as a whole (`lua/trace.blood`): what stays the same is done once, before the loop. What the machine code does not cover, it hands to the interpreter one instruction at a time. Code memory is never writable and executable at once.
+A function or loop that has run 40 times becomes x86-64 or ARM64 machine code (`lua/jit.blood`), on Linux, Windows and Macs; on other processors everything is interpreted. The busiest numbers of each innermost loop stay in CPU registers. The code of short functions and methods goes straight into the code that calls them, and a loop looks up the methods it uses only once. Hot loops are then recorded, through the calls they make, and compiled as a whole (`lua/trace.blood`): what stays the same is done once, before the loop. What the machine code does not cover, it hands to the interpreter one instruction at a time. Code memory is never writable and executable at once.
 
 ## Use from C, Python and others
 

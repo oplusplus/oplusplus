@@ -26,7 +26,9 @@ The Windows and Mac programs aren't signed, so the system may refuse to start th
 xattr -d com.apple.quarantine opp-0.4.1-macos-x86_64/opp
 ```
 
-[What differs on Windows and Macs](/docs/dev/platforms/)
+There are no downloads for ARM64 yet: [build it from source](#build-from-source).
+
+[What differs on Windows, Macs and ARM64](/docs/dev/platforms/)
 
 ## Build from source
 
@@ -42,7 +44,7 @@ blood build cli --export-rt -o out/opp
 
 `--export-rt` is what lets the command load [modules written in C](/docs/guides/c-modules/).
 
-This makes a command for processors with AVX2. For older ones, set `BLOOD_CPU=x86-64-v2` when you build.
+This makes a command for x86-64 processors with AVX2, or ARM64 ones with ARMv8.2. For older ones, set `BLOOD_CPU=x86-64-v2` or `BLOOD_CPU=generic` when you build.
 
 For the fastest command, use `bench/pgo.sh` instead. It works on older processors too. It builds O++, runs the benchmarks to see which parts matter most, and builds it again with that knowledge. It also needs `llvm-profdata`.
 
@@ -54,4 +56,4 @@ blood build cabi --emit cdylib --emit-header out/opp.h -o out/libopp.so
 
 ## Other systems
 
-Machine code is made for x86-64 processors: on Linux, [Windows and Intel Macs](/docs/dev/platforms/). On other processors, O++ interprets everything.
+Machine code is made for x86-64 and ARM64 processors, on Linux, [Windows and Macs](/docs/dev/platforms/). On other processors, O++ interprets everything.

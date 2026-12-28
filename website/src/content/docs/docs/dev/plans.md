@@ -24,7 +24,7 @@ This section is for people who work on O++, or want to know why it is the way it
 - **Luau and Kahlua modes**, on top of the Lua 5.1 rules, as LuaJIT mode is. Luau adds a lot of syntax, such as types, `continue` and `+=`. Kahlua is a smaller Lua 5.1, but its programs mostly need [Java objects](/docs/dev/jvm/).
 - A shorter way for `x % 1.5` and other divisors that are written in the program.
 - Reading source files in pieces, so that loading a large file needs less memory for a moment.
-- Machine code for ARM processors.
+- Downloads for ARM64, on Linux, Windows and Macs. O++ [works there](/docs/dev/platforms/#arm64) and can be built from source.
 
 ## Left out on purpose
 
