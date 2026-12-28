@@ -91,7 +91,7 @@ fn Vm.one(mut vm: Vm, a: Args, x: f64) -> u64 { vm.ret(a, Value.float(x)) }
 
 /// Whether `Vm.in_place` knows the built-in function `id`: a cheap test, as most calls are of others.
 @inline(always) pub fn in_place_id(id: u32) -> bool {
-    match id { N_INSERT | N_REMOVE | N_SELECT | N_MAX | N_MIN | N_ABS | N_FLOOR | N_CEIL | N_SQRT | N_SIN | N_COS => true, _ => false }
+    match id { N_INSERT | N_REMOVE | N_SELECT | N_MAX | N_MIN | N_ABS | N_FLOOR | N_CEIL | N_MODF | N_SQRT | N_SIN | N_COS => true, _ => false }
 }
 
 /// The built-in function `id` done where the interpreter calls it, with the `n` arguments above slot `func` and one
@@ -140,10 +140,10 @@ pub fn Vm.in_place(mut vm: Vm, id: u32, func: u64, n: u64, want: i32) -> bool ne
         return false
     } else if id == N_ABS {
         out = if tag == INT { Value.int(if bits.to_i64() < 0 { 0 - bits.to_i64() } else { bits.to_i64() }) } else { Value.float(std.f64.from_bits(bits).abs()) }
-    } else if id == N_FLOOR || id == N_CEIL {
+    } else if id == N_FLOOR || id == N_CEIL || id == N_MODF {
         if tag == INT { out = Value { tag, bits } } else {
             let x = std.f64.from_bits(bits)
-            let y = whole(if id == N_CEIL { std.f64.ceil(x) } else { std.f64.floor(x) })
+            let y = whole(if id == N_CEIL || (id == N_MODF && x < 0.0) { std.f64.ceil(x) } else { std.f64.floor(x) })
             out = if vm.mode.old { y.rounded() } else { y }
         }
     } else {

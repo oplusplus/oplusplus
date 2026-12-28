@@ -444,7 +444,7 @@ fn Trace.emit(mut t: Trace, op: u8, ty: u32, a: u32, b: u32, k: u64) -> u32 {
             return 0
         }
         // The floor of i / n is i // n, as long as `i` is exact as a float: `k` = 1 has that looked at.
-        IR_FLOOR if x.op == IR_DIV && t.ir[x.a].op == IR_FLOAT && t.ir[x.b].op == IR_K => {
+        IR_FLOOR if k & 2 == 0 && x.op == IR_DIV && t.ir[x.a].op == IR_FLOAT && t.ir[x.b].op == IR_K => {
             let n = std.f64.from_bits(t.ir[x.b].k)
             if n >= 1.0 && n < 2147483648.0 && std.f64.floor(n) == n {
                 let c = t.k(Value.int(std.f64.to_i64(n)))
@@ -1430,6 +1430,16 @@ pub fn Vm.record(mut vm: Vm, fi: u64) needs { Native } {
             let less = i_op(i) == OP_LT
             if (x.tag == TAB || y.tag == TAB || ((x.tag == UDATA || y.tag == UDATA) && vm.c_compare(0, x, y) is .None)) && vm.rec_event(if less { M_LT } else { M_LE }, f, o, x, rx, y, ry, C_TEST, if i_k(i) { 1 } else { 0 }) { return }
             if x.tag == UDATA || y.tag == UDATA { vm.rec_wide_cmp(if less { 0 } else { 1 }, if less { IR_LT } else { IR_LE }, x, rx, y, ry); return }
+            if x.tag == STR && y.tag == STR {
+                let (p, q) = (vm.rec_made(rx), vm.rec_made(ry))
+                let (at, to) = (vm.tr.emit(IR_STEXT, INT, p, 0, 0), vm.tr.emit(IR_STEXT, INT, q, 0, 0))
+                let words = [at, vm.rec_slen(p, x), to, vm.rec_slen(q, y)]
+                for i in 0..4 { let _ = vm.tr.emit(IR_CARG, 0, words[i], 0, i + 1) }
+                let order = vm.tr.emit(IR_CCALL, INT, 0, 0, Native.b_at(18))
+                let zero = vm.tr.k(Value.int(0))
+                if vm.tr.on { vm.rec_cmp(if less { IR_LT } else { IR_LE }, order, zero, vm.raw_order(if less { M_LT } else { M_LE }, x, y) == .Some(true)) }
+                return
+            }
             if !x.is_num() || !y.is_num() { vm.tr.stop("comparison of something else"); return }
             let yes = vm.num_less(x, y, less)
             vm.rec_cmp(if less { IR_LT } else { IR_LE }, rx, ry, yes)
@@ -2771,11 +2781,11 @@ fn Vm.rec_call(mut vm: Vm, i: u64, f: Frame, o: u64, abs: u64) needs { Native } 
         }
         if n >= 1 && x.is_num() {
             if id == N_SQRT { let y = vm.rec_float(args[0]); v = vm.tr.emit(IR_SQRT, FLT, y, 0, 0) }
-            else if id == N_FLOOR || id == N_CEIL {
+            else if id == N_FLOOR || id == N_CEIL || (id == N_MODF && want == 1) {
                 let y = if x.tag == FLT { std.f64.floor(std.f64.from_bits(x.bits)) } else { 0.0 }
                 // In the old modes what is beyond 2^53 stays a float, see `rounded`: `k` = 1 leaves for those.
                 let most = if vm.mode.old { 9007199254740990.0 } else { 9.0e18 }
-                if x.tag == INT { v = args[0] } else if y > -most && y < most { v = vm.tr.emit(if id == N_FLOOR { IR_FLOOR } else { IR_CEIL }, INT, args[0], 0, if vm.mode.old { 1 } else { 0 }) }
+                if x.tag == INT { v = args[0] } else if y > -most && y < most { v = vm.tr.emit(if id != N_CEIL { IR_FLOOR } else { IR_CEIL }, INT, args[0], 0, (if vm.mode.old { 1 } else { 0 }) + (if id == N_MODF { 2 } else { 0 })) }
             } else if id >= N_EXP && id <= N_ACOS || id == N_LOG && n == 1 {
                 let c = vm.libm[c_name(id)]
                 if c > 1 { let y = vm.rec_float(args[0]); v = vm.tr.emit(IR_CMATH, FLT, y, 0, c) }

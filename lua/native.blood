@@ -262,6 +262,7 @@ pub const N_FLOOR: u32 = 51
 pub const N_MAX: u32 = 52
 pub const N_MIN: u32 = 53
 pub const N_FMOD: u32 = 54
+pub const N_MODF: u32 = 55
 pub const N_LOG: u32 = 56
 pub const N_EXP: u32 = 57
 pub const N_SQRT: u32 = 58

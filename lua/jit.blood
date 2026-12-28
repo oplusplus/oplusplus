@@ -63,13 +63,13 @@ pub const SPOTS: u64 = 310
 pub const BOXES: u64 = 438
 /// In `Vm.area`: a node of no table, for a nil that is stored where nothing is.
 priv const NOWHERE: i64 = VM_AREA + 275 * 8
-pub const VM_CONT: i64 = 4456
-pub const VM_HITS: i64 = 4480
-pub const VM_SIDE: i64 = 4504
+pub const VM_CONT: i64 = 4464
+pub const VM_HITS: i64 = 4488
+pub const VM_SIDE: i64 = 4512
 /// The userdata, of 64 bytes each.
-pub const VM_UDS: i64 = 4552
-pub const VM_ENTS: i64 = 4600
-pub const VM_BLOB: i64 = 4624
+pub const VM_UDS: i64 = 4560
+pub const VM_ENTS: i64 = 4608
+pub const VM_BLOB: i64 = 4632
 pub const VM_DONE: i64 = 32
 /// The highest `rbp` and `r14` that leave room.
 pub const VM_STACK_LIMIT: i64 = 16
@@ -2500,7 +2500,7 @@ priv fn inline_id(name: [u8]) -> u32 {
     else if name == b"select" { N_SELECT } else if name == b"pcall" { N_PCALL } else if name == b"setmetatable" { N_SETMETATABLE }
     else if name == b"sin" { N_SIN } else if name == b"cos" { N_COS } else if name == b"tan" { N_TAN } else if name == b"asin" { N_ASIN }
     else if name == b"acos" { N_ACOS } else if name == b"atan" { N_ATAN } else if name == b"exp" { N_EXP } else if name == b"log" { N_LOG }
-    else if name == b"random" { N_RANDOM } else if name == b"fmod" { N_FMOD } else if name == b"tointeger" { N_TOINT } else if name == b"yield" { N_YIELD } else if name == b"resume" { N_RESUME }
+    else if name == b"random" { N_RANDOM } else if name == b"fmod" { N_FMOD } else if name == b"modf" { N_MODF } else if name == b"tointeger" { N_TOINT } else if name == b"yield" { N_YIELD } else if name == b"resume" { N_RESUME }
     else if name == b"pairs" { N_PAIRS } else if name == b"ipairs" { N_EACH } else if name == b"assert" { N_ASSERT } else if name == b"type" { N_TYPE }
     else if name == b"put" { N_PUT } else if name == b"tostring" { N_TOSTRING } else if name == b"tonumber" { N_TONUMBER }
     else if name == b"char" { N_CHAR } else if name == b"rep" { N_REP } else if name == b"upper" { N_UPPER } else if name == b"lower" { N_LOWER }
@@ -2553,7 +2553,7 @@ priv fn Gen.call_type(mut s: Gen, i: u64, a: u64, t: Vec<u8>) -> u8 {
         N_SQRT | N_SIN | N_COS | N_TAN | N_ASIN | N_ACOS | N_EXP | N_LOG => if i_b(i) == 2 { FLT.to_u8() } else { ANY },
         N_ATAN => if i_b(i) == 2 || i_b(i) == 3 { FLT.to_u8() } else { ANY },
         N_RANDOM => if i_b(i) == 1 { FLT.to_u8() } else if i_b(i) == 2 || i_b(i) == 3 { INT.to_u8() } else { ANY },
-        N_FLOOR | N_CEIL => if i_b(i) == 2 { INT.to_u8() } else { ANY },
+        N_FLOOR | N_CEIL | N_MODF => if i_b(i) == 2 { INT.to_u8() } else { ANY },
         N_ABS => if i_b(i) == 2 && number(t[a + 1]) { t[a + 1] } else { ANY },
         N_MAX | N_MIN => {
             let k = if i_b(i) >= 2 && i_b(i) <= 9 && number(t[a + 1]) { t[a + 1] } else { ANY }
@@ -5337,7 +5337,7 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
     let sure = s.sure[s.pc] != NONE
     let id = if sure { s.sure[s.pc] } else { s.guess(a) }
     let fits = match id {
-        N_SQRT | N_FLOOR | N_CEIL | N_ABS => b == 2 && want == 1,
+        N_SQRT | N_FLOOR | N_CEIL | N_MODF | N_ABS => b == 2 && want == 1,
         N_SIN | N_COS | N_TAN | N_ASIN | N_ACOS | N_EXP | N_LOG => b == 2 && want == 1 && s.libm[c_name(id)] != 1,
         N_ATAN => (b == 2 || b == 3) && want == 1 && s.libm[LM_ATAN2] != 1,
         N_RANDOM => b >= 1 && b <= 3 && want == 1,
@@ -5462,7 +5462,7 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
             s.need(a, FN)
             return
         }
-        N_FLOOR | N_CEIL => {
+        N_FLOOR | N_CEIL | N_MODF => {
             let float = s.j.label(); let done = s.j.label()
             s.guard(a + 1, INT, float)
             if s.may(a + 1, INT) { s.get(RAX, a + 1); s.j.jmp(done) }
@@ -5470,7 +5470,7 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
             s.need(a + 1, FLT)
             // Rounding in place: the instruction waits for what was in its target.
             s.float_op(0xf2, 0x0f10, 0, a + 1)
-            s.j.r(0x66, false, 0x0f3a0b, 0, 0); s.j.b(if id == N_FLOOR { 9 } else { 10 })
+            s.j.r(0x66, false, 0x0f3a0b, 0, 0); s.j.b(if id == N_FLOOR { 9 } else if id == N_CEIL { 10 } else { 11 })
             s.j.r(0xf2, true, 0x0f2c, RAX, 0)
             // What does not fit comes out as the smallest integer.
             if s.old { s.j.wider(RDX, RAX, 53) } else { s.j.ri(true, X_CMP, RAX, 1) }

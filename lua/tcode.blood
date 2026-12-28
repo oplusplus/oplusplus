@@ -8,6 +8,10 @@ priv const SPILL: u8 = 40
 priv const SPILLS: u64 = 56
 /// In `Vm.area`: how many rounds loops have left before one is recorded, by their place.
 pub const ROUNDS: u64 = 278
+/// So many rounds that went on, for each `HOT_EXIT` that did not, say that a loop was made for the right way.
+priv const GOES_ROUND: u64 = 50
+/// In `Vm.area`: what `Done.turn` counts.
+pub const TURNS: u64 = 471
 priv const MORE_ROUNDS: u64 = 61
 priv const TRIES: u32 = 4
 /// After how many times a way out gets code of its own.
@@ -22,8 +26,9 @@ priv const KEEP: u64 = 36
 priv const MAX_SIDE: i64 = 100
 /// The stack always has room for 512 slots from a function's first one. Here the last of them start.
 pub const PARTS: u64 = 400
-pub struct Done { pub ir: Vec<Ins>, pub snaps: Vec<Snap>, pub at: Vec<u8>, pub head: u32, pub fails: u32, pub hits: u32, pub root: bool, pub code: u32, pub old: bool, pub past: bool, pub after: u32, pub deep: u8, pub protos: Vec<u32>, pub fixed: Vec<u32>, pub mixed: bool }
+pub struct Done { pub ir: Vec<Ins>, pub snaps: Vec<Snap>, pub at: Vec<u8>, pub head: u32, pub fails: u32, pub hits: u32, pub root: bool, pub code: u32, pub old: bool, pub past: bool, pub after: u32, pub deep: u8, pub protos: Vec<u32>, pub fixed: Vec<u32>, pub mixed: bool, pub turn: u32, pub trial: u32, pub counted: u64 }
 
+/// The code at `turn` runs each time the first round of a loop went through, and once for a few rounds after it. It does nothing, or counts while `trial` is not 0: one more than the way out in doubt.
 /// `kept` is the value whose copy is in xmm15 all through the loop, or 0. `cold` has divisions that need `floor_div`: where from, where to, by what, whether for the rest, the registers, and the way out for what is not exact as a float. `ways` has the label of each in `outs`,
 /// twice for each snapshot, and `goes` which values are others in the next round. `given` has the registers from `Vm.given`,
 /// and `near` is from `Trace.near`. `whole_ones` has loads that find a whole number: where from, where to, which, and its register.
@@ -1457,11 +1462,11 @@ priv fn Out.one(mut o: Out, i: u64) {
         IR_FLOOR | IR_CEIL => {
             let a = o.xmm(x.a, 0)
             o.j.r(0, false, 0x0f57, 1, 1)
-            o.j.r(0x66, false, 0x0f3a0b, 1, a); o.j.b(if x.op == IR_FLOOR { 9 } else { 10 })
+            o.j.r(0x66, false, 0x0f3a0b, 1, a); o.j.b(if x.k & 2 != 0 { 11 } else if x.op == IR_FLOOR { 9 } else { 10 })
             let d = o.dest(i, RAX)
             o.j.r(0xf2, true, 0x0f2c, d, 1)
             // What does not fit comes out as the smallest integer.
-            if x.k == 1 { o.exact(d, x.snap) } else { o.j.ri(true, X_CMP, d, 1); o.leave(CC_O, x.snap) }
+            if x.k & 1 != 0 { o.exact(d, x.snap) } else { o.j.ri(true, X_CMP, d, 1); o.leave(CC_O, x.snap) }
             o.keep(i, d, false)
         }
         IR_ABS if int => {
@@ -1826,13 +1831,9 @@ fn Vm.versions(vm: Vm, head: u32) -> u64 {
     for t in vm.traces { if t.root && t.head == head { n += 1 } }
     n
 }
-/// Whether the recording, which begins where the first round of a loop fails a condition, is just another way through that
-/// loop. If later rounds did not fail it as often, most go this way, and the loop should.
-fn Vm.usual(vm: Vm) -> bool {
-    if vm.tr.why != "done" || vm.tr.from == 0 || vm.tr.ir[vm.tr.ir.len() - 1].op != IR_LINK { return false }
-    let i = vm.tr.from - 1
-    let t = vm.exit_of(i)
-    if !vm.traces[t].root || vm.traces[t].old || vm.traces[t].head != vm.tr.pc || vm.versions(vm.tr.pc) >= 3 { return false }
+/// Whether way out `i` is a condition that fails in the first round of a loop, so that most rounds may go another way than the one it was made for.
+fn Vm.in_doubt(vm: Vm, t: u64, i: u32) -> bool {
+    if !vm.traces[t].root || vm.traces[t].old || vm.versions(vm.traces[t].head) >= 3 { return false }
     let at = vm.traces[t].snaps[i - vm.traces[t].hits].at.to_u64()
     for k in 1..at { if vm.traces[t].ir[k].op == IR_LOOP { return false } }
     if vm.traces[t].ir[vm.traces[t].ir.len() - 1].op == IR_LINK { return false }
@@ -1840,6 +1841,41 @@ fn Vm.usual(vm: Vm) -> bool {
     let ty = x.t.to_u32()
     // A list that was filled when the loop was recorded, and gets new values in the same places since then.
     x.op == IR_PUSH || (x.op == IR_LOAD && (ty == NIL || ty == TRUE || ty == FALSE)) || (x.op >= IR_LT && x.op <= IR_NE && ty != 0)
+}
+/// Whether the recording is just another way through a loop, and most rounds go that way: then the loop should. The first round runs again each
+/// time a later one has left, so that it often fails does not say that. See `Vm.put_turn`.
+fn Vm.usual(vm: Vm) -> bool {
+    if vm.tr.why != "done" || vm.tr.ir[vm.tr.ir.len() - 1].op != IR_LINK { return false }
+    let i = vm.tr.from - 1
+    let t = vm.exit_of(i)
+    vm.traces[t].head == vm.tr.pc && vm.in_doubt(t, i) && (vm.traces[t].turn == 0 || (vm.traces[t].trial == i + 1 && vm.area[TURNS] <= GOES_ROUND))
+}
+/// Whether the recorded round went the way for which its loop is no longer to be made.
+fn Vm.is_rare(mut vm: Vm) -> bool {
+    for k in 0..vm.rare.len() {
+        let (head, pc, op, ty, tries) = vm.rare[k]
+        if head != vm.tr.head || tries == 0 { continue }
+        for i in 1..vm.tr.ir.len() {
+            let x = vm.tr.ir[i]
+            if x.op == IR_LOOP { break }
+            if x.op == op && x.t.to_u32() == ty && x.snap != NONE && vm.tr.snaps[x.snap].pc == pc {
+                vm.rare[k].4 = tries - 1
+                // Not the same number each time: every second round may go this way.
+                vm.area[ROUNDS + head.to_u64() % 32] = 1 + (tries % 3).to_u64()
+                return true
+            }
+        }
+    }
+    false
+}
+/// From now on, or no longer, the loop counts what did not leave in its first round. There is one counter.
+fn Vm.put_turn(mut vm: Vm, t: u64, on: bool) needs { Native } {
+    let at = vm.traces[t].turn.to_u64()
+    let j = Asm.new(at)
+    j.turn(on)
+    if Native.install(vm.jc[0], at, j.buf) == 0 { vm.jit.off = true }
+    vm.area[TURNS] = 0
+    if !on { vm.traces[t].trial = 0 }
 }
 /// Load `s` of `traces[t]` found another kind of number, or something else. Whether that is news: from now on it, and those that are
 /// only wanted as floats, take whole numbers as such.
@@ -1927,6 +1963,15 @@ pub fn Vm.trace_side(mut vm: Vm, i: u32, fi: u64) needs { Native } {
             vm.redo_loop(fi, vm.traces[t].head)
             return
         }
+    }
+    if vm.traces[t].turn != 0 && vm.traces[t].counted >> (s & 63) & 1 == 0 && vm.in_doubt(t, i) {
+        // Its rounds are counted first, until this way was taken as often again. Once for each way, or two could wait for each other for ever.
+        vm.traces[t].counted |= 1u64 << (s & 63)
+        for k in 0..vm.traces.len() { if vm.traces[k].trial != 0 { vm.put_turn(k, false) } }
+        vm.put_turn(t, true)
+        vm.traces[t].trial = i + 1
+        vm.hits[i] = 0 - HOT_EXIT
+        return
     }
     let calls = vm.traces[t].snaps[s].levels.len() > 0
     vm.trace_new(if calls { vm.traces[t].snaps[s].levels[0].pc.to_u64() } else { pc.to_u64() }, fi)
@@ -2046,14 +2091,24 @@ fn Vm.trace_new(mut vm: Vm, pc: u64, fi: u64) {
 @inline(never)
 @overflow(wrap)
 pub fn Vm.trace_end(mut vm: Vm) needs { Native } {
-    if vm.usual() && vm.tr.depth < vm.x.frames.len() && vm.x.frames[vm.tr.depth].kind == K_LUA && vm.x.frames[vm.tr.depth].base.to_u64() == vm.tr.base {
+    if vm.tr.from != 0 && vm.tr.from.to_u64() <= vm.hits.len() {
         let i = vm.tr.from - 1
         let t = vm.exit_of(i)
-        vm.traces[t].old = true
-        vm.hits[i] = 0 - HOT_EXIT
-        vm.redo_loop(vm.tr.depth, vm.tr.pc)
-        return
+        let usual = vm.usual()
+        if vm.traces[t].trial == i + 1 { vm.put_turn(t, false) }
+        if usual && vm.tr.depth < vm.x.frames.len() && vm.x.frames[vm.tr.depth].kind == K_LUA && vm.x.frames[vm.tr.depth].base.to_u64() == vm.tr.base {
+            let sn = vm.traces[t].snaps[i - vm.traces[t].hits]
+            let x = vm.traces[t].ir[sn.at]
+            let head = vm.tr.pc
+            vm.rare.retain(|r| r.0 != head)
+            vm.rare.push((head, sn.pc, x.op, x.t.to_u32(), 8))
+            vm.traces[t].old = true
+            vm.hits[i] = 0 - HOT_EXIT
+            vm.redo_loop(vm.tr.depth, vm.tr.pc)
+            return
+        }
     }
+    if vm.tr.from == 0 && vm.tr.why == "done" && vm.is_rare() { return }
     if vm.tr.why == "done" { vm.trace_compile() }
     for p in vm.tr.need { vm.real.push(p) }
     if vm.tr.from != 0 {
@@ -2065,7 +2120,8 @@ pub fn Vm.trace_end(mut vm: Vm) needs { Native } {
             let t = vm.exit_of(i)
             let full = vm.tr.why == "no room" && vm.traces[t].ir[vm.traces[t].snaps[i - vm.traces[t].hits].at].op == IR_PUSH
             vm.side_tries[i] = if vm.tr.why == "return" || full { TRIES.to_u8() } else if vm.tr.why == "no room" { std.num.max(vm.side_tries[i] + 1, TRIES.to_u8() - 1) } else { vm.side_tries[i] + 1 }
-            vm.hits[i] = if vm.side_tries[i] < TRIES { 0 - (HOT_EXIT << vm.side_tries[i]) } else { 1 << 31 }
+            // No round number: lists that are filled again and again would be full each time.
+            vm.hits[i] = if vm.side_tries[i] < TRIES { 0 - (HOT_EXIT << vm.side_tries[i]) - 7 } else { 1 << 31 }
         } else if vm.tr.depth < vm.x.frames.len() {
             let f = vm.x.frames[vm.tr.depth]
             if f.kind == K_LUA {
@@ -2108,6 +2164,7 @@ pub fn Vm.forget_loops(mut vm: Vm, p: u32) {
     vm.wide.retain(|w| w < h.code || w >= h.code + h.ncode)
     vm.floats.retain(|w| w.0 < h.code || w.0 >= h.code + h.ncode)
     vm.mixed.retain(|w| w < h.code || w >= h.code + h.ncode)
+    vm.rare.retain(|w| w.0 < h.code || w.0 >= h.code + h.ncode)
     vm.real.retain(|w| w / 16 < h.code || w / 16 >= h.code + h.ncode)
     vm.backs.retain(|w| w.0 < h.code.to_u64() || w.0 >= (h.code + h.ncode).to_u64())
     for i in 0..vm.traces.len() { if vm.traces[i].head >= h.code && vm.traces[i].head < h.code + h.ncode { vm.jat[vm.traces[i].head] = 0; vm.traces[i].head = NONE } }
@@ -2199,6 +2256,7 @@ pub fn Vm.trace_compile(mut vm: Vm) needs { Native } {
     let o = Out { j: Asm.new((vm.jit.used + 63) & ~63u64), ir: vm.tr.ir.clone(), at, last, full, outs: [], cold: [], pool: [], whole: [], kept: 0, packed: vm.t.packed, ways: Vec.filled<u32>(vm.tr.snaps.len() * 2, NONE), goes: Vec.filled<bool>(vm.tr.ir.len(), false), given, near: vm.tr.near(last, at), modulo: vm.jit.modulo, loose: vm.jit.loose, newer: vm.jit.newer, whole_ones: [] }
     for i in 1..o.ir.len() { if o.ir[i].op == IR_PHI { o.goes[o.ir[i].a] = true } }
     let id = vm.traces.len()
+    let turn: u32 = 0
     let objects = false
     for i in 1..o.ir.len() { if o.ir[i].op == IR_KEYED || (o.ir[i].op == IR_SETMETA && o.ir[o.ir[i].a].op == IR_MAKE) || (o.ir[i].op == IR_SETUP || (o.ir[i].op == IR_STORE && o.ir[o.ir[i].a].op != IR_NEWKEY)) && o.ir[o.ir[i].b].t.to_u32() >= STR { objects = true } }
     if o.took() { o.j.st(RBX, area(KEEP), R14); o.j.st(RBX, area(KEEP + 1), R13) }
@@ -2226,6 +2284,8 @@ pub fn Vm.trace_compile(mut vm: Vm) needs { Native } {
             }
             o.j.align(64)
             o.j.bind(body)
+            turn = (o.j.at + o.j.buf.len()).to_u32()
+            o.j.turn(false)
             for (r, bits) in sums.rounds {
                 let at = o.gpr(r, RAX)
                 o.j.wider(RAX, at, bits)
@@ -2436,7 +2496,7 @@ pub fn Vm.trace_compile(mut vm: Vm) needs { Native } {
         vm.cont.push(c)
     }
     if vm.tr.from == 0 { let pc = vm.tr.head.to_u64(); vm.begins[pc / 64 % 64] |= 1 << (pc % 64) }
-    vm.traces.push(Done { ir: vm.tr.ir.clone(), snaps: vm.tr.take_snaps(), at: o.at.clone(), head: vm.tr.head, fails: 0, hits, root: vm.tr.from == 0, code: from.to_u32(), old: false, past: false, after, deep: if vm.tr.from == 0 || after != NONE { 0 } else { vm.traces[parent].deep + 1 }, protos: vm.tr.protos.clone(), fixed: vm.tr.fixed.clone(), mixed: vm.tr.mixed })
+    vm.traces.push(Done { ir: vm.tr.ir.clone(), snaps: vm.tr.take_snaps(), at: o.at.clone(), head: vm.tr.head, fails: 0, hits, root: vm.tr.from == 0, code: from.to_u32(), old: false, past: false, after, deep: if vm.tr.from == 0 || after != NONE { 0 } else { vm.traces[parent].deep + 1 }, protos: vm.tr.protos.clone(), fixed: vm.tr.fixed.clone(), mixed: vm.tr.mixed, turn, trial: 0, counted: 0 })
 }
 /// The code after way out `tr.from` begins with what loop `parent` knows and has there. Takes out the guards which that makes
 /// certain, and says for each value from the stack which register it is still in, or 0.

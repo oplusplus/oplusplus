@@ -306,7 +306,7 @@ pub struct Vm {
     pub rng: [u64; 4]
     /// The loop and guard at which `trace.blood`'s code left, plus one, the registers then, and values that found none.
     /// From 96 on it is `Asm.switch_code`'s.
-    pub area: [u64; 471]
+    pub area: [u64; 472]
     /// For each of `traces`, where the function's own code for that loop is, after the jump to the loop's; or 0.
     pub cont: Vec<u32>
     /// How often each way out of each of `traces` was taken, from `Done.hits` on.
@@ -376,6 +376,8 @@ pub struct Vm {
     pub floats: Vec<(u32, u64)>
     /// In the old modes: loops, by their heads, where numbers from tables are whole at times, and the instructions that load those.
     pub mixed: Vec<u32>
+    /// Loops that are to be recorded anew, but not for the way that these instructions went: the loop, the place, `Ins.op`, `Ins.t`, and how often it may try.
+    pub rare: Vec<(u32, u32, u8, u32, u32)>
     /// Upvalues of functions with several closures: the function, which of its upvalues, and the number that it has in all closures that
     /// loops have seen, or `VARIES`.
     pub ups_of: Vec<(u32, u32, u32)>
@@ -437,7 +439,7 @@ pub fn Vm.blank(stack: u64) -> Vm {
     Vm {
         jc: [0; 8]
         jat: [], jit: Jit.new()
-        rng: [1, 2, 3, 4], area: [0; 471], cont: [], hits: [], side: [], side_tries: [], backs: [], heads: [], libm: [0; 12]
+        rng: [1, 2, 3, 4], area: [0; 472], cont: [], hits: [], side: [], side_tries: [], backs: [], heads: [], libm: [0; 12]
         x: Exec.new(stack)
         code: [], k: [], hot: []
         clos: []
@@ -459,7 +461,7 @@ pub fn Vm.blank(stack: u64) -> Vm {
         globals: 0, registry: 0, loaded: 0
         gc: Gc.new()
         lib: Lib.new()
-        hosts: 0, mode: LUA55, capi: Capi.new(), tr: Trace.new(), traces: [], tried: [], real: [], shapes: [], wide: [], floats: [], mixed: [], ups_of: [], begins: [0; 64]
+        hosts: 0, mode: LUA55, capi: Capi.new(), tr: Trace.new(), traces: [], tried: [], real: [], shapes: [], wide: [], floats: [], mixed: [], rare: [], ups_of: [], begins: [0; 64]
     }
 }
 
