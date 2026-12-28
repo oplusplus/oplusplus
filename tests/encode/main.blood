@@ -717,6 +717,10 @@ pub fn main() -> u8 needs { std.sys.Host } {
     c.j.r(opp.FCMP, 0, 1)
     c.j.cmov(opp.CC_A, opp.RDX, opp.RCX); c.is("fcmp d0, d1; csel x2, x3, x2, gt")
     if c.j.bad { say("\tgiven up") }
+    c.j.take_int(opp.RSI, opp.RAX, opp.RCX); c.is("sub x1, x8, x25")
+    c.j.pack_int(opp.RAX, opp.RDX, opp.RCX); c.is("add x8, x2, x25")
+    c.j.arm_saves(false); c.is("stp x29, x30, [sp, #-80]!; mov x29, sp; stp x19, x20, [sp, #16]; stp x21, x22, [sp, #32]; stp x23, x24, [sp, #48]; stp x25, x26, [sp, #64]; mov x25, #0xc00000000000; movk x25, #0xfff9, lsl #48")
+    c.j.arm_saves(true); c.is("ldp x25, x26, [sp, #64]; ldp x23, x24, [sp, #48]; ldp x21, x22, [sp, #32]; ldp x19, x20, [sp, #16]; ldp x29, x30, [sp], #80")
     jumps()
     patterns()
     joins()

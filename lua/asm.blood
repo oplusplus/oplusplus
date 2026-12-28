@@ -240,6 +240,9 @@ pub fn Asm.mib(mut j: Asm, op: u8, base: u8, d: i64, v: u8) { if j.arm { j.arm_m
 /// Sets the overflow flag if the integer in `a` is not between -2^bits and 2^bits. Changes `to`. `bits` is 33 or more.
 pub fn Asm.wider(mut j: Asm, to: u8, a: u8, bits: u64) { if j.arm { j.arm_wider(to, a, bits) } else { j.times(true, to, a, (1u64 << (63 - bits)).to_i64()) } }
 pub fn Asm.mov(mut j: Asm, a: u8, b: u8) { j.r(LD, a, b) }
+/// `d` = the whole number that is packed in `a`, as `Value.unpack` has it, and the other way round. Changes `t`. Says nothing about the flags.
+pub fn Asm.take_int(mut j: Asm, d: u8, a: u8, t: u8) { if j.arm { j.arm_packed(false, d, a) } else { if d != a { j.mov(d, a) }; j.movi(t, ~INT_AT + 1); j.rr(true, X_ADD, d, t) } }
+pub fn Asm.pack_int(mut j: Asm, d: u8, a: u8, t: u8) { if j.arm { j.arm_packed(true, d, a) } else { if d != a { j.mov(d, a) }; j.movi(t, INT_AT); j.rr(true, X_ADD, d, t) } }
 pub fn Asm.movw(mut j: Asm, a: u8, b: u8) { j.r(LDW, a, b) }
 /// `a` = `x` * 8 + `d`.
 pub fn Asm.lea_8(mut j: Asm, a: u8, x: u8, d: i64) {

@@ -851,8 +851,7 @@ priv fn shared(mut g: Jit, ix: u64, eq: u64, fmod: u64) -> (Vec<u8>, bool) {
         j.shift(true, 7, R8, 47)
         j.ri(false, X_CMP, R8, INT.to_i64() - 16)
         j.jcc(CC_NE, other)
-        j.movi(RDX, ~INT_AT + 1)
-        j.rr(true, X_ADD, RCX, RDX)
+        j.take_int(RCX, RCX, RDX)
         j.movi(R8, INT.to_u64())
         j.ret()
         j.bind(other)
@@ -5092,9 +5091,10 @@ priv fn Gen.put_elem(mut s: Gen, v: Src, base: u8) {
         .Reg(r) => {
             s.get(RDI, r)
             let t = s.fact(r)
-            if t == INT || t == TAB || t == STR || t == FN {
+            if t == INT { s.j.pack_int(RDI, RDI, RDX) }
+            else if t == TAB || t == STR || t == FN {
                 // `fits` has looked at it, or it is a number of 32 bits.
-                s.j.movi(RDX, if t == INT { INT_AT } else { (0xfff0 | t.to_u64()) << 47 | 1 << 63 })
+                s.j.movi(RDX, (0xfff0 | t.to_u64()) << 47 | 1 << 63)
                 s.j.rr(true, X_ADD, RDI, RDX)
             } else if t != FLT { s.load_tag(R8, r); s.j.call_far(s.g.pack) }
             s.j.st(base, 0, RDI)
