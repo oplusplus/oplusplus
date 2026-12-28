@@ -18,6 +18,7 @@
 #else
 #include <signal.h>
 #include <sys/mman.h>
+#include <unistd.h>
 #include <sys/time.h>
 #ifdef __GLIBC__
 #include <malloc.h>
@@ -25,10 +26,21 @@
 #endif
 
 /* The code area of a state: pages are writable or executable, never both. Only address space until it is used. */
-#define PAGE 4096u
+static uintptr_t page(void) {
+#ifdef __x86_64__
+  return 4096;
+#elif defined(_WIN32)
+  static SYSTEM_INFO i;
+  if (!i.dwPageSize) GetSystemInfo(&i);
+  return i.dwPageSize;
+#else
+  static uintptr_t size;
+  return size ? size : (size = (uintptr_t)sysconf(_SC_PAGESIZE));
+#endif
+}
 
 static char *reserve(uint64_t size) {
-#if !defined(__x86_64__)
+#if !defined(__x86_64__) && !defined(__aarch64__)
   (void)size;
   return NULL;
 #elif defined(_WIN32)
@@ -50,15 +62,20 @@ static int executable(char *at, size_t n) {
   DWORD old;
   return VirtualProtect(at, n, PAGE_EXECUTE_READ, &old) && FlushInstructionCache(GetCurrentProcess(), at, n);
 #else
-  return mprotect(at, n, PROT_READ | PROT_EXEC) == 0;
+  if (mprotect(at, n, PROT_READ | PROT_EXEC)) return 0;
+#ifdef __aarch64__
+  /* Its caches for code and data do not know of each other. */
+  __builtin___clear_cache(at, at + n);
+#endif
+  return 1;
 #endif
 }
 /* Copies code to offset `at` of the area, which it makes if `base` is 0. The area, or 0: then none of its code may run any more. */
 uint64_t opp_s_install(uint64_t base, uint64_t size, uint64_t at, const uint8_t *code, size_t n) {
   char *area = base ? (char *)(uintptr_t)base : reserve(size);
   if (!area) return 0;
-  char *from = (char *)((uintptr_t)(area + at) & ~(uintptr_t)(PAGE - 1));
-  size_t len = (size_t)(area + at + n - from + PAGE - 1) & ~(size_t)(PAGE - 1);
+  char *from = (char *)((uintptr_t)(area + at) & ~(page() - 1));
+  size_t len = (size_t)(area + at + n - from + page() - 1) & ~(size_t)(page() - 1);
   if (!writable(from, len)) return 0;
   memcpy(area + at, code, n);
   return executable(from, len) ? (uint64_t)(uintptr_t)area : 0;

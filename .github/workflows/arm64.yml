@@ -30,6 +30,39 @@ jobs:
             out/opp
             out/opp-eager
           if-no-files-found: ignore
+  # Only for commits that ask for it, on arm64-ci: every engine on the same machine, taking turns.
+  speed:
+    if: contains(github.event.head_commit.message, '[speed]')
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/a2333671b53670202f42d7a5d3d2ff7fe78319be/tools/install/install.sh
+          sh install.sh --version 0.0.23
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Build C Lua and LuaJIT
+        run: |
+          git clone -q https://github.com/lua/lua ../lua && git -C ../lua checkout -q febad3d2
+          make -s -C ../lua CC=clang CWARNS= MYCFLAGS='-std=c99 -DLUA_USE_LINUX' MYLIBS=-ldl MYLDFLAGS=-Wl,-E lua
+          git clone -q https://github.com/LuaJIT/LuaJIT ../luajit && git -C ../luajit checkout -q b82d612fe6d4d9901e63cb9fb9d7ddd201b03180 && make -s -j4 -C ../luajit/src
+      - run: bench/pgo.sh && tests/encode.sh
+      - run: cat /proc/cpuinfo | sort | uniq -c | head -20
+      - name: Benchmarks
+        run: |
+          l=$PWD/../lua/lua j=$PWD/../luajit/src/luajit o=$PWD/out/opp
+          ONLY=none bench/luajit.sh $l $j $o; ONLY=none bench/luau.sh $l $j $o
+          python3 bench/all.py 5 luajit=$j "opp=$o --luajit" "opp-int=$o --luajit -joff" lua55=$l "lua55-opp=$o" || echo "::warning::some output differs"
+      - name: Larger programs
+        run: |
+          l=$PWD/../lua/lua j=$PWD/../luajit/src/luajit o=$PWD/out/opp
+          tests/real.sh $l $o || echo "::warning::real programs"
+          SPREAD=1 bench/programs.sh 5 $j "$o --luajit" "$o --luajit -joff" $l $o || echo "::warning::some output differs"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: opp-linux-tuned
+          path: out/opp
   # Windows and Macs only link and test: Blood has no compiler for ARM64 Windows.
   cross:
     runs-on: ubuntu-24.04

@@ -28,11 +28,20 @@ for f in tests/text.lua tests/jit.lua tests/calls.lua bench/*.lua; do
   for b in opp opp-eager; do "out/$b$exe" $f > "$W/got" 2>&1; cmp -s "$W/want" "$W/got" || { fail "$f with $b"; diff "$W/want" "$W/got" | head -5; }; done
 done
 # These print what the C library's `sin` and `%a` make of numbers, so only the two builds have to agree.
-for f in tests/numbers.lua tests/loops.lua; do "out/opp$exe" $f > "$W/want" 2>&1 || fail $f; "out/opp-eager$exe" $f 2>&1 | cmp - "$W/want" || fail "$f with opp-eager"; done
+for f in tests/numbers.lua tests/loops.lua tests/far.lua; do "out/opp$exe" $f > "$W/want" 2>&1 || fail $f; "out/opp-eager$exe" $f 2>&1 | cmp - "$W/want" || fail "$f with opp-eager"; done
 for t in luajit bit buffer syntax callbacks loops51 nans; do for b in opp opp-eager; do
-  "out/$b$exe" --luajit tests/$t.lua 2>&1 | tr -d '\r' > "$W/got"; w=tests/$t.txt; case $arch in *arm64*|*aarch64*) [ -f tests/$t.arm64.txt ] && w=tests/$t.arm64.txt ;; esac; cmp -s $w "$W/got" || { fail "$t.lua in LuaJIT mode with $b"; diff $w "$W/got" | head -20; }; done; done
-# Random C functions, called through the FFI.
+  "out/$b$exe" --luajit tests/$t.lua 2>&1 | tr -d '\r' > "$W/got"; w=tests/$t.txt; cmp -s $w "$W/got" || { fail "$t.lua in LuaJIT mode with $b"; diff $w "$W/got" | head -20; }; done; done
 python=$(command -v python || command -v python3)
+# Without room for machine code O++ only interprets, and nothing above would show it.
+cat > "$W/on.lua" <<'L'
+local function f(n) if n < 2 then return n end return f(n - 1) + f(n - 2) end
+local function go() local t, s = os.clock(), 0 for i = 1, 2e7 do s = s + i % 7 end f(30) return os.clock() - t end
+local on = go() assert(jit.status(), "no machine code") jit.off() jit.off(go) jit.off(f)
+print(("a loop and calls: %.0f ms, interpreted %.0f"):format(on * 1000, go() * 1000))
+L
+"out/opp$exe" --luajit "$W/on.lua" || fail "machine code"
+for b in opp opp-eager; do "$python" tests/alone.py "out/$b$exe" 10 || fail "random programs with $b"; done
+# Random C functions, called through the FFI.
 for s in 1 2 3 4 $RANDOM $RANDOM; do
   mkdir "$W/abi$s"; "$python" tests/abi.py $s "$W/abi$s" && clang -O1 -w $arch -shared $([ $os = macos ] || echo -fuse-ld=lld) "$W/abi$s/abi.c" -o "$W/abi$s/abi.dll" || bad=1
   for b in opp opp-eager; do "out/$b$exe" --luajit "$W/abi$s/abi.lua" "$W/abi$s/abi.dll" > "$W/got" 2>&1 || { fail "abi.py $s with $b"; head -5 "$W/got"; }; done

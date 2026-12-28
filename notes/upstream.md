@@ -8,6 +8,7 @@ An entry needs: the version, what happens and what should, the shortest program 
 |---|---|---|
 | LuaJIT | [Tables filled from several results get a chain of traces](#luajit-tables-filled-from-several-results-get-a-chain-of-traces) | probably [#606](https://github.com/LuaJIT/LuaJIT/issues/606), open; a comment could add to it |
 | LuaJIT | [Large `uint64_t` numbers can become the wrong float](#luajit-large-uint64_t-numbers-can-become-the-wrong-float) | not reported; no issue found |
+| LuaJIT | [A whole number stored as a `float` is stored as it is](#luajit-a-whole-number-stored-as-a-float-is-stored-as-it-is): wrong results | not reported; no issue found; a fix is there |
 | LuaJIT | [A pointer into an array of bytes loses its address](#luajit-a-pointer-into-an-array-of-bytes-loses-its-address): a crash | not reported; no issue found; a fix is there |
 | LuaJIT | [Compiled code says that two C data objects are the same](#luajit-compiled-code-says-that-two-c-data-objects-are-the-same) | not reported; no issue found; may be on purpose |
 | Blood | [A list that grows past 32 MB is copied](#blood-a-list-that-grows-past-32-mb-is-copied) | not reported; [#6020](https://github.com/anomalyco/blood/issues/6020), open, is about the same setting |
@@ -88,6 +89,27 @@ print(m) --> -1712, and -5808 with -joff
 
 Found by a random program (ffi, 700003278). `tests/fuzz.sh` compares with LuaJIT as it is, so this shows up as a difference now and then: try `-joff` first. Another one
 (ffi, 700000965) was `ffi.copy` between places that overlap, which C leaves open.
+
+## LuaJIT: a whole number stored as a `float` is stored as it is
+
+State: not reported. A search of the issues on 28 December 2026 found none about it.
+Version: `b82d612f` (28 November 2026), x86-64 and ARM64 Linux.
+
+**What happens.** Compiled code that stores an `int64_t` or `uint64_t` into a C `float` writes the number's lower 32 bits, not the float.
+
+```lua
+local ffi = require "ffi"
+local f = ffi.new("float[1]")
+for i = 1, 200 do f[0] = i + 0LL end
+print(f[0]) --> 0, and 200 with -joff
+```
+
+**Cause.** `xstore_conv` in `lj_opt_fold.c` leaves out a conversion from 64 to 32 bits before a store, as the store takes the lower half anyway. It does not ask whether the 32 bits are a `float`. In `-jdump=i`
+the `XSTORE` of type `flt` has the `i64` itself as its operand. On ARM64 some loops with such a store also stopped with an illegal instruction or never ended; probably the same mistake, which was not looked into.
+
+**Fix**, tried with the program above: `if (!irt_is64(fins->t) && !irt_isfp(fins->t) &&`. LuaJIT's own tests were not run with it.
+
+Found by `tests/ffi.lua` on ARM64.
 
 ## LuaJIT: a pointer into an array of bytes loses its address
 

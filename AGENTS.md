@@ -688,7 +688,14 @@ upvalues that are still open when a loop or a constructor reuses their register,
 ## ARM64
 
 Started 2026-12-28. The interpreter, C modules, the FFI and callbacks work on ARM64 Linux, Macs and Windows (`.github/workflows/arm64.yml` runs the tests on real machines; the branch
-`arm64-ci` is for trying things there). Whether the compiler works there too: see below, or `Vm.jit_lib` in `lua/mode.blood`, which turns it off where it does not.
+`arm64-ci` is for trying things there). So does the compiler, for functions and loops, on all three.
+- `jit.blood` and `tcode.blood` are written once, in terms of `Asm`: `j.m(FADD, reg, base, distance)` and the like. The operations' numbers are x86-64's encoding, so its bytes did not change; `lua/arm.blood` writes the
+  same for ARM64, often as several instructions. **A new operation needs both**, and a line in `tests/encode/main.blood`, which `tests/encode.sh` compares with what clang makes of the text next to it (on any processor).
+- What instructions leave in the flags is the main difference. `Asm.flags` says what they are from, `Asm.cond` chooses ARM64's condition. Where it cannot know, the code is given up, and in the eager build (`LOUD`) that stops
+  the program with a number (see `give_up`). After a label nothing is known: `j.compared()` says that all jumps to it come from a comparison. x16, x17, x9 and v31 are for `arm.blood` alone, x18 is the system's.
+- Conditional jumps reach 1 MB: longer functions are not compiled (`finish` is false). After code is written the instruction cache is cleared (`native/sys.c`). Macs need no `MAP_JIT` as long as the program is not "hardened".
+- The emulator found all mistakes in the encoder's use; the real machines found none after that. `tests/alone.py OPP COUNT` runs random programs against the same build's interpreter, for systems without another Lua.
+- A side piece that ends with a jump to another loop and has parts to hand on (`IR_BACK` after `IR_LINK`) also got the end of a loop, which nothing reached. It is left out now.
 - `opp_arm_call` and `do_call` in `native/ffi.c` place arguments for C. Macs differ: variable arguments are always on the stack, small ones there take only their size, and a struct of `float`s is
   aligned to 4. Windows has floats of variable arguments in integer registers. `tests/abi.py SEED DIR` makes random C functions with structs; it found the Mac's `float` rule after all fixed tests passed.
 - LuaJIT's compiler for ARM64 is wrong for some of these calls, its interpreter is right: compare with `-joff`.

@@ -27,7 +27,9 @@ pub const CC_NE: u8 = 5
 pub const CC_BE: u8 = 6
 pub const CC_A: u8 = 7
 pub const CC_S: u8 = 8
+pub const CC_NS: u8 = 9
 pub const CC_P: u8 = 10
+pub const CC_NP: u8 = 11
 pub const CC_L: u8 = 12
 pub const CC_GE: u8 = 13
 pub const CC_LE: u8 = 14
@@ -41,6 +43,57 @@ pub const X_SUB: u8 = 5
 pub const X_XOR: u8 = 6
 pub const X_CMP: u8 = 7
 
+// Instructions with the bytes that x86-64 has for them: a prefix in the highest byte, then a bit for 64 bits, then the opcode.
+// They are plain numbers, as `match` in lua/arm.blood wants them. Those with a register and memory, or two registers. A `TO` or `ST` at the end changes, or compares, the memory.
+const WIDE: u32 = 1 << 23
+pub const LD: u32 = 0x80008b
+pub const LDW: u32 = 0x8b
+pub const ST: u32 = 0x800089
+pub const STW: u32 = 0x89
+pub const LDB: u32 = 0x0fb6
+pub const LDSB: u32 = 0x800fbe
+pub const LDH: u32 = 0x0fb7
+pub const LDSH: u32 = 0x800fbf
+pub const LDSW: u32 = 0x800063
+pub const STB: u32 = 0x88
+pub const STH: u32 = 0x66000089
+pub const LEA: u32 = 0x80008d
+pub const CMPTO: u32 = 0x800039
+pub const CMPTOW: u32 = 0x39
+pub const CMPTOB: u32 = 0x38
+pub const CMPW: u32 = 0x3b
+pub const CMPQ: u32 = 0x80003b
+pub const ADDTO: u32 = 0x800001
+pub const ADDQ: u32 = 0x800003
+pub const MULQ: u32 = 0x800faf
+pub const MULW: u32 = 0x0faf
+pub const TEST: u32 = 0x800085
+pub const TESTW: u32 = 0x85
+pub const FLD: u32 = 0xf2000f10
+pub const FST: u32 = 0xf2000f11
+pub const QLD: u32 = 0x0f10
+pub const QST: u32 = 0x0f11
+pub const QMOV: u32 = 0x0f28
+pub const FZERO: u32 = 0x0f57
+pub const FADD: u32 = 0xf2000f58
+pub const FMUL: u32 = 0xf2000f59
+pub const FSUB: u32 = 0xf2000f5c
+pub const FDIV: u32 = 0xf2000f5e
+pub const FMIN: u32 = 0xf2000f5d
+pub const FMAX: u32 = 0xf2000f5f
+pub const FSQRT: u32 = 0xf2000f51
+pub const FAND: u32 = 0x66000f54
+pub const FXOR: u32 = 0x66000f57
+pub const FCMP: u32 = 0x66000f2e
+pub const I2F: u32 = 0xf2800f2a
+pub const F2I: u32 = 0xf2800f2c
+pub const G2F: u32 = 0x66800f6e
+pub const F2G: u32 = 0x66800f7e
+pub const S2F: u32 = 0xf3000f5a
+pub const F2S: u32 = 0xf2000f5a
+pub const SST: u32 = 0xf3000f11
+pub const ADDTOW: u32 = 0x01
+
 pub const UNSET: u32 = 0xffffffff
 
 pub struct Asm {
@@ -53,10 +106,19 @@ pub struct Asm {
     /// Where the last `jmp` ended, and the last label.
     tail: u64
     bound: u64
+    /// Whether this is for ARM64 (lua/arm.blood) and not for x86-64: the program knows only when it runs.
+    pub arm: bool
+    /// There: what set the flags last, and the register to look at if nothing did yet.
+    flags: u8
+    flag_reg: u8
+    flag_at: u64
+    /// Whether something came up that lua/arm.blood does not know. Then `finish` says no.
+    pub bad: bool
 }
 
 /// Goes on at a multiple of `n`, over few long instructions that do nothing.
 pub fn Asm.align(mut j: Asm, n: u64) {
+    if j.arm { while (j.at + j.buf.len()) % n != 0 { j.arm_nop() }; return }
     while (j.at + j.buf.len()) % n != 0 {
         let left = n - (j.at + j.buf.len()) % n
         if left >= 8 { j.i32(0x00841f0f); j.i32(0) }
@@ -64,27 +126,33 @@ pub fn Asm.align(mut j: Asm, n: u64) {
         else { j.b(0x90) }
     }
 }
+/// The same before data: nothing runs there.
+pub fn Asm.fill(mut j: Asm, n: u64) { while (j.at + j.buf.len()) % n != 0 { j.b(0x90) } }
 
-pub fn Asm.new(at: u64) -> Asm { Asm { buf: [], at, labels: [], fixes: [], tail: 0, bound: 0 } }
+pub fn Asm.new(at: u64, arm: bool) -> Asm { Asm { buf: [], at, labels: [], fixes: [], tail: 0, bound: 0, arm, flags: 0, flag_reg: 0, flag_at: 0, bad: false } }
 
 pub fn Asm.label(mut j: Asm) -> u32 { j.labels.push(UNSET); (j.labels.len() - 1).to_u32() }
 pub fn Asm.bind(mut j: Asm, l: u32) {
     let n = j.buf.len()
     // No jump to the next instruction, unless someone else jumps past it.
     if n > 0 && j.tail == n && j.bound != n && j.fixes[j.fixes.len() - 1].1 == l {
-        j.buf.truncate(n - 5)
+        j.buf.truncate(n - (if j.arm { 4 } else { 5 }))
         j.fixes.truncate(j.fixes.len() - 1)
         j.tail = 0
     }
     j.labels[l] = j.buf.len().to_u32()
     j.bound = j.buf.len()
+    // Others may come here with other flags.
+    j.flags = 0
 }
 pub fn Asm.here(mut j: Asm) -> u32 { let l = j.label(); j.bind(l); l }
 
-/// Room for a jump that is put there later: an instruction of 5 bytes that does nothing.
-pub fn Asm.gap(mut j: Asm) { j.i32(0x00441f0f); j.b(0) }
-/// 8 bytes that count in `Vm.area`, see `Done.turn`, or do nothing.
-pub fn Asm.turn(mut j: Asm, on: bool) { if on { j.mi(true, X_ADD, RBX, VM_AREA + TURNS.to_i64() * 8, 1) } else { j.i64(0x00000000841f0f) } }
+/// Room for a jump that is put there later: an instruction of 5 bytes that does nothing, or one of 4.
+pub fn Asm.gap(mut j: Asm) { if j.arm { j.arm_nop() } else { j.i32(0x00441f0f); j.b(0) } }
+/// `TURN` bytes that count in `Vm.area`, see `Done.turn`, or do nothing.
+pub fn Asm.turn(mut j: Asm, on: bool) {
+    if j.arm { j.arm_turn(on) } else if on { j.mi(true, X_ADD, RBX, VM_AREA + TURNS.to_i64() * 8, 1) } else { j.i64(0x00000000841f0f) }
+}
 pub fn Asm.b(mut j: Asm, x: u8) { j.buf.push(x) }
 @overflow(wrap)
 pub fn Asm.i32(mut j: Asm, v: i64) { j.buf.push_u32_le(v.to_u32()) }
@@ -92,90 +160,166 @@ pub fn Asm.i64(mut j: Asm, v: u64) { j.buf.push_u64_le(v) }
 /// The lowest `n` bytes of `v`: at most 8, in one store.
 priv fn Asm.some(mut j: Asm, v: u64, n: u64) { let to = j.buf.len() + n; j.buf.push_u64_le(v); j.buf.truncate(to) }
 
+// What x86-64's instructions look like. The functions after these are what the compilers use.
+
 /// Prefixes and opcode, then the `n` bytes in `rest`: at most 3.
 @overflow(wrap)
-priv fn Asm.head(mut j: Asm, pre: u8, w: bool, op: u32, reg: u8, idx: u8, base: u8, rest: u64, n: u64) {
-    let rex = (if w { 8u8 } else { 0 }) | (reg >> 3) << 2 | (idx >> 3) << 1 | base >> 3
+priv fn Asm.head(mut j: Asm, op: u32, reg: u8, idx: u8, base: u8, rest: u64, n: u64) {
+    let rex = (if op & WIDE != 0 { 8u8 } else { 0 }) | (reg >> 3) << 2 | (idx >> 3) << 1 | base >> 3
     let v = rest
     let k = n
     v = v << 8 | (op & 0xff).to_u64(); k += 1
-    if op > 0xff { v = v << 8 | (op >> 8 & 0xff).to_u64(); k += 1 }
-    if op > 0xffff { v = v << 8 | (op >> 16).to_u64(); k += 1 }
+    if op & 0x7fff00 != 0 { v = v << 8 | (op >> 8 & 0xff).to_u64(); k += 1 }
+    if op & 0x7f0000 != 0 { v = v << 8 | (op >> 16 & 0x7f).to_u64(); k += 1 }
     if rex != 0 { v = v << 8 | (0x40 | rex).to_u64(); k += 1 }
-    if pre != 0 { v = v << 8 | pre.to_u64(); k += 1 }
+    if op >> 24 != 0 { v = v << 8 | (op >> 24).to_u64(); k += 1 }
     j.some(v, k)
 }
-
-/// An instruction on `reg` and `[base + d]`. `op` holds its 1 to 3 opcode bytes.
-pub fn Asm.m(mut j: Asm, pre: u8, w: bool, op: u32, reg: u8, base: u8, d: i64) {
+priv fn Asm.x_m(mut j: Asm, op: u32, reg: u8, base: u8, d: i64) {
     let lo = base & 7
     let mode: u8 = if d == 0 && lo != 5 { 0 } else if d >= -128 && d < 128 { 0x40 } else { 0x80 }
     let rest = (mode | (reg & 7) << 3 | lo).to_u64()
     let n: u64 = 1
     if lo == 4 { rest = rest | 0x2400; n = 2 }
     if mode == 0x40 { rest = rest | (d & 0xff).to_u64() << (n * 8); n += 1 }
-    j.head(pre, w, op, reg, 0, base, rest, n)
+    j.head(op, reg, 0, base, rest, n)
     if mode == 0x80 { j.i32(d) }
 }
+priv fn Asm.x_md(mut j: Asm, op: u32, reg: u8, base: u8, idx: u8, d: u8) {
+    j.head(op, reg, idx, base, (0x44 | (reg & 7) << 3).to_u64() | ((idx & 7) << 3 | base & 7).to_u64() << 8 | d.to_u64() << 16, 3)
+}
+priv fn Asm.x_r(mut j: Asm, op: u32, reg: u8, rm: u8) { j.head(op, reg, 0, rm, (0xc0 | (reg & 7) << 3 | rm & 7).to_u64(), 1) }
+priv fn wide(w: bool) -> u32 { if w { WIDE } else { 0 } }
 
+/// Instruction `op` on `reg` and `[base + d]`.
+pub fn Asm.m(mut j: Asm, op: u32, reg: u8, base: u8, d: i64) { if j.arm { j.arm_m(op, reg, base, d) } else { j.x_m(op, reg, base, d) } }
 /// The same on `[base + idx << shift]`.
-pub fn Asm.mx(mut j: Asm, pre: u8, w: bool, op: u32, reg: u8, base: u8, idx: u8, shift: u8) {
+pub fn Asm.mx(mut j: Asm, op: u32, reg: u8, base: u8, idx: u8, shift: u8) {
+    if j.arm { j.arm_mx(op, reg, base, idx, shift, 0); return }
     let lo = base & 7
     let one = (if lo == 5 { 0x44u8 } else { 4 }) | (reg & 7) << 3
     let two = shift << 6 | (idx & 7) << 3 | lo
-    j.head(pre, w, op, reg, idx, base, one.to_u64() | two.to_u64() << 8, if lo == 5 { 3 } else { 2 })
+    j.head(op, reg, idx, base, one.to_u64() | two.to_u64() << 8, if lo == 5 { 3 } else { 2 })
 }
-
-/// The same on `[base + idx + d]`, for a small `d`.
-pub fn Asm.md(mut j: Asm, pre: u8, w: bool, op: u32, reg: u8, base: u8, idx: u8, d: u8) {
-    j.head(pre, w, op, reg, idx, base, (0x44 | (reg & 7) << 3).to_u64() | ((idx & 7) << 3 | base & 7).to_u64() << 8 | d.to_u64() << 16, 3)
-}
-
+/// The same on `[base + idx + d]`, for a small `d` with a sign.
+pub fn Asm.md(mut j: Asm, op: u32, reg: u8, base: u8, idx: u8, d: u8) { if j.arm { j.arm_mx(op, reg, base, idx, 0, signed(d)) } else { j.x_md(op, reg, base, idx, d) } }
+fn signed(d: u8) -> i64 { if d >= 128 { d.to_i64() - 256 } else { d.to_i64() } }
 /// The same on what label `l` stands for.
-pub fn Asm.rip(mut j: Asm, pre: u8, op: u32, reg: u8, l: u32) {
-    j.head(pre, false, op, reg, 0, 0, ((reg & 7) << 3 | 5).to_u64(), 1)
+pub fn Asm.rip(mut j: Asm, op: u32, reg: u8, l: u32) {
+    if j.arm { j.arm_rip(op, reg, l); return }
+    j.head(op, reg, 0, 0, ((reg & 7) << 3 | 5).to_u64(), 1)
     j.fix(l)
 }
+/// The same on two registers.
+pub fn Asm.r(mut j: Asm, op: u32, reg: u8, rm: u8) { if j.arm { j.arm_r(op, reg, rm) } else { j.x_r(op, reg, rm) } }
 
-pub fn Asm.r(mut j: Asm, pre: u8, w: bool, op: u32, reg: u8, rm: u8) {
-    j.head(pre, w, op, reg, 0, rm, (0xc0 | (reg & 7) << 3 | rm & 7).to_u64(), 1)
-}
+// 64-bit loads and stores, then 32-bit ones, 16 and 8.
+pub fn Asm.ld(mut j: Asm, reg: u8, base: u8, d: i64) { j.m(LD, reg, base, d) }
+pub fn Asm.st(mut j: Asm, base: u8, d: i64, reg: u8) { j.m(ST, reg, base, d) }
+pub fn Asm.sti(mut j: Asm, base: u8, d: i64, v: i64) { if j.arm { j.arm_sti(ST, base, d, v) } else { j.x_m(WIDE | 0xc7, 0, base, d); j.i32(v) } }
+pub fn Asm.ldw(mut j: Asm, reg: u8, base: u8, d: i64) { j.m(LDW, reg, base, d) }
+pub fn Asm.stw(mut j: Asm, base: u8, d: i64, reg: u8) { j.m(STW, reg, base, d) }
+pub fn Asm.stwi(mut j: Asm, base: u8, d: i64, v: i64) { if j.arm { j.arm_sti(STW, base, d, v) } else { j.x_m(0xc7, 0, base, d); j.i32(v) } }
+/// Two bytes.
+pub fn Asm.sthi(mut j: Asm, base: u8, d: i64, x: u8, y: u8) { if j.arm { j.arm_sti(STH, base, d, x.to_i64() | y.to_i64() << 8) } else { j.x_m(0x660000c7, 0, base, d); j.b(x); j.b(y) } }
+pub fn Asm.cmph(mut j: Asm, base: u8, d: i64, x: u8, y: u8) { if j.arm { j.arm_cmpi(LDH, base, d, x.to_i64() | y.to_i64() << 8) } else { j.x_m(0x66000081, X_CMP, base, d); j.b(x); j.b(y) } }
+pub fn Asm.ldb(mut j: Asm, reg: u8, base: u8, d: i64) { j.m(LDB, reg, base, d) }
+pub fn Asm.stb(mut j: Asm, base: u8, d: i64, reg: u8) { j.m(STB, reg, base, d) }
+pub fn Asm.stbi(mut j: Asm, base: u8, d: i64, v: u8) { if j.arm { j.arm_sti(STB, base, d, v.to_i64()) } else { j.x_m(0xc6, 0, base, d); j.b(v) } }
+pub fn Asm.cmpb(mut j: Asm, base: u8, d: i64, v: u32) { if j.arm { j.arm_cmpi(LDB, base, d, v.to_i64()) } else { j.x_m(0x80, X_CMP, base, d); j.b(v.to_u8()) } }
+/// Whether the byte has one of the bits `v`.
+pub fn Asm.testb(mut j: Asm, base: u8, d: i64, v: u8) { if j.arm { j.arm_testb(base, d, v) } else { j.x_m(0xf6, 0, base, d); j.b(v) } }
+/// Changes the byte. Says nothing about the flags.
+pub fn Asm.mib(mut j: Asm, op: u8, base: u8, d: i64, v: u8) { if j.arm { j.arm_mib(op, base, d, v) } else { j.x_m(0x80, op, base, d); j.b(v) } }
 
-// 64-bit loads and stores, then 32-bit ones.
-pub fn Asm.ld(mut j: Asm, reg: u8, base: u8, d: i64) { j.m(0, true, 0x8b, reg, base, d) }
-pub fn Asm.st(mut j: Asm, base: u8, d: i64, reg: u8) { j.m(0, true, 0x89, reg, base, d) }
-pub fn Asm.ldw(mut j: Asm, reg: u8, base: u8, d: i64) { j.m(0, false, 0x8b, reg, base, d) }
-pub fn Asm.stw(mut j: Asm, base: u8, d: i64, reg: u8) { j.m(0, false, 0x89, reg, base, d) }
-pub fn Asm.stwi(mut j: Asm, base: u8, d: i64, v: i64) { j.m(0, false, 0xc7, 0, base, d); j.i32(v) }
 /// Sets the overflow flag if the integer in `a` is not between -2^bits and 2^bits. Changes `to`. `bits` is 33 or more.
-pub fn Asm.wider(mut j: Asm, to: u8, a: u8, bits: u64) { j.r(0, true, 0x69, to, a); j.i32((1u64 << (63 - bits)).to_i64()) }
-pub fn Asm.mov(mut j: Asm, a: u8, b: u8) { j.r(0, true, 0x8b, a, b) }
-pub fn Asm.movw(mut j: Asm, a: u8, b: u8) { j.r(0, false, 0x8b, a, b) }
+pub fn Asm.wider(mut j: Asm, to: u8, a: u8, bits: u64) { if j.arm { j.arm_wider(to, a, bits) } else { j.times(true, to, a, (1u64 << (63 - bits)).to_i64()) } }
+pub fn Asm.mov(mut j: Asm, a: u8, b: u8) { j.r(LD, a, b) }
+pub fn Asm.movw(mut j: Asm, a: u8, b: u8) { j.r(LDW, a, b) }
 /// `a` = `x` * 8 + `d`.
-pub fn Asm.lea_8(mut j: Asm, a: u8, x: u8, d: i64) { j.head(0, true, 0x8d, a, x, 0, 0xc504u64 | ((a & 7) << 3).to_u64() | ((x & 7) << 3).to_u64() << 8, 2); j.i32(d) }
-pub fn Asm.lea(mut j: Asm, a: u8, base: u8, d: i64) { j.m(0, true, 0x8d, a, base, d) }
+pub fn Asm.lea_8(mut j: Asm, a: u8, x: u8, d: i64) {
+    if j.arm { j.arm_lea_8(a, x, d); return }
+    j.head(LEA, a, x, 0, 0xc504u64 | ((a & 7) << 3).to_u64() | ((x & 7) << 3).to_u64() << 8, 2)
+    j.i32(d)
+}
+pub fn Asm.lea(mut j: Asm, a: u8, base: u8, d: i64) { j.m(LEA, a, base, d) }
 
+/// Changes the flags for 0 only.
 @overflow(wrap)
 pub fn Asm.movi(mut j: Asm, a: u8, v: u64) {
-    if v == 0 { j.r(0, false, 0x31, a, a) }
-    else if v >> 32 == 0 { j.head(0, false, (0xb8 | a & 7).to_u32(), 0, 0, a, 0, 0); j.i32(v.to_i64()) }
-    else if fits32(v.to_i64()) { j.r(0, true, 0xc7, 0, a); j.i32(v.to_i64()) }
-    else { j.head(0, true, (0xb8 | a & 7).to_u32(), 0, 0, a, 0, 0); j.i64(v) }
+    if j.arm { j.arm_movi(a, v) }
+    else if v == 0 { j.x_r(0x31, a, a) }
+    else if v >> 32 == 0 { j.head((0xb8 | a & 7).to_u32(), 0, 0, a, 0, 0); j.i32(v.to_i64()) }
+    else if fits32(v.to_i64()) { j.x_r(WIDE | 0xc7, 0, a); j.i32(v.to_i64()) }
+    else { j.head(WIDE | (0xb8 | a & 7).to_u32(), 0, 0, a, 0, 0); j.i64(v) }
 }
 pub fn fits32(v: i64) -> bool { v >= -0x80000000 && v < 0x80000000 }
+priv fn byte_sized(v: i64) -> bool { v >= -128 && v < 128 }
 
 /// `reg op= v`, `[base + d] op v`, `reg op= [base + d]`, `a op= b`, where `op` is an `X_` constant.
 pub fn Asm.ri(mut j: Asm, w: bool, op: u8, reg: u8, v: i64) {
-    if v >= -128 && v < 128 { j.r(0, w, 0x83, op, reg); j.b((v & 0xff).to_u8()) } else { j.r(0, w, 0x81, op, reg); j.i32(v) }
+    if j.arm { j.arm_ri(w, op, reg, v) }
+    else if byte_sized(v) { j.x_r(wide(w) | 0x83, op, reg); j.b((v & 0xff).to_u8()) } else { j.x_r(wide(w) | 0x81, op, reg); j.i32(v) }
 }
 pub fn Asm.mi(mut j: Asm, w: bool, op: u8, base: u8, d: i64, v: i64) {
-    if v >= -128 && v < 128 { j.m(0, w, 0x83, op, base, d); j.b((v & 0xff).to_u8()) } else { j.m(0, w, 0x81, op, base, d); j.i32(v) }
+    if j.arm { j.arm_mi(w, op, base, d, v) }
+    else if byte_sized(v) { j.x_m(wide(w) | 0x83, op, base, d); j.b((v & 0xff).to_u8()) } else { j.x_m(wide(w) | 0x81, op, base, d); j.i32(v) }
 }
-pub fn Asm.rm(mut j: Asm, w: bool, op: u8, reg: u8, base: u8, d: i64) { j.m(0, w, (op * 8 + 3).to_u32(), reg, base, d) }
-pub fn Asm.rr(mut j: Asm, w: bool, op: u8, a: u8, b: u8) { j.r(0, w, (op * 8 + 3).to_u32(), a, b) }
-pub fn Asm.test(mut j: Asm, w: bool, a: u8) { j.r(0, w, 0x85, a, a) }
-/// Shifts by a constant: `kind` is 4 for left, 5 for right, 7 for right with sign.
-pub fn Asm.shift(mut j: Asm, w: bool, kind: u8, a: u8, n: u8) { j.r(0, w, 0xc1, kind, a); j.b(n) }
+/// Compares `[base + idx + d]` with `v`, or stores `v` there.
+pub fn Asm.mdi(mut j: Asm, w: bool, base: u8, idx: u8, d: u8, v: i64) {
+    if j.arm { j.arm_mdi(w, base, idx, d, v) }
+    else if byte_sized(v) { j.x_md(wide(w) | 0x83, X_CMP, base, idx, d); j.b((v & 0xff).to_u8()) } else { j.cmp_md(w, base, idx, d, v) }
+}
+pub fn Asm.cmp_md(mut j: Asm, w: bool, base: u8, idx: u8, d: u8, v: i64) { if j.arm { j.arm_mdi(w, base, idx, d, v) } else { j.x_md(wide(w) | 0x81, X_CMP, base, idx, d); j.i32(v) } }
+pub fn Asm.md_set(mut j: Asm, w: bool, base: u8, idx: u8, d: u8, v: i64) { if j.arm { j.arm_md_set(w, base, idx, d, v) } else { j.x_md(wide(w) | 0xc7, 0, base, idx, d); j.i32(v) } }
+pub fn Asm.rm(mut j: Asm, w: bool, op: u8, reg: u8, base: u8, d: i64) { if j.arm { j.arm_rm(w, op, reg, base, d) } else { j.x_m(wide(w) | (op * 8 + 3).to_u32(), reg, base, d) } }
+pub fn Asm.rr(mut j: Asm, w: bool, op: u8, a: u8, b: u8) { if j.arm { j.arm_rr(w, op, a, b) } else { j.x_r(wide(w) | (op * 8 + 3).to_u32(), a, b) } }
+pub fn Asm.test(mut j: Asm, w: bool, a: u8) { j.r(if w { TEST } else { TESTW }, a, a) }
+/// Whether rax has one of the bits `v`.
+pub fn Asm.test_low(mut j: Asm, v: i64) { if j.arm { j.arm_test_low(v) } else { j.b(0xa9); j.i32(v) } }
+/// Shifts by a constant, and by rcx: `kind` is 4 for left, 5 for right, 7 for right with sign, 0 and 1 to turn left and right.
+pub fn Asm.shift(mut j: Asm, w: bool, kind: u8, a: u8, n: u8) { if j.arm { j.arm_shift(w, kind, a, a, n) } else { j.x_r(wide(w) | 0xc1, kind, a); j.b(n) } }
+pub fn Asm.shift_cl(mut j: Asm, w: bool, kind: u8, a: u8) { if j.arm { j.arm_shift_cl(w, kind, a) } else { j.x_r(wide(w) | 0xd3, kind, a) } }
+/// `d` = `a` * `v`, with the overflow flag. `times8` is for a small `v`.
+pub fn Asm.times(mut j: Asm, w: bool, d: u8, a: u8, v: i64) { if j.arm { j.arm_times(w, d, a, v) } else { j.x_r(wide(w) | 0x69, d, a); j.i32(v) } }
+pub fn Asm.times8(mut j: Asm, d: u8, a: u8, v: u8) { if j.arm { j.arm_times(true, d, a, v.to_i64()) } else { j.x_r(WIDE | 0x6b, d, a); j.b(v) } }
+pub fn Asm.not(mut j: Asm, w: bool, a: u8) { if j.arm { j.arm_not(w, a) } else { j.x_r(wide(w) | 0xf7, 2, a) } }
+pub fn Asm.neg(mut j: Asm, a: u8) { if j.arm { j.arm_neg(a) } else { j.x_r(WIDE | 0xf7, 3, a) } }
+/// rax and rdx = the quotient and the rest of rax by `a`, without sign, or eax and edx; rdx has to be 0 before. Then the same with sign.
+pub fn Asm.div(mut j: Asm, w: bool, a: u8) { if j.arm { j.arm_div(w, false, a) } else { j.x_r(wide(w) | 0xf7, 6, a) } }
+pub fn Asm.idiv(mut j: Asm, a: u8) { if j.arm { j.arm_div(true, true, a) } else { j.b(0x48); j.b(0x99); j.x_r(WIDE | 0xf7, 7, a) } }
+/// Turns the bytes of rax or eax around.
+pub fn Asm.bswap(mut j: Asm, w: bool) { if j.arm { j.arm_bswap(w) } else { if w { j.b(0x48) }; j.b(0x0f); j.b(0xc8) } }
+pub fn Asm.flip_top(mut j: Asm, a: u8) { if j.arm { j.arm_top(X_XOR, a) } else { j.x_r(WIDE | 0x0fba, 7, a); j.b(63) } }
+pub fn Asm.clear_top(mut j: Asm, a: u8) { if j.arm { j.arm_top(X_AND, a) } else { j.x_r(WIDE | 0x0fba, 6, a); j.b(63) } }
+/// `d` = the number of the highest bit that is set in `a`, which is not 0.
+pub fn Asm.bsr(mut j: Asm, d: u8, a: u8) { if j.arm { j.arm_bsr(d, a) } else { j.x_r(WIDE | 0x0fbd, d, a) } }
+/// The lowest byte of `a` = whether `cc` holds. The rest has to be 0 before.
+pub fn Asm.set(mut j: Asm, cc: u8, a: u8) { if j.arm { j.arm_set(cc, a) } else { j.x_r(0x0f90 | cc.to_u32(), 0, a) } }
+pub fn Asm.cmov(mut j: Asm, cc: u8, d: u8, a: u8) { if j.arm { j.arm_cmov(cc, d, a) } else { j.x_r(WIDE | (0x0f40 | cc.to_u32()), d, a) } }
+/// `d` = float `a`, rounded down (9), up (10) or towards 0 (11).
+pub fn Asm.round(mut j: Asm, d: u8, a: u8, how: u8) { if j.arm { j.arm_round(d, a, how) } else { j.x_r(0x660f3a0b, d, a); j.b(how) } }
+/// xmm0 = [rsp + keep] - xmm0 * xmm1, rounded once.
+pub fn Asm.rest(mut j: Asm, keep: i64) {
+    if j.arm { j.arm_rest(); return }
+    // vfnmadd213sd xmm0, xmm1, [rsp + keep]
+    j.some(0x2444adf1e2c4, 6); j.b((keep & 0xff).to_u8())
+}
+/// rax = `p` * 64, and what is at `[a + b]` * 64. `newer` processors have an instruction for that: rorx by 58.
+pub fn Asm.times_64(mut j: Asm, p: u8, newer: bool) {
+    if j.arm { j.arm_shift(true, 4, RAX, p, 6); return }
+    if !newer {
+        if p != RAX { j.mov(RAX, p) }
+        j.shift(true, 4, RAX, 6)
+        return
+    }
+    j.b(0xc4); j.b(if p >= 8 { 0xc3 } else { 0xe3 }); j.b(0xfb); j.b(0xf0); j.b(0xc0 | p & 7); j.b(58)
+}
+pub fn Asm.load_times_64(mut j: Asm, a: u8, b: u8, newer: bool) {
+    if j.arm || !newer { j.md(LD, RAX, a, b, 0); j.shift(true, 4, RAX, 6); return }
+    j.b(0xc4); j.b(0x83 | (if b >= 8 { 0 } else { 0x40 }) | (if a >= 8 { 0 } else { 0x20 })); j.b(0xfb); j.b(0xf0)
+    j.b(0x44); j.b((b & 7) << 3 | a & 7); j.b(0); j.b(58)
+}
 
 /// `rdx` = free userdata from `Vm.more_boxes` as C data, at `rcx`, as `Vm.new_udata` makes it but for its type and number.
 /// To `none` if there is none or a collection is due. Changes rax.
@@ -189,7 +333,7 @@ pub fn Asm.new_box(mut j: Asm, none: u32) {
     j.jcc(CC_B, none)
     j.stw(RBX, left, RCX)
     j.lea(RDX, RBX, left + 8)
-    j.mx(0, false, 0x8b, RDX, RDX, RCX, 2)
+    j.mx(LDW, RDX, RDX, RCX, 2)
     j.mov(RCX, RDX)
     j.shift(true, 4, RCX, 6)
     j.rm(true, X_ADD, RCX, RBX, VM_UDS)
@@ -197,7 +341,7 @@ pub fn Asm.new_box(mut j: Asm, none: u32) {
     j.st(RCX, 16, RAX)
     j.stwi(RCX, 0, UD_CDATA.to_i64())
     // Its mark, and that it is in use.
-    j.m(0, false, 0x0fb6, RAX, RBX, VM_BORN)
+    j.m(LDB, RAX, RBX, VM_BORN)
     j.ri(false, X_ADD, RAX, 256)
     j.stw(RCX, 56, RAX)
     j.mi(true, X_ADD, RBX, VM_FRESH, 100)
@@ -205,15 +349,15 @@ pub fn Asm.new_box(mut j: Asm, none: u32) {
 /// `d` = the C number of `kind`, as in lua/ffi.blood, at `[a + at]`. Kinds 8 and 9 go to xmm registers.
 pub fn Asm.peek(mut j: Asm, kind: u64, d: u8, a: u8, at: i64) {
     match kind {
-        1 => j.m(0, true, 0x0fbe, d, a, at),
-        2 => j.m(0, false, 0x0fb6, d, a, at),
-        3 => j.m(0, true, 0x0fbf, d, a, at),
-        4 => j.m(0, false, 0x0fb7, d, a, at),
-        5 => j.m(0, true, 0x63, d, a, at),
-        6 => j.m(0, false, 0x8b, d, a, at),
+        1 => j.m(LDSB, d, a, at),
+        2 => j.m(LDB, d, a, at),
+        3 => j.m(LDSH, d, a, at),
+        4 => j.m(LDH, d, a, at),
+        5 => j.m(LDSW, d, a, at),
+        6 => j.m(LDW, d, a, at),
         7 => j.ld(d, a, at),
-        8 => { j.r(0, false, 0x0f57, d, d); j.m(0xf3, false, 0x0f5a, d, a, at) }
-        _ => j.m(0xf2, false, 0x0f10, d, a, at),
+        8 => { j.r(FZERO, d, d); j.m(S2F, d, a, at) }
+        _ => j.m(FLD, d, a, at),
     }
 }
 /// Stores `v` there. Changes xmm1 for kind 8, and rdx for 1 and 2.
@@ -221,29 +365,38 @@ pub fn Asm.poke(mut j: Asm, kind: u64, v: u8, a: u8, at: i64) {
     // Only the first registers have a low byte without a prefix.
     if kind <= 2 && v != RDX { j.mov(RDX, v) }
     match kind {
-        1 | 2 => j.m(0, false, 0x88, RDX, a, at),
-        3 | 4 => j.m(0x66, false, 0x89, v, a, at),
-        5 | 6 => j.m(0, false, 0x89, v, a, at),
+        1 | 2 => j.m(STB, RDX, a, at),
+        3 | 4 => j.m(STH, v, a, at),
+        5 | 6 => j.m(STW, v, a, at),
         7 => j.st(a, at, v),
-        8 => { j.r(0xf2, false, 0x0f5a, 1, v); j.m(0xf3, false, 0x0f11, 1, a, at) }
-        _ => j.m(0xf2, false, 0x0f11, v, a, at),
+        8 => { j.r(F2S, 1, v); j.m(SST, 1, a, at) }
+        _ => j.m(FST, v, a, at),
     }
 }
-pub fn Asm.jmp(mut j: Asm, l: u32) { j.b(0xe9); j.fix(l); j.tail = j.buf.len() }
-pub fn Asm.jcc(mut j: Asm, cc: u8, l: u32) { j.some(0x0f | (0x80 | cc).to_u64() << 8, 2); j.fix(l) }
-pub fn Asm.fix(mut j: Asm, l: u32) { j.fixes.push((j.buf.len().to_u32(), l)); j.i32(0) }
-/// A jump (0xe9) or call (0xe8) to place `to` in the code area.
+/// Jumps to a label, if `cc` holds, to an address in a register, and to place `to` in the code area. Then calls, and the way back.
+pub fn Asm.jmp(mut j: Asm, l: u32) { if j.arm { j.arm_branch(l) } else { j.b(0xe9); j.fix(l) }; j.tail = j.buf.len() }
+pub fn Asm.jcc(mut j: Asm, cc: u8, l: u32) { if j.arm { j.arm_jcc(cc, l) } else { j.some(0x0f | (0x80 | cc).to_u64() << 8, 2); j.fix(l) } }
+pub fn Asm.jump(mut j: Asm, a: u8) { if j.arm { j.arm_jump(a) } else { j.x_r(0xff, 4, a) } }
+pub fn Asm.jmp_far(mut j: Asm, to: u64) { if j.arm { j.arm_far(0x14000000, to) } else { j.far(0xe9, to) } }
+pub fn Asm.call_to(mut j: Asm, l: u32) { if j.arm { j.arm_call_to(l) } else { j.b(0xe8); j.fix(l) } }
+pub fn Asm.call_far(mut j: Asm, to: u64) { if j.arm { j.arm_far(0x94000000, to) } else { j.far(0xe8, to) } }
+pub fn Asm.call(mut j: Asm, a: u8) { if j.arm { j.arm_call(a) } else { j.x_r(0xff, 2, a) } }
+pub fn Asm.ret(mut j: Asm) { if j.arm { j.arm_ret() } else { j.b(0xc3) } }
+priv fn Asm.fix(mut j: Asm, l: u32) { j.fixes.push((j.buf.len().to_u32(), l)); j.i32(0) }
 @overflow(wrap)
-pub fn Asm.far(mut j: Asm, op: u8, to: u64) {
+priv fn Asm.far(mut j: Asm, op: u8, to: u64) {
     j.b(op)
     j.i32(to.to_i64() - (j.at + j.buf.len() + 4).to_i64())
 }
 
+/// Fills in the distances. False if one is too long, which only happens on ARM64.
 @overflow(wrap)
-pub fn Asm.finish(mut j: Asm) {
+pub fn Asm.finish(mut j: Asm) -> bool {
+    if j.arm { return j.arm_finish() }
     for n in 0..j.fixes.len() {
         let (at, l) = j.fixes[n]
         let d = j.labels[l].to_i64() - at.to_i64() - 4
         j.buf.put_u32_le(at.to_u64(), d.to_u32())
     }
+    true
 }

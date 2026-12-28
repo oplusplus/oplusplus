@@ -1,5 +1,5 @@
 /// O++: a Lua 5.5 interpreter written in Blood.
 Workspace {
-    members: ["lua", "native", "cli", "cabi", "web"]
+    members: ["lua", "native", "cli", "cabi", "web", "tests/encode"]
     toolchain: "0.0.23"
 }

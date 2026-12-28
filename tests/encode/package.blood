@@ -1,0 +1,6 @@
+/// Checks lua/arm.blood, see tests/encode.sh.
+Package {
+    name: "opp.encode"
+    entry: "opp.encode.main"
+    deps: [Dep { name: "opp", source: .Path { path: "../../lua" } }]
+}
