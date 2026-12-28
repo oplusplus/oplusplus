@@ -89,7 +89,7 @@ void opp_s_free(uint64_t base, uint64_t size) {
 #endif
 }
 
-/* As in `Vm.target`: 1 for ARM64, 2 if C's `char` has no sign, 4 for a Mac. */
+/* As in `Vm.target`: 1 for ARM64, 2 if C's `char` has no sign, 4 for a Mac, 8 for a BSD. */
 uint32_t opp_s_target(void) {
   uint32_t t = (char)-1 > 0 ? 2 : 0;
 #ifdef __aarch64__
@@ -97,6 +97,8 @@ uint32_t opp_s_target(void) {
 #endif
 #ifdef __APPLE__
   t |= 4;
+#elif defined(__FreeBSD__)
+  t |= 8;
 #endif
   return t;
 }
@@ -212,6 +214,11 @@ int64_t opp_s_clock(void) {
   FILETIME made, ended, kernel, user;
   if (!GetProcessTimes(GetCurrentProcess(), &made, &ended, &kernel, &user)) return -1;
   return (int64_t)((((uint64_t)kernel.dwHighDateTime + user.dwHighDateTime) << 32) + kernel.dwLowDateTime + user.dwLowDateTime) / 10;
+#elif defined(__FreeBSD__)
+  /* `clock` only counts in steps of 1/128 s there. */
+  struct timespec t;
+  if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t)) return -1;
+  return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
 #else
   clock_t c = clock();
   return c == (clock_t)-1 ? -1 : (int64_t)c * (1000000 / CLOCKS_PER_SEC);

@@ -708,6 +708,13 @@ Started 2026-12-28. The interpreter, C modules, the FFI and callbacks work on AR
   Left, furthest behind x86-64's ratio: recursive-ack 0.53, queen 0.56, life 0.65, euler14-bit 0.68, array3d 0.69; looked at the first two: ordinary calls, checks and stores, no single cause. `times` always works out the overflow, also where nobody asks.
 - GitHub's ARM64 machines have different processors (parts 0xd84 and 0xd49; the second took 1.3 times as long for everything), so never compare two runs. On 0xd49 the same build is at 0.88 of LuaJIT (two runs, 0.881 and 0.893), not 0.946. `BASES` in the `speed` job builds older commits and measures them in the same run.
 
+## FreeBSD (experimental)
+
+Tried on 2026-12-28 in a virtual machine (15.1, x86-64) with the fork `bellhyve/blood`, whose packages are at 0.0.24; the official Blood has no BSD target. The full suite passed with these checks adapted: two loader messages and the system's
+name in `tests/ffi.txt`, the sign of NaN in `ipairs.lua` (its `printf` leaves it out), `numbers.lua` and the `format` programs compared with our own interpreter (its `%a` writes the smallest numbers in another way), and 600,000 instead of
+400,000 KB of address space (its `malloc` rounds up). It needs `/bin/bash` and the GNU tools first in `PATH`, also `stat`.
+- `MAP_STACK` there makes a stack that grows by itself, and there is no `MAP_NORESERVE`. `dlsym` needs `RTLD_DEFAULT` to look everywhere. `clock` counts in steps of 1/128 s, so `os.clock` asks `clock_gettime`.
+
 ## Goal and working tree
 
 Improve the weakest O++ results on https://oplusplus.org/#benchmarks

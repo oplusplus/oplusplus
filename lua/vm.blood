@@ -28,7 +28,7 @@ pub service Native {
     fn math(f: u64) -> u64;
     /// Whether machine code may use FMA and BMI2.
     fn newer() -> bool;
-    /// What C code is made for: 1 for ARM64, plus 2 if C's `char` has no sign, plus 4 for a Mac.
+    /// What C code is made for: 1 for ARM64, plus 2 if C's `char` has no sign, plus 4 for a Mac, plus 8 for a BSD.
     fn target() -> u32;
     fn call(at: u64, x: f64, y: f64) -> f64;
     fn free(base: u64);
