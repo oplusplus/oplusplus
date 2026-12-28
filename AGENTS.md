@@ -677,7 +677,13 @@ basic and trig of Luau's benchmarks, and queen on ARM64 (2026-12-28, branch `tri
   are one `stp`, x17 keeps the type for the next one (`Asm.tag`), and long padding is jumped over: 5.2M. fib 10% fewer, ack 2%.
 - `out/goal/arm/count.py` counts instructions from the log of `qemu-aarch64-static -d in_asm,exec,nochain -D LOG`, and shows the pieces that run most. Two run lengths, so that the start drops out.
 - `tests/fuzz/ccalls.py`: loops with C calls while many values are in use. A build in which ways out do not count as readers fails 7 of 60.
-Left on ARM64: ack still runs 2.8 times LuaJIT's instructions.
+On GitHub's ARM64 machine (LuaJIT took 99 ms for queen, so one of the slower ones), 61 benchmarks against `221eab6` in the same run: 1.022x as fast, 0.887 to 0.906 of LuaJIT, median 0.865 to 0.880. recursive-fib 1.37x, fannkuch and mandelbrot 1.08x,
+trig 1.07x, queen 1.06x; meteor 0.96x, nsieve-bit 0.97x. basic is at 0.72x there.
+That ack runs 2.8 times LuaJIT's instructions was wrong: a copy of it without the parentheses around the inner call was counted. The benchmark runs 55.7 per call against 38.8, but takes 2.1 times as long.
+
+Calls on ARM64 (2026-12-28, branch `arm-calls`): Neoverse N1, N2 and N3 only hand a value from a store on to a load that begins at the start or in the middle of what was stored (their optimization guides, "Store to Load Forwarding"; x86-64 takes any part).
+`Gen.itself` wrote frames 16 bytes at a time so that `F_CL` and `F_CDST`, which are read soon after, were at a quarter. Now they are at the start of a store: mind that when fields of `Frame` move. Also: jumps to a jump go where that one goes (`Asm.shorten`, both processors),
+a shift and the addition after it are one instruction (`Asm.add_shifted`), and `Asm.scale` multiplies without the overflow that `times` works out. 54.2 instructions per call, x86-64 as fast as before. The emulator cannot show waits: on GitHub's machine (part 0xd49, 61 benchmarks, `1741abb` in the same run) recursive-ack takes 46 ms instead of 57 (LuaJIT 27), the others 0.97 to 1.03x; 0.908 to 0.916 of LuaJIT, median 0.883 to 0.887.
 
 **How to measure small gains**: a new binary alone can move the average of the 81 programs by 0.006 and one program by 5%. An identical copy gives the same average to 0.001. So compare with
 the same code that has the change turned off by one condition, not with the build before.

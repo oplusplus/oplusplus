@@ -429,9 +429,25 @@ priv fn Asm.op_r(mut j: Asm, w: bool, op: u8, rd: u32, rm0: u32) {
 }
 fn Asm.arm_ri(mut j: Asm, w: bool, op: u8, reg: u8, v: i64) { j.op_k(w, op, gpr(reg), v) }
 fn Asm.arm_rr(mut j: Asm, w: bool, op: u8, a: u8, b: u8) { j.op_r(w, op, gpr(a), gpr(b)) }
+/// `rd` <<= n, then `rd` += what is at `rn` + `d`: one instruction less, if the shift was just written.
+priv fn Asm.add_shifted(mut j: Asm, rd: u32, rn: u32, d: i64) -> bool {
+    let n = j.buf.len()
+    if !j.join || n < 4 || j.bound == n { return false }
+    let i = j.word(n - 4)
+    // lsl is ubfm with a turn of 64 - n and a width of 63 - n.
+    if i & 0xffc0001f != 0xd3400000 | rd || (i >> 10 & 63) == 63 || ((i >> 16 & 63) != (i >> 10 & 63) + 1) { return false }
+    let (from, by) = (i >> 5 & 31, 63 - (i >> 10 & 63))
+    if from == X17 || from == X16 { return false }
+    j.buf.truncate(n - 4)
+    j.mem(0xf9400000, 3, X17, rn, d)
+    j.e(0xab000000 | from << 16 | by << 10 | X17 << 5 | rd)
+    j.set_flags(F_ADD, 0)
+    true
+}
 fn Asm.arm_rm(mut j: Asm, w: bool, op: u8, reg: u8, base: u8, d: i64) {
     let rn = gpr(base)
     if rn == SP && op == X_CMP { j.give_up(10); return }
+    if w && op == X_ADD && base != reg && j.add_shifted(gpr(reg), rn, d) { return }
     if w { j.mem(0xf9400000, 3, X17, rn, d) } else { j.mem(0xb9400000, 2, X17, rn, d) }
     j.op_r(w, op, gpr(reg), X17)
 }
@@ -503,6 +519,15 @@ fn Asm.arm_times(mut j: Asm, w: bool, d: u8, a: u8, v: i64) {
         j.set_flags(F_TIMES_W, rd)
     }
 }
+fn Asm.arm_scale(mut j: Asm, d: u8, a: u8, v: i64) {
+    let n: u64 = 0
+    while n < 62 && 1i64 << n.to_i64() < v { n += 1 }
+    if 1i64 << n.to_i64() == v { j.arm_shift(true, 4, d, a, n.to_u8()); return }
+    j.k(X17, v.to_u64())
+    j.e(0x9b007c00 | X17 << 16 | gpr(a) << 5 | gpr(d))
+    j.set_flags(F_NONE, 0)
+}
+fn Asm.arm_twice(mut j: Asm, a: u8) { let r = gpr(a); j.e(0x8b000000 | r << 16 | 32 << 10 | r << 5 | r); j.set_flags(F_NONE, 0) }
 fn Asm.arm_not(mut j: Asm, w: bool, a: u8) { j.e(sf(w) | 0x2a2003e0 | gpr(a) << 16 | gpr(a)) }
 fn Asm.arm_neg(mut j: Asm, a: u8) { j.e(0xeb0003e0 | gpr(a) << 16 | gpr(a)); j.set_flags(F_SUB, 0) }
 fn Asm.arm_div(mut j: Asm, w: bool, signed: bool, a: u8) {
