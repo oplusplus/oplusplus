@@ -2120,8 +2120,7 @@ pub fn Vm.trace_end(mut vm: Vm) needs { Native } {
             let t = vm.exit_of(i)
             let full = vm.tr.why == "no room" && vm.traces[t].ir[vm.traces[t].snaps[i - vm.traces[t].hits].at].op == IR_PUSH
             vm.side_tries[i] = if vm.tr.why == "return" || full { TRIES.to_u8() } else if vm.tr.why == "no room" { std.num.max(vm.side_tries[i] + 1, TRIES.to_u8() - 1) } else { vm.side_tries[i] + 1 }
-            // No round number: lists that are filled again and again would be full each time.
-            vm.hits[i] = if vm.side_tries[i] < TRIES { 0 - (HOT_EXIT << vm.side_tries[i]) - 7 } else { 1 << 31 }
+            vm.hits[i] = if vm.side_tries[i] < TRIES { 0 - (HOT_EXIT << vm.side_tries[i]) } else { 1 << 31 }
         } else if vm.tr.depth < vm.x.frames.len() {
             let f = vm.x.frames[vm.tr.depth]
             if f.kind == K_LUA {
@@ -2748,6 +2747,8 @@ pub fn Vm.trace_exit(mut vm: Vm, n: u64) needs { Native } {
     let made: Vec<(u32, u32)> = []
     let limit = vm.traces[id].snaps[snap].at
     if vm.traces[id].ir[limit].op == IR_BOX { vm.more_boxes() }
+    // The interpreter goes on with `vm.real`, which may ask for larger ones by now, and would never get more of these.
+    if vm.traces[id].ir[limit].op == IR_MAKE { let k = vm.traces[id].ir[limit].k; vm.t.refill(k >> 8 & 0xffffff, k & 255) }
     let calls = vm.traces[id].snaps[snap].levels.len()
     // The functions that it called in the loop did not ask for room yet.
     if calls > 0 { let l = vm.traces[id].snaps[snap].levels[calls - 1]; vm.stretch(base + l.base.to_u64() + 512) }
