@@ -30,7 +30,7 @@ xattr -d com.apple.quarantine opp-0.4.1-macos-x86_64/opp
 
 ## Build from source
 
-You need [Blood](https://blood-lang.org/) 0.0.23 and `clang`.
+You need [Blood](https://blood-lang.org/) 0.0.25 and `clang`.
 
 ```sh
 git clone https://github.com/lutvzn/oplusplus.git
