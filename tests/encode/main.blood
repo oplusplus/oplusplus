@@ -55,6 +55,43 @@ priv fn patterns() needs { std.sys.Host } {
     }
     if wrong > 0 { say("\t$wrong constants are no patterns") }
 }
+/// Copies that become one with the next instruction, and those that must stay.
+priv fn joins() needs { std.sys.Host } {
+    let c = Check { j: opp.Asm.new(0, true), from: 0 }
+    let (a, b, d) = (opp.RCX, opp.RDX, opp.RSI)
+    c.j.join = true
+    c.j.mov(a, b); c.j.rr(true, opp.X_ADD, a, d); c.is("adds x3, x2, x1")
+    c.j.mov(a, b); c.j.rr(true, opp.X_SUB, a, a); c.is("subs x3, x2, x2")
+    c.j.mov(a, b); c.j.rr(false, opp.X_XOR, a, d); c.is("eor w3, w2, w1")
+    c.j.mov(a, b); c.j.ri(true, opp.X_ADD, a, 1); c.is("adds x3, x2, #1")
+    c.j.mov(a, b); c.j.ri(true, opp.X_ADD, a, 0x12345678); c.is("mov x16, #0x5678; movk x16, #0x1234, lsl #16; adds x3, x2, x16")
+    c.j.mov(a, b); c.j.ri(true, opp.X_AND, a, 255); c.is("ands x3, x2, #255")
+    c.j.mov(a, b); c.j.shift(true, 7, a, 47); c.is("asr x3, x2, #47")
+    c.j.movw(a, b); c.j.shift(false, 5, a, 5); c.is("lsr w3, w2, #5")
+    c.j.mov(b, d); c.j.shift_cl(true, 4, b); c.is("lsl x2, x1, x3")
+    c.j.mov(b, d); c.j.shift_cl(false, 0, b); c.is("neg w17, w3; ror w2, w1, w17")
+    c.j.mov(a, b); c.j.r(opp.MULQ, a, a); c.is("smulh x9, x2, x2; mul x3, x2, x2")
+    c.j.movw(a, b); c.j.r(opp.MULW, a, d); c.is("smull x9, w2, w1; mov w3, w9")
+    c.j.r(opp.QMOV, 2, 3); c.j.r(opp.FMUL, 2, 4); c.is("fmul d2, d3, d4")
+    c.j.r(opp.QMOV, 2, 3); c.j.r(opp.FMUL, 2, 2); c.is("fmul d2, d3, d3")
+    c.j.r(opp.QMOV, 9, 3); c.j.r(opp.FSUB, 9, 8); c.is("fsub d17, d3, d16")
+    c.j.r(opp.QMOV, 9, 8); c.j.r(opp.FADD, 9, 8); c.is("fadd d17, d16, d16")
+    c.j.r(opp.QMOV, 2, 3); c.j.r(opp.FMIN, 2, 4); c.is("fcmp d3, d4; fcsel d2, d3, d4, mi")
+    c.j.r(opp.QMOV, 2, 3); c.j.r(opp.FAND, 2, 4); c.is("and v2.16b, v3.16b, v4.16b")
+    // The rest stays: rax, a comparison, another register, the same number of a float, 32 bits before 64, two rcx, a scratch register, a label between.
+    c.j.mov(opp.RAX, b); c.j.ri(true, opp.X_ADD, opp.RAX, 1); c.is("mov x8, x2; adds x8, x8, #1")
+    c.j.mov(a, b); c.j.ri(true, opp.X_CMP, a, 1); c.is("mov x3, x2; cmp x3, #1")
+    c.j.mov(a, b); c.j.ri(true, opp.X_ADD, b, 1); c.is("mov x3, x2; adds x2, x2, #1")
+    c.j.mov(a, b); c.j.rr(true, opp.X_ADD, b, a); c.is("mov x3, x2; adds x2, x2, x3")
+    c.j.mov(a, b); c.j.r(opp.FADD, 4, 3); c.is("mov x3, x2; fadd d4, d4, d3")
+    c.j.r(opp.QMOV, 3, 2); c.j.ri(true, opp.X_ADD, a, 1); c.is("mov v3.16b, v2.16b; adds x3, x3, #1")
+    c.j.movw(a, b); c.j.ri(true, opp.X_ADD, a, 1); c.is("mov w3, w2; adds x3, x3, #1")
+    c.j.mov(a, b); c.j.shift_cl(true, 4, a); c.is("mov x3, x2; lsl x3, x3, x3")
+    c.j.mov(a, b); c.j.m(opp.ADDQ, a, opp.RBX, 8); c.is("mov x3, x2; ldr x17, [x19, #8]; adds x3, x3, x17")
+    c.j.mov(a, b); let _ = c.j.here(); c.j.ri(true, opp.X_ADD, a, 1); c.is("mov x3, x2; adds x3, x3, #1")
+    let l = c.j.label(); c.j.mov(a, b); c.j.jmp(l); c.j.bind(l); c.j.ri(true, opp.X_ADD, a, 1); c.is("mov x3, x2; adds x3, x3, #1")
+    if !c.j.finish() { say("\tthese copies are given up") }
+}
 pub fn main() -> u8 needs { std.sys.Host } {
     let c = Check { j: opp.Asm.new(0x100000, true), from: 0 }
     c.j.m(opp.LD, opp.RCX, opp.RBX, 0); c.is("ldr x3, [x19, #0]")
@@ -680,7 +717,12 @@ pub fn main() -> u8 needs { std.sys.Host } {
     c.j.r(opp.FCMP, 0, 1)
     c.j.cmov(opp.CC_A, opp.RDX, opp.RCX); c.is("fcmp d0, d1; csel x2, x3, x2, gt")
     if c.j.bad { say("\tgiven up") }
+    c.j.take_int(opp.RSI, opp.RAX, opp.RCX); c.is("sub x1, x8, x25")
+    c.j.pack_int(opp.RAX, opp.RDX, opp.RCX); c.is("add x8, x2, x25")
+    c.j.arm_saves(false); c.is("stp x29, x30, [sp, #-80]!; mov x29, sp; stp x19, x20, [sp, #16]; stp x21, x22, [sp, #32]; stp x23, x24, [sp, #48]; stp x25, x26, [sp, #64]; mov x25, #0xc00000000000; movk x25, #0xfff9, lsl #48")
+    c.j.arm_saves(true); c.is("ldp x25, x26, [sp, #64]; ldp x23, x24, [sp, #48]; ldp x21, x22, [sp, #32]; ldp x19, x20, [sp, #16]; ldp x29, x30, [sp], #80")
     jumps()
     patterns()
+    joins()
     0
 }

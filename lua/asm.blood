@@ -112,6 +112,11 @@ pub struct Asm {
     flags: u8
     flag_reg: u8
     flag_at: u64
+    /// There: whether a copy and the instruction after it may become one, and the last copy: where it ended, to and from which register.
+    pub join: bool
+    moved: u64
+    moved_to: u32
+    moved_from: u32
     /// Whether something came up that lua/arm.blood does not know. Then `finish` says no.
     pub bad: bool
 }
@@ -129,7 +134,7 @@ pub fn Asm.align(mut j: Asm, n: u64) {
 /// The same before data: nothing runs there.
 pub fn Asm.fill(mut j: Asm, n: u64) { while (j.at + j.buf.len()) % n != 0 { j.b(0x90) } }
 
-pub fn Asm.new(at: u64, arm: bool) -> Asm { Asm { buf: [], at, labels: [], fixes: [], tail: 0, bound: 0, arm, flags: 0, flag_reg: 0, flag_at: 0, bad: false } }
+pub fn Asm.new(at: u64, arm: bool) -> Asm { Asm { buf: [], at, labels: [], fixes: [], tail: 0, bound: 0, arm, flags: 0, flag_reg: 0, flag_at: 0, join: false, moved: 0, moved_to: 0, moved_from: 0, bad: false } }
 
 pub fn Asm.label(mut j: Asm) -> u32 { j.labels.push(UNSET); (j.labels.len() - 1).to_u32() }
 pub fn Asm.bind(mut j: Asm, l: u32) {
@@ -235,6 +240,9 @@ pub fn Asm.mib(mut j: Asm, op: u8, base: u8, d: i64, v: u8) { if j.arm { j.arm_m
 /// Sets the overflow flag if the integer in `a` is not between -2^bits and 2^bits. Changes `to`. `bits` is 33 or more.
 pub fn Asm.wider(mut j: Asm, to: u8, a: u8, bits: u64) { if j.arm { j.arm_wider(to, a, bits) } else { j.times(true, to, a, (1u64 << (63 - bits)).to_i64()) } }
 pub fn Asm.mov(mut j: Asm, a: u8, b: u8) { j.r(LD, a, b) }
+/// `d` = the whole number that is packed in `a`, as `Value.unpack` has it, and the other way round. Changes `t`. Says nothing about the flags.
+pub fn Asm.take_int(mut j: Asm, d: u8, a: u8, t: u8) { if j.arm { j.arm_packed(false, d, a) } else { if d != a { j.mov(d, a) }; j.movi(t, ~INT_AT + 1); j.rr(true, X_ADD, d, t) } }
+pub fn Asm.pack_int(mut j: Asm, d: u8, a: u8, t: u8) { if j.arm { j.arm_packed(true, d, a) } else { if d != a { j.mov(d, a) }; j.movi(t, INT_AT); j.rr(true, X_ADD, d, t) } }
 pub fn Asm.movw(mut j: Asm, a: u8, b: u8) { j.r(LDW, a, b) }
 /// `a` = `x` * 8 + `d`.
 pub fn Asm.lea_8(mut j: Asm, a: u8, x: u8, d: i64) {
