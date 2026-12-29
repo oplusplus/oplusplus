@@ -12,6 +12,9 @@ pub extern service Sys {
     fn cpu() -> i32 = "opp_s_cpu";
     priv fn target() -> u32 = "opp_s_target";
     priv fn clock() -> i64 = "opp_s_clock";
+    priv fn zone(t: i64, @ptr mut dst: [i32]) -> i64 = "opp_s_zone";
+    priv fn zone_name(t: i64, mut out: [u8]) -> u64 = "opp_s_zone_name";
+    priv fn mktime(@ptr f: [i32]) -> i64 = "opp_s_mktime";
     priv fn popen(@ptr cmd: [u8], write: i32, @ptr mut fd: [i32]) -> u64 = "opp_s_popen";
     priv fn pclose(p: u64) -> i32 = "opp_s_pclose";
     priv fn trim() = "opp_s_trim";
@@ -75,6 +78,17 @@ pub layer X64: opp.Native needs { Sys } {
     fn target() -> u32 { Sys.target() }
     fn call(at: u64, x: f64, y: f64) -> f64 { Sys.call(at, x, y) }
     fn clock() -> i64 { Sys.clock() }
+    fn zone(t: i64) -> (i64, i32) {
+        let dst: [i32; 1] = [-1]
+        let off = Sys.zone(t, mut dst)
+        (off, dst[0])
+    }
+    fn zone_name(t: i64) -> str {
+        let out: [u8; 128] = [0; 128]
+        let n = Sys.zone_name(t, mut out)
+        std.text.from_utf8_lossy(out[0..n])
+    }
+    fn mktime(f: [i32]) -> i64 { Sys.mktime(f) }
     fn popen(cmd: str, write: bool) -> (u64, i32) {
         let fd: [i32; 1] = [-1]
         let p = Sys.popen(zero_ended(cmd), if write { 1 } else { 0 }, mut fd)

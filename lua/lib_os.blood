@@ -36,6 +36,8 @@ priv fn zone(t: i64) -> i64 needs { Sys } {
 }
 
 priv fn local_time(t: i64) -> Tm needs { Sys } {
+    let (known, dst) = Native.zone(t)
+    if dst >= 0 { return split_time(t, known, dst > 0) }
     let off = zone(t)
     let y = split_time(t, off, false).year
     // The host does not name daylight saving time; it is the larger of the year's two offsets.
@@ -77,7 +79,7 @@ priv fn iso_week(t: Tm) -> (i64, i64) {
 }
 
 /// `strftime` for one conversion, in the C locale.
-priv fn push_date(mut out: std.bytes.Bytes, c: u8, t: Tm, utc: bool, at: i64) {
+priv fn push_date(mut out: std.bytes.Bytes, c: u8, t: Tm, utc: bool, at: i64) needs { Sys } {
     let h12 = if t.hour % 12 == 0 { 12 } else { t.hour % 12 }
     match c {
         'a' => out.push_str_range(nth(DAYS, t.wday), 0, 3),
@@ -113,7 +115,8 @@ priv fn push_date(mut out: std.bytes.Bytes, c: u8, t: Tm, utc: bool, at: i64) {
         'y' => push_padded(mut out, int_floor_mod(t.year, 100), 2, '0'),
         'Y' => out.push_i64(t.year),
         'z' | 'Z' => {
-            // The host does not name time zones, so `%Z` shows a local one by its offset.
+            if c == 'Z' && !utc { let name = Native.zone_name(at); if name != "" { out.push_str(name); return } }
+            // Without C's library `%Z` shows a local one by its offset.
             if c == 'Z' && t.off == 0 { out.push_str(if utc { "GMT" } else { "UTC" }); return }
             out.push_byte(if t.off < 0 { '-' } else { '+' })
             let m = t.off.abs() / 60
@@ -162,6 +165,12 @@ fn Vm.os_time(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     let sec = vm.time_field(v, "sec", 0, 0)?
     let k = vm.str(b"isdst")
     let dst = vm.get(v, k)?
+    let made = Native.mktime([year.to_i32(), mon.to_i32(), day.to_i32(), hour.to_i32(), min.to_i32(), sec.to_i32(), if dst.is_nil() { -1 } else if dst.falsy() { 0 } else { 1 }])
+    if made != std.i64.MIN {
+        if !vm.mode.old { vm.set_time_fields(v.bits, local_time(made)) }
+        return vm.ret(a, Value.int(made))
+    }
+    // What C's library can't do.
     let y = year + 1900 + int_floor_div(mon, 12)
     let t = days_of(y, int_floor_mod(mon, 12) + 1, 1) * 86400 + (day - 1) * 86400 + hour * 3600 + min * 60 + sec
     // The offset depends on the time it yields; the second guess is right except inside a change.

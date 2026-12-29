@@ -578,6 +578,7 @@ fn Vm.read_items(mut vm: Vm, a: Args, i: u64, first: u64) -> u64 needs { Sys } f
         let v = VNIL
         if f.is_num() {
             let n = vm.need_int(a, k)?.to_u64()
+            if n >= 0x7fffffffffffffff { fail vm.error(if vm.mode.binary { "not enough memory" } else { "resulting string too large" }) }
             v = vm.read_count(i, n, mut err)
         } else {
             let s = vm.need_str(a, k)?
@@ -722,5 +723,5 @@ fn Vm.io_next_line(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     if !vm.at(a.base - 1).falsy() { return r }
     if r > 1 { fail vm.error(vm.text(vm.at(a.base).bits.to_u32())) }
     if own { let _ = vm.close_value(a, file) }
-    vm.ret(a, VNIL)
+    if vm.mode.binary && !own { vm.ret(a, VNIL) } else { 0 }
 }

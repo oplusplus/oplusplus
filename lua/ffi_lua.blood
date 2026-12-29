@@ -151,7 +151,7 @@ local function name_of(v) local t = ctype(v) if t then return repr(t) end return
 
 -- Conversions. In `conv` and what follows, `arg` is "2 to 'new'" when the value is that argument of a function.
 
-local store, load, callback, buffer_data
+local store, load, callback
 
 local function bad(what, d, arg)
   local msg = "cannot convert '" .. what .. "' to '" .. repr(d) .. "'"
@@ -214,7 +214,7 @@ local function conv(d, v, cast, arg)
   if tv == "number" then
     if kind == "enum" then r = r.base kind = "num" end
     if kind == "num" then
-      if r.fp then if r.size == 4 then return round(v) elseif r.size > 8 then bad("number", d, arg) end return v + 0.0
+      if r.fp then if r.size == 4 then return round(v) elseif r.size > 8 then bad("number", d, arg) end return v * 1.0
       elseif r.bool then return v ~= 0 end
       if r.size > 8 then bad("number", d, arg) end
       return wrap(r, toint(v, r.pk == I64 and r.unsigned))
@@ -277,7 +277,7 @@ local function conv(d, v, cast, arg)
   elseif tv == "function" then
     if kind == "ptr" and r.child.raw.kind == "func" then local at = callback(r.child.raw, v) if at then return at end end
   elseif tv == "userdata" and kind == "ptr" then
-    local at = buffer_data(v)
+    local at = data(v)
     if at then return at end
   end
   bad(tv, d, arg)
@@ -847,6 +847,8 @@ local function enum(attr)
     if v == 2 ^ 32 then v = 0 end
   until not opt(",") or tok.t == "}"
   check("}")
+  -- With one below 0 the type is `int`, also for those before it.
+  if base == INT then for name, x in next, by do if x > 0x7fffffff then by[name] = x - 0x100000000 end end end
   s.by, s.base, s.size, s.align, s.pk = by, base, 4, 4, base.pk
   return s
 end
@@ -1335,6 +1337,7 @@ end
 function M.__tostring(cd)
   local t = ctype(cd)
   if t == CT then return "ctype<" .. repr(types[data(cd)]) .. ">" end
+  if t.kind == "ref" and data(cd) == 0 then return "cdata<" .. repr(t) .. ">: NULL" end
   local s, x = resolve(cd, t)
   local r = s.raw
   if r.kind == "complex" then
@@ -1552,7 +1555,7 @@ local function invoke(f, at, ...)
     local x
     local function one(i, v)
       local p = params[i]
-      if type(v) == "number" and p.kind == "num" and p.pk == F64 then return v + 0.0 end
+      if type(v) == "number" and p.kind == "num" and p.pk == F64 then return v * 1.0 end
       if p.kind == "ref" then p = ptr(p.child) end
       return conv(p, v, false, i .. " to '" .. (f.name or "?") .. "'")
     end
@@ -1712,7 +1715,10 @@ function create(t, ...)
   end
   local size = r.size
   if not size or kind == "func" or kind == "void" then fail("bad argument #1 to 'new' (size of C type is unknown or too large)") end
-  if kind == "ref" then return ref(t, 0) end
+  if kind == "ref" then
+    if select('#', ...) > 0 then bad(ctype((...)) and repr(ctype((...))) or type((...)) == "number" and "number" or type((...)), t) end
+    return ref(t, 0)
+  end
   local cd = block(t, size)
   local n = select('#', ...)
   if n > 0 then init(t, data(cd), size, n, ...) end
@@ -1750,13 +1756,16 @@ function ffi.sizeof(...)
   local r = t.raw
   if r.vla then
     if type(v) == "cdata" and ctype(v) ~= CT then return size_of_block(v) end
-    return vla_size(r, int_arg("sizeof", 2, count, select('#', ...)))
+    count = int_arg("sizeof", 2, count, select('#', ...))
+    if count < 0 then return nil end
+    return vla_size(r, count)
   end
   return r.size
 end
 function ffi.alignof(v) local t = type_arg("alignof", v) return t.align or t.raw.align or 1 end
 function ffi.offsetof(v, name)
   local r = deref(type_arg("offsetof", v)).raw
+  if type(name) == "number" then return end
   if type(name) ~= "string" then argument(2, "offsetof", "string", name) end
   local f = r.kind == "struct" and r.by and r.by[name]
   if not f or not f.at then return end
@@ -1784,6 +1793,7 @@ function ffi.string(...)
   if select('#', ...) == 0 then fail("bad argument #1 to 'string' (value expected)") end
   if n ~= nil then
     n = int_arg("string", 2, n, 2)
+    if n < 0 then error("string length overflow", 0) end
     return N.string(conv(types.address, v, false, "1 to 'string'"), n)
   end
   local at = conv(types.text, v, false, "1 to 'string'")
@@ -1807,7 +1817,7 @@ function ffi.fill(...)
 end
 ffi.os, ffi.arch = jit.os, jit.arch
 local abis = { ["64bit"] = true, fpu = true, hardfp = true, le = true, gc64 = true, win = windows }
-function ffi.abi(s) if type(s) ~= "string" then argument(1, "abi", "string", s) end return abis[s] or false end
+function ffi.abi(s) if type(s) == "number" then return false elseif type(s) ~= "string" then argument(1, "abi", "string", s) end return abis[s] or false end
 function ffi.metatype(t, mt)
   t = type_arg("metatype", t)
   local r = t.raw
@@ -1963,8 +1973,7 @@ function hooks.bit(op, ...)
   return digits > 16 and rep("0", digits - 16) .. s or sub(s, 17 - digits)
 end
 
-function buffer_data(v) return nil end
-hooks.ref, hooks.set_buffer_data = ref, function(f) buffer_data = f end
+hooks.ref = ref
 
 local function basic_type(kind, size, t) return make(kind, size, size, t) end
 CT = basic_type("ctype", 4, {})

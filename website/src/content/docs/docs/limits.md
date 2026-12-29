@@ -7,7 +7,7 @@ description: What O++ does not do, or does differently from standard Lua.
 - **Memory:** when the system itself runs out, the process ends. Lua can only catch a limit that you set.
 - **Pauses:** the garbage collector works in small steps, but weak tables, finalizers and long texts are still handled in one go. With hundreds of thousands of those, a program can pause for tens of milliseconds.
 - **Address space:** each interpreter reserves about 240 MB of addresses, which is not memory in use. It does not start under a lower `ulimit -v`, unless you [change that](/docs/command-line/#reserve-addresses).
-- **`os.date`:** `%Z` prints an offset instead of a name.
+- **`os.date`:** `%Z` prints an offset instead of a name in the browser.
 
 ## Scripts you don't trust
 

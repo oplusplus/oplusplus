@@ -237,7 +237,7 @@ The x86-64 values are the CPU cycles used by PUC Lua 5.5.1 (`-O2`) or LuaJIT 2.1
 - FreeBSD support is experimental: x86-64 only, and [built from source](https://oplusplus.org/docs/dev/platforms/#freebsd-experimental) with [bellhyve's FreeBSD port of Blood](https://github.com/bellhyve/blood/tree/freebsd).
 - Windows and Intel Macs are new, and only have the command. [What differs there](https://oplusplus.org/docs/dev/platforms/).
 - ARM64 is new too: O++ [works there](https://oplusplus.org/docs/dev/platforms/#arm64) on Linux, Windows and Macs, but was only tested on GitHub's machines.
-- `%Z` in `os.date` prints an offset.
+- `%Z` in `os.date` prints an offset in the browser.
 
 ## License
 

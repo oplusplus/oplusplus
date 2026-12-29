@@ -126,6 +126,7 @@ priv fn trunc(x: f64, unsigned: bool) -> i64 {
     let low = -9223372036854775808
     if x >= -9223372036854775808.0 && x < 9223372036854775808.0 { return x.to_i64() }
     if unsigned && x >= 9223372036854775808.0 && x < 18446744073709551616.0 { return (x - 9223372036854775808.0).to_i64() ^ low }
+    if unsigned && x >= 18446744073709551616.0 && x < 27670116110564327424.0 { return (x - 18446744073709551616.0).to_i64() }
     low
 }
 @overflow(wrap)
@@ -169,7 +170,11 @@ fn Vm.ffi(mut vm: Vm, a: Args, op: u32) -> u64 needs { Sys } fails { Throw } {
             let u = vm.new_udata(UD_CDATA, if v.tag == FLT { v.bits } else { as_whole(v).to_u64() }, ct.to_u32())
             vm.ret(a, u)
         }
-        2 => { let p = vm.place(a, 1)?; vm.ret(a, Value.int(p.to_i64())) }
+        2 => {
+            let v = vm.arg(a, 1)
+            if vm.is_buffer(v) { return vm.ret(a, Value.int((field_of(vm.uds[v.bits].data, BUF_TEXT) + field_of(vm.uds[v.bits].data, BUF_READ)).to_i64())) }
+            if v.tag == UDATA && !vm.is_cdata(v) { return vm.ret(a, VNIL) }
+            let p = vm.place(a, 1)?; vm.ret(a, Value.int(p.to_i64())) }
         3 => { let p = vm.place(a, 1)?; vm.ret(a, Value.float(std.f64.from_bits(p))) }
         4 => { let v = vm.arg(a, 1); vm.ret(a, if vm.is_cdata(v) { Value.obj(TAB, vm.uds[v.bits].meta) } else { VNIL }) }
         5 | 6 => {
@@ -185,6 +190,7 @@ fn Vm.ffi(mut vm: Vm, a: Args, op: u32) -> u64 needs { Sys } fails { Throw } {
         9 => {
             let p = vm.place(a, 1)?
             let n = if vm.arg(a, 2).none_or_nil() { Native.f_strlen(p) } else { vm.need_int(a, 2)?.to_u64() }
+            if n > 0x7fffff00 { fail vm.error("string length overflow") }
             vm.fits(n, vm.x.top)?
             let s = vm.c_string(p, n)
             vm.ret(a, s)

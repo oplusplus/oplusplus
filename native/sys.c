@@ -225,6 +225,36 @@ int64_t opp_s_clock(void) {
 #endif
 }
 
+/* Local time as C has it. */
+static int local(int64_t t, struct tm *x) {
+  time_t at = (time_t)t;
+#ifdef _WIN32
+  return localtime_s(x, &at) == 0;
+#else
+  tzset();
+  return localtime_r(&at, x) != NULL;
+#endif
+}
+int64_t opp_s_zone(int64_t t, int32_t *dst) {
+  struct tm x;
+  if (!local(t, &x)) return 0;
+  *dst = x.tm_isdst > 0;
+#ifdef _WIN32
+  return (int64_t)_mkgmtime64(&x) - t;
+#else
+  return x.tm_gmtoff;
+#endif
+}
+uint64_t opp_s_zone_name(int64_t t, uint8_t *out, size_t n) {
+  struct tm x;
+  return local(t, &x) ? strftime((char *)out, n, "%Z", &x) : 0;
+}
+int64_t opp_s_mktime(const int32_t *f) {
+  struct tm x = { .tm_year = f[0], .tm_mon = f[1], .tm_mday = f[2], .tm_hour = f[3], .tm_min = f[4], .tm_sec = f[5], .tm_isdst = f[6] };
+  time_t t = mktime(&x);
+  return t == (time_t)-1 ? INT64_MIN : (int64_t)t;
+}
+
 /* On Windows Blood's descriptors are not the C library's, so `io.popen` runs the command to its end there. */
 uint64_t opp_s_popen(const char *cmd, int32_t write, int32_t *fd) {
 #ifdef _WIN32

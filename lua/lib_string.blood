@@ -416,7 +416,7 @@ priv fn pad(mut out: std.bytes.Bytes, body: [u8], sp: Spec, zero: bool) {
 
 /// `x` for conversion `c`, but for the padding.
 priv fn push_conv(mut b: std.bytes.Bytes, x: f64, sp: Spec, c: u8) {
-    if x.to_bits() >> 63 == 0 || x.is_nan() { if sp.plus { b.push_byte('+') } else if sp.space { b.push_byte(' ') } }
+    if x.to_bits() >> 63 == 0 { if sp.plus { b.push_byte('+') } else if sp.space { b.push_byte(' ') } }
     let p: u64 = if sp.prec < 0 { 6 } else { sp.prec.to_u64() }
     match c {
         'f' | 'F' => fmt_f(mut b, x, p, sp.alt, c == 'F'),
@@ -511,7 +511,9 @@ fn Vm.format(mut vm: Vm, a: Args) -> std.bytes.Bytes needs { Sys } fails { Throw
         let c = vm.s.view(f.bits)[i]
         i += 1
         match c {
-            'c' => { let v = vm.need_int(a, arg)?; pad(mut out, [(v.to_u64() & 255).to_u8()], sp, false) }
+            'c' => {
+                let v: i64 = if vm.mode.binary { let x = vm.need_num(a, arg)?; if x > -2147483649.0 && x < 2147483648.0 { x.to_i64() } else { 0 } } else { vm.need_int(a, arg)? }
+                pad(mut out, [(v.to_u64() & 255).to_u8()], sp, false) }
             'd' | 'i' => {
                 let v = vm.need_wide(a, arg, false)?
                 if !sp.any { out.push_i64(v) } else if sp.plain() {
@@ -537,7 +539,7 @@ fn Vm.format(mut vm: Vm, a: Args) -> std.bytes.Bytes needs { Sys } fails { Throw
             }
             'a' | 'A' | 'f' | 'F' | 'e' | 'E' | 'g' | 'G' => {
                 let x = vm.need_num(a, arg)?
-                if vm.mode.binary && x.is_nan() { x = std.f64.NAN.abs() }
+                if vm.mode.binary && x.is_nan() { x = std.f64.NAN.abs(); sp.plus = false }
                 if sp.width == 0 { push_conv(mut out, x, sp, c); continue }
                 let b = std.bytes.Bytes.new()
                 push_conv(mut b, x, sp, c)
@@ -609,7 +611,7 @@ priv fn push_digits(mut out: std.bytes.Bytes, v0: u64, base: u64, upper: bool, p
 
 /// `%q`: a form that Lua reads back as the same value.
 fn Vm.push_literal(mut vm: Vm, mut out: std.bytes.Bytes, a: Args, arg: u64) needs { Sys } fails { Throw } {
-    let v = if vm.mode.old { vm.need_str(a, arg)? } else { vm.arg(a, arg) }
+    let v = if vm.mode.binary { let any = vm.need_any(a, arg)?; vm.show(any)? } else if vm.mode.old { vm.need_str(a, arg)? } else { vm.arg(a, arg) }
     match v.tag {
         STR => {
             let s = vm.s.view(v.bits)

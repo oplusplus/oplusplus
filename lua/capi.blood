@@ -262,7 +262,7 @@ fn Vm.c_answer(mut vm: Vm, base: u64, mut r: [u64]) needs { Sys } fails { Throw 
         }
         14 => r[0] = if vm.uds[r[1]].kind == UD_C { vm.uds[r[1]].data } else { 0 },
         15 => r[0] = vm.meta_of(v).to_u64(),
-        16 => { vm.set_meta(v, r[3].to_u32()); if v.tag == TAB || v.tag == UDATA { vm.watch_gc(v, r[3].to_u32()) } }
+        16 => if !vm.is_cdata(v) { vm.set_meta(v, r[3].to_u32()); if v.tag == TAB || v.tag == UDATA { vm.watch_gc(v, r[3].to_u32()) } }
         17 => {
             let f = vm.at(vm.nat)
             let x = if f.tag == FN && r[1] < vm.clos[f.bits].up.len() { vm.own(r[1]) } else { Value { bits: 0, tag: ABSENT } }

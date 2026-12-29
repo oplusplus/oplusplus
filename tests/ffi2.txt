@@ -1,0 +1,23 @@
+2	false	tests/ffi2.lua:6: cannot convert 'number' to 'int &'
+1	cdata<int &>: NULL
+2	false	string length overflow
+2	false	string length overflow
+2	true	nil
+1	false
+0
+2	7	4
+4	-inf	-inf	-inf	-inf
+3	0ULL	9223372036854775808ULL	1048576ULL
+3	-1	true	4294967295
+4	false	4294967295	3	4294967295
+2	hey	121
+1	you
+1	"true" "nil" "1.5"
+3	true 12 x	table: 	"y"
+5	AAB	0	0	0	0
+1	nan| nan|nan|nan|     nan
+3	nil		0
+0
+1	nil
+2	false	not enough memory
+1	ab
