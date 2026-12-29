@@ -69,6 +69,10 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $version = (gh release view --json tagName --jq .tagName).TrimStart('v')
+          # The machines have an old one or none.
+          Install-PSResource Microsoft.WinGet.Client -TrustRepository
+          Repair-WinGetPackageManager -Latest -Force -AllUsers
+          $env:PATH = "$env:LOCALAPPDATA\Microsoft\WindowsApps;$env:PATH"
           winget --version
           winget validate --manifest sums\winget; if ($LASTEXITCODE) { throw 'validate' }
           winget settings --enable LocalManifestFiles
