@@ -513,7 +513,7 @@ fn Vm.format(mut vm: Vm, a: Args) -> std.bytes.Bytes needs { Sys } fails { Throw
         match c {
             'c' => { let v = vm.need_int(a, arg)?; pad(mut out, [(v.to_u64() & 255).to_u8()], sp, false) }
             'd' | 'i' => {
-                let v = vm.need_wide(a, arg)?
+                let v = vm.need_wide(a, arg, false)?
                 if !sp.any { out.push_i64(v) } else if sp.plain() {
                     push_plain(mut out, if v < 0 { 0u64.wrapping_sub(v.to_u64()) } else { v.to_u64() }, 10, false, v < 0, sp)
                 } else {
@@ -524,7 +524,7 @@ fn Vm.format(mut vm: Vm, a: Args) -> std.bytes.Bytes needs { Sys } fails { Throw
                 }
             }
             'u' | 'o' | 'x' | 'X' => {
-                let v = vm.need_wide(a, arg)?.to_u64()
+                let v = vm.need_wide(a, arg, true)?.to_u64()
                 if sp.plain() { push_plain(mut out, v, if c == 'u' { 10 } else if c == 'o' { 8 } else { 16 }, c == 'X', false, sp); continue }
                 let b = std.bytes.Bytes.new()
                 if sp.alt && v != 0 { if c == 'x' { b.push_str("0x") } else if c == 'X' { b.push_str("0X") } }

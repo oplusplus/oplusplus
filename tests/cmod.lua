@@ -39,6 +39,8 @@ show(co(1, 2, 3)) show(co(4, 5)) show(co("last"))
 show(pcall(c.yield, 1)) show(coroutine.wrap(function() return pcall(c.protect, c.yield) end)())
 local function closer(name) return setmetatable({}, { __close = function(_, e) print("close", name, e) end }) end
 show(c.closing(closer("a"), closer("b")))
+show(pcall(c.closing, {}, nil))
+show(c.closing(nil, false))
 show(c.keep("precious " .. 1))
 collectgarbage("generational") show(c.keep("precious " .. 2)) collectgarbage("incremental")
 show(pcall(string.rep)) show(table.unpack(table.pack(c.sum(table.unpack({ 1, 2, 3.5 })))))

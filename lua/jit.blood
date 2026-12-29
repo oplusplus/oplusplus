@@ -4925,6 +4925,14 @@ priv fn Gen.wrote(mut s: Gen, reg: u8) {
     s.j.m(CMPTOB, RDX, reg, T_MARK)
     s.leave(CC_E)
 }
+/// Leaves unless values of this type, STR or INT for all numbers, surely have no `__tostring`. The interpreter's look for one sets the bit.
+priv fn Gen.shown_as_is(mut s: Gen, tag: u32) {
+    if tag != STR { s.j.mi(false, X_CMP, RBX, VM_BASEMETA + tag.to_i64() * 4, 0); s.leave(CC_NE); return }
+    s.j.ldw(RAX, RBX, VM_BASEMETA + STR.to_i64() * 4)
+    s.j.table(RAX)
+    s.j.testb(RAX, T_ABSENT, NO_TOSTRING.to_u8())
+    s.leave(CC_E)
+}
 /// Leaves while the collector does `phase`.
 priv fn Gen.not_in(mut s: Gen, phase: u8) {
     s.j.cmpb(RBX, VM_PHASE, phase.to_u32())
@@ -5385,7 +5393,9 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
     let sure = s.sure[s.pc] != NONE
     let id = if sure { s.sure[s.pc] } else { s.guess(a) }
     let fits = match id {
-        N_SQRT | N_FLOOR | N_CEIL | N_MODF | N_ABS => b == 2 && want == 1,
+        N_SQRT | N_FLOOR | N_CEIL | N_ABS => b == 2 && want == 1,
+        // `return math.modf(x)` gives both results.
+        N_MODF => b == 2 && want == 1 && !tail,
         N_SIN | N_COS | N_TAN | N_ASIN | N_ACOS | N_EXP | N_LOG => b == 2 && want == 1 && s.libm[c_name(id)] != 1,
         N_ATAN => (b == 2 || b == 3) && want == 1 && s.libm[LM_ATAN2] != 1,
         N_RANDOM => b >= 1 && b <= 3 && want == 1,
@@ -5813,6 +5823,7 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
         N_FORMAT => {
             // loop_format of native/ffi.c takes strings and whole numbers, and the simple formats; for others this leaves.
             s.need(a + 1, STR)
+            if b > 2 { s.shown_as_is(INT); if !s.old { s.shown_as_is(STR) } }
             s.pass_k(2, b.to_i64() - 2 + if s.old { 8 } else { 0 })
             for i in 1..b {
                 let r = a + i
@@ -5844,13 +5855,13 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
         N_TOSTRING => {
             let number = s.j.label(); let float = s.j.label(); let go = s.j.label(); let done = s.j.label()
             s.guard(a + 1, STR, number)
+            s.shown_as_is(STR)
             s.get(RAX, a + 1)
             s.j.st(RBP, rb(a), RAX)
             s.tag(a, STR)
             s.j.jmp(done)
             s.j.bind(number)
-            // Numbers can have `__tostring` in the old modes.
-            if s.old { for t in [INT, FLT] { s.j.mi(false, X_CMP, RBX, VM_BASEMETA + t.to_i64() * 4, 0); s.leave(CC_NE) } }
+            s.shown_as_is(INT)
             s.guard(a + 1, INT, float)
             s.pass_k(2, 17 + if s.old { 8 } else { 0 })
             s.j.jmp(go)
@@ -6061,7 +6072,8 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
             s.leave(CC_E)
             s.j.bind(last)
             if b == 3 {
-                // From the middle: `loop_shift` moves what is behind it.
+                // From the middle: `loop_shift` moves what is behind it, which the collector has to know.
+                s.wrote(RAX)
                 s.need(a + 2, INT)
                 s.get(RDX, a + 2)
                 s.j.ri(true, X_SUB, RDX, 1)

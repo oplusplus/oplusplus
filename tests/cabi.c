@@ -38,6 +38,7 @@ int main(void) {
 
   opp_push_table(L); opp_push_integer(L, 1); opp_push_number(L, 0.5); assert(opp_set(L, 1) == 0);
   opp_push_nil(L); opp_push_nil(L); assert(opp_set(L, 1) == -1); /* a nil key */
+  assert(opp_get(L, 1) == -1 && opp_next(L, 1) == -1 && opp_top(L) == 1); /* no key */
   assert(opp_set_global(L, S("cfg")) == 0 && opp_top(L) == 0);
   assert(opp_eval(L, S("return cfg[1]"), S("=t")) == 1 && opp_to_number(L, 1) == 0.5); opp_pop(L, 1);
 
@@ -51,6 +52,9 @@ int main(void) {
   assert(opp_to_integer(L, 1) == 103 && !opp_to_boolean(L, 2) && text_is(L, 3, "two numbers, please")); opp_pop(L, 3);
   assert(opp_eval(L, S("return twice(function(a, b) return add(a, b), collectgarbage() end, 3, 4)"), S("=t")) == 2);
   assert(opp_to_integer(L, 1) == 114); opp_pop(L, 2);
+  /* A script can't change the addresses that a function of the host has. */
+  assert(opp_eval(L, S("local n = 0 for i = 1, 5 do if debug.getupvalue(add, i) or debug.setupvalue(add, i, 1) then n = n + 1 end end return n, add(1, 2)"), S("=t")) == 2);
+  assert(opp_to_integer(L, 1) == 0 && opp_to_integer(L, 2) == 103); opp_pop(L, 2);
   /* An error inside a callback's own call comes out as the callback's error. */
   assert(opp_eval(L, S("return pcall(twice, function() error('deep', 0) end)"), S("=t")) == 2);
   assert(!opp_to_boolean(L, 1) && text_is(L, 2, "deep")); opp_pop(L, 2);

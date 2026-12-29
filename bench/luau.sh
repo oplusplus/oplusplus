@@ -6,7 +6,7 @@
 root=$(cd "$(dirname "$0")/.."; pwd); L=$1 J=$2 B=${3:-$root/out/opp}; d=$root/out/luau-bench; h=658989e5a686c2983fc47bbf28c20a4733aef232
 [ "$(git -C "$d" rev-parse HEAD 2>/dev/null)" = $h ] || { git init -q "$d" && git -C "$d" fetch -q --depth 1 https://github.com/luau-lang/luau $h && git -C "$d" checkout -q FETCH_HEAD || exit 1; }
 cd "$d/bench/tests" || exit; w=$(mktemp -d); trap 'rm -rf "$w"' EXIT; export LUA_INIT=@$root/bench/compat/luau.lua
-time_it() { local m=999999 s e out=$1; shift; for _ in 1 2 3; do s=$(date +%s%N); "$@" > "$out" 2>&1 < /dev/null; e=$((($(date +%s%N) - s) / 1000000)); [ $e -lt $m ] && m=$e; done; echo $m; }
+time_it() { local m=999999 s e out=$1; shift; for _ in 1 2 3; do s=$(date +%s%N); "$@" > "$out" 2>&1 < /dev/null || echo "FAILED: $*" >\&2; e=$((($(date +%s%N) - s) / 1000000)); [ $e -lt $m ] && m=$e; done; echo $m; }
 while read -r f n; do
   b=${f##*/}; [ -z "$ONLY" ] || [[ " $ONLY " = *" $b "* ]] || continue
   l=$(time_it "$w/1" "$L" $f.lua $n); o=$(time_it "$w/2" "$B" $f.lua $n); j=$(time_it "$w/3" "$J" $f.lua $n); m=$(time_it "$w/4" "$B" --luajit $f.lua $n)

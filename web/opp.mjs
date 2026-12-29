@@ -13,8 +13,8 @@ const quoted = b => '"' + b.toString('latin1').replace(/[^ !#-[\]-~]/g, c => '\\
 function job(args) {
   let how = 0, i = 0;
   for (; args[i]?.[0] === '-'; i++) {
-    if (args[i] === '--lua51') how |= 1;
-    else if (args[i] === '--luajit') how |= 2;
+    if (args[i] === '--lua51') how = how & 4 | 1;
+    else if (args[i] === '--luajit') how = how & 4 | 2;
     else if (args[i] === '-joff') how |= 4;
     else if (args[i] === '-m') i++;
   }
@@ -25,7 +25,9 @@ function job(args) {
   for (const p of (process.env.LUA_PATH ?? './?.lua').split(';')) if (p.endsWith('/?.lua') && existsSync(p.slice(0, -6))) for (const f of readdirSync(p.slice(0, -6), { recursive: p !== './?.lua' }))
     if (f.endsWith('.lua')) first += `package.preload[${quoted(Buffer.from(f.slice(0, -4).replaceAll('/', '.').replace(/\.init$/, '')))}] = function(...) return assert((loadstring or load)(${quoted(readFileSync(p.slice(0, -5) + f))}, "@${f}"))(...) end `;
   if (process.env.LUA_INIT?.[0] === '@') first += `assert((loadstring or load)(${quoted(readFileSync(process.env.LUA_INIT.slice(1)))}, "=init"))() `;
-  if (source[0] !== 0x23 && source[0] !== 27) source = Buffer.concat([Buffer.from(first), source]);
+  if (source.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]))) source = source.subarray(3);
+  if (source[0] === 0x23) first += '--'; // `#!/usr/bin/env opp`
+  if (source[0] !== 27) source = Buffer.concat([Buffer.from(first), source]);
   return { source, how, name: ['@' + file, ...rest].join('\0') };
 }
 

@@ -351,8 +351,9 @@ STEP(step_native) {
   }
   case 25: return y == 1 && a->t == INT && a->b < 256 ? give(f, STR, a->b + 1) : 0;
   case 20:
-    if (a->t == STR) return give(f, STR, a->b);
-    if (a->t != INT) return 0;
+    /* `VM_BASEMETA`: a type's metatable. Bit 128 says that it has no `__tostring`. */
+    if (a->t == STR) return PTR(Table, 336)[AT(uint32_t, 580 + STR * 4)].absent & 128 ? give(f, STR, a->b) : 0;
+    if (a->t != INT || AT(uint32_t, 580 + INT * 4)) return 0;
     { Val v = *a; if (!step_join(vm, (uint32_t)(uintptr_t)&v, 1, 0)) return 0; *f = v; return 1; }
   }
   if (a->t - INT > 1) return 0;

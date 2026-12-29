@@ -755,6 +755,8 @@ void lua_setallocf(lua_State *L, lua_Alloc f, void *ud) { (void)L; (void)f; (voi
 void lua_toclose(lua_State *L, int idx) {
   Ctx *c = of(L);
   if (!lua_toboolean(L, idx)) return;
+  if (luaL_getmetafield(L, idx, "__close") == LUA_TNIL) luaL_error(L, "variable '(C temporary)' got a non-closable value");
+  lua_pop(L, 1);
   if (c->ntbc == MAX_TBC) luaL_error(L, "too many slots to close");
   c->tbc[c->ntbc++] = lua_absindex(L, idx) - 1;
 }

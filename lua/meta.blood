@@ -22,13 +22,14 @@ pub fn Vm.set_meta(mut vm: Vm, v: Value, m: u32) {
     }
 }
 
-/// Metamethod `ev` in metatable `m`, remembering the absence of the common ones.
+/// Metamethod `ev` in metatable `m`, remembering the absence of the common ones and, for compiled `tostring`, of `__tostring`.
 @inline
 pub fn Vm.in_meta(mut vm: Vm, m: u32, ev: u64) -> Value {
     if m == 0 { return VNIL }
-    if ev <= M_EQ && vm.t.v[m].absent.to_u32() & (1 << ev.to_u32()) != 0 { return VNIL }
+    let bit: u32 = if ev <= M_EQ { 1 << ev.to_u32() } else if ev == M_TOSTRING { NO_TOSTRING } else { 0 }
+    if vm.t.v[m].absent.to_u32() & bit != 0 { return VNIL }
     let v = vm.t.v[m].get_str(vm.mm[ev].to_u64())
-    if v.tag == NIL && ev <= M_EQ { vm.t.v[m].absent |= (1u32 << ev.to_u32()).to_u8() }
+    if v.tag == NIL { vm.t.v[m].absent |= bit.to_u8() }
     v
 }
 

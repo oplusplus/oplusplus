@@ -289,6 +289,7 @@ priv fn store(mut s: State, t: u64, k: opp.Value, v: opp.Value) -> i32 {
 pub fn opp_get(h: u64, i: i32) -> i32 {
     on(h, |mut s: State| -> i32 {
         let .Some(t) = s.table(i) else { return -1 }
+        if s.vm.gc.pins.len() - s.base < 2 { return -1 }
         let .Some(k) = s.pop() else { return -1 }
         let v = s.vm.t.v[t].get(k)
         s.push(v)
@@ -320,6 +321,7 @@ pub fn opp_len(h: u64, i: i32) -> i64 {
 pub fn opp_next(h: u64, i: i32) -> i32 {
     on(h, |mut s: State| -> i32 {
         let .Some(t) = s.table(i) else { return -1 }
+        if s.vm.gc.pins.len() - s.base < 2 { return -1 }
         let .Some(k) = s.pop() else { return -1 }
         let .Some(pos) = s.vm.t.v[t].pos_after(k) else { return -1 }
         let .Some(at) = s.vm.t.v[t].seek(pos) else { return 0 }

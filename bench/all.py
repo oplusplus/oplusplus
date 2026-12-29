@@ -22,6 +22,7 @@ for name, cwd, f, arg, stdin, compat in jobs:
                 try: p = subprocess.run(cmd.split() + [f, arg], cwd=cwd, env=env, stdin=i, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300); out = (p.returncode, p.stdout)
                 except subprocess.TimeoutExpired: out = "too slow"
                 times[n].append((time.perf_counter() - t) * 1000)
+                if out == "too slow" or out[0]: print("FAILED:", name, n); bad = 1
             if name != "series" and said.setdefault(n.startswith("lua5"), out) != out: print("OUTPUT DIFFERS:", name, n); bad = 1
     line = "%-24s" % name; first = None
     for n, _ in engines:

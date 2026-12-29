@@ -3,6 +3,7 @@
 # Needs blood, clang, make, git and python3. Uses out/opp if it is there, so a PGO build gets tested too.
 # Everything also runs on out/opp-eager, a build that compiles all code to machine code the first time it runs, and
 # whose small area for that is often full. It collects garbage all the time, in tiny steps, and checks each collection.
+set -o pipefail # a program that crashes after its last output has failed
 cd "$(dirname "$0")/.."; root=$PWD; src=$(realpath "${1:?usage: tests/run.sh LUA_SOURCE_DIR}"); bad=0
 export root W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 mkdir -p out; export BLOOD_CPU=$([ "$(uname -m)" = x86_64 ] && echo x86-64-v2 || echo generic)
@@ -21,7 +22,8 @@ one() { # each test gets its own copy, as they write files
 export -f one
 for b in opp opp-eager; do for t in "$W"/src/*.lua; do t=$(basename "$t" .lua); [ $t = heavy ] || echo $b $t; done; done |
   xargs -P 6 -L 1 bash -c 'one "$@"' _ | sort > "$W/results"
-echo "Lua's own tests, twice: $(grep -c ^pass "$W/results") pass"; grep -v ^pass "$W/results" && bad=1
+n=$(grep -c ^pass "$W/results"); echo "Lua's own tests, twice: $n pass"; grep -v ^pass "$W/results" && bad=1
+[ $n = $(($(ls "$W"/src/*.lua | grep -vc /heavy.lua) * 2)) ] || { echo "FAIL: not all of them ran"; bad=1; }
 # What Lua 5.1.5 prints for lua51.lua is in lua51.txt, and for the others in .51.txt files.
 ln -s "$root/out/opp" "$W/lua5.1"
 for b in "out/opp --lua51" "out/opp-eager --lua51" "$W/lua5.1"; do for t in lua51 late late2 old old51; do timeout 60 $b tests/$t.lua 2>&1 | cmp - tests/$t$([ -f tests/$t.51.txt ] && echo .51).txt && echo "Lua 5.1 mode is as Lua 5.1" || { echo "FAIL $t.lua with $b"; bad=1; }; done; done
@@ -38,10 +40,14 @@ for b in out/opp out/opp-eager; do timeout 60 $b --lua51 tests/lists51.lua || { 
 for b in out/opp out/opp-eager; do timeout 60 $b tests/loops.lua 2>&1 | cmp - "$W/want" && echo "hot loops are as in C Lua" || { echo "FAIL loops.lua with $b"; bad=1; }; done
 # What LuaJIT 2.1 prints for it is in loops51.txt.
 for b in out/opp out/opp-eager; do for o in --luajit --lua51; do timeout 60 $b $o tests/loops51.lua 2>&1 | cmp - tests/loops51.txt && echo "hot loops are as in LuaJIT" || { echo "FAIL loops51.lua with $b $o"; bad=1; }; done; done
-for t in ipairs builtins; do "$W/ref/lua" tests/$t.lua > "$W/want" 2>&1 || bad=1
+for t in ipairs builtins counts types; do "$W/ref/lua" tests/$t.lua > "$W/want" 2>&1 || bad=1
 for b in "out/opp" "out/opp -joff" "out/opp-eager"; do timeout 60 $b tests/$t.lua 2>&1 | cmp - "$W/want" && echo "$t is as in C Lua" || { echo "FAIL $t.lua with $b"; bad=1; }; done; done
+TZ=America/New_York "$W/ref/lua" tests/shown.lua > "$W/want" 2>&1 || bad=1
+for b in "out/opp" "out/opp -joff" "out/opp-eager"; do TZ=America/New_York timeout 60 $b tests/shown.lua 2>&1 | cmp - "$W/want" && echo "shown is as in C Lua" || { echo "FAIL shown.lua with $b"; bad=1; }; done
+# A link's name counts for the options too, and what `require` gives may be nothing.
+"$W/luajit" -O3 -jon -e 'assert(jit)' && out/opp -e 'function require() end' -l x -e 'assert(x == nil)' || { echo "FAIL options"; bad=1; }
 # The interpreter alone says what is right: lists that end in nil have another length in LuaJIT.
-for t in returns objects lookups heads order far layouts edges area funcs newlist; do for m in "" --lua51 --luajit; do out/opp $m -joff tests/$t.lua > "$W/want" 2>&1 || bad=1
+for t in returns objects lookups heads order far layouts edges area funcs newlist counts types; do for m in "" --lua51 --luajit; do out/opp $m -joff tests/$t.lua > "$W/want" 2>&1 || bad=1
 for b in out/opp out/opp-eager; do timeout 60 $b $m tests/$t.lua 2>&1 | cmp - "$W/want" && echo "$t are as in the interpreter" || { echo "FAIL $t.lua $m with $b"; bad=1; }; done; done; done
 "$W/ref/lua" tests/numbers.lua > "$W/want" 2>&1 || bad=1
 for b in out/opp out/opp-eager; do timeout 60 $b tests/numbers.lua 2>&1 | cmp - "$W/want" && echo "numbers are as in C Lua" || { echo "FAIL numbers.lua with $b"; bad=1; }; done
@@ -63,7 +69,7 @@ for b in out/opp out/opp-eager; do timeout 60 $b tests/cmod.lua 2>&1 | cmp - "$W
 unset LUA_CPATH
 for b in out/opp out/opp-eager; do for m in "" --lua51 --luajit; do timeout 60 $b $m tests/bytecode.lua || { echo "FAIL bytecode.lua $m with $b"; bad=1; }; done; done
 tests/interrupt.sh out/opp out/opp-eager || bad=1
-for b in out/opp out/opp-eager; do for t in memory gc peak restock; do timeout 60 $b tests/$t.lua || bad=1; done; timeout 60 $b -m 64 tests/limit.lua || bad=1; done
+for b in out/opp out/opp-eager; do for t in memory gc peak restock queue; do timeout 60 $b tests/$t.lua || bad=1; done; timeout 60 $b -m 64 tests/limit.lua || bad=1; done
 # Compiled loops look strings up with a hash of their own, `loop_text`. If it is not that of `hash_bytes`, all is right but 10 times slower.
 cat > "$W/hash.lua" <<'E'
 local text, sub = ("ACGTTGCAAC"):rep(3000), string.sub
