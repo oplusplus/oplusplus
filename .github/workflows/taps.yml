@@ -1,4 +1,4 @@
-# Installs the newest version from our Homebrew tap and Scoop bucket, as people do, and removes it again. By hand after a release, or on a branch `taps-*`.
+# Installs the newest version from our Homebrew tap and Scoop bucket, as people do, and with the WinGet files that tests/taps.sh writes, and removes it again. By hand after a release, or on a branch `taps-*`.
 name: taps
 on:
   push:
@@ -51,4 +51,38 @@ jobs:
           $v = opp -v; $v; if ("$v" -notmatch [regex]::Escape("O++ $version,")) { throw 'version' }
           opp --luajit -e "assert(jit.status()) print(jit.os, jit.arch, require('ffi').sizeof('long'))"; if ($LASTEXITCODE) { throw 'machine code' }
           scoop uninstall oplusplus
+          if (Get-Command opp -ErrorAction SilentlyContinue) { throw 'still there' }
+  winget:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - shell: bash
+        run: |
+          mkdir sums; gh release download --pattern '*.sha256' --dir sums
+          version=$(gh release view --json tagName --jq .tagName); tests/taps.sh "${version#v}" sums; cat sums/winget/*
+      - shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (gh release view --json tagName --jq .tagName).TrimStart('v')
+          # ARM64 machines have none and get the newest, which has to validate without a warning. The other one is older than our files' format and warns about that.
+          $warnings = @('--ignore-warnings')
+          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+            Install-PSResource Microsoft.WinGet.Client -TrustRepository
+            Repair-WinGetPackageManager -Latest -Force -AllUsers
+            $env:PATH = "$env:LOCALAPPDATA\Microsoft\WindowsApps;$env:PATH"; $warnings = @()
+          }
+          winget --version
+          winget validate --manifest sums\winget @warnings; if ($LASTEXITCODE) { throw 'validate' }
+          winget settings --enable LocalManifestFiles
+          winget install --manifest sums\winget --accept-package-agreements --accept-source-agreements --disable-interactivity; if ($LASTEXITCODE) { throw 'install' }
+          $env:PATH = [Environment]::GetEnvironmentVariable('PATH', 'User') + ';' + [Environment]::GetEnvironmentVariable('PATH', 'Machine') + ";$env:PATH"
+          (Get-Command opp).Source
+          $v = opp -v; $v; if ("$v" -notmatch [regex]::Escape("O++ $version,")) { throw 'version' }
+          opp --luajit -e "assert(jit.status()) print(jit.os, jit.arch, require('ffi').sizeof('long'))"; if ($LASTEXITCODE) { throw 'machine code' }
+          winget uninstall --manifest sums\winget --accept-source-agreements --disable-interactivity; if ($LASTEXITCODE) { throw 'uninstall' }
           if (Get-Command opp -ErrorAction SilentlyContinue) { throw 'still there' }
