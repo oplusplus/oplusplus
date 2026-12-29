@@ -425,11 +425,23 @@ pub fn Vm.round(mut vm: Vm, p: u64, pc: u64) -> bool {
     }
     false
 }
+/// A hot loop in frame `fi` cannot be recorded: its function gets code, also if it is never called again. Its loops are ways in.
+fn Vm.code_around(mut vm: Vm, fi: u64) needs { Native } {
+    let f = vm.x.frames[fi]
+    let p = vm.clos[f.cl].proto.to_u64()
+    if vm.hot[p].entry != 0 || vm.hot[p].heat == NEVER_CODE { return }
+    vm.jit_compile(p, f.base.to_u64(), f.cl.to_u64(), true)
+    if vm.hot[p].entry == 0 && !vm.jit.stale { vm.hot[p].heat = NEVER_CODE }
+}
 /// Records the loop at `pc` from here on.
 pub fn Vm.trace_start(mut vm: Vm, pc: u64, fi: u64) needs { Native } {
     if vm.jit.web { let _ = vm.settle() }
     vm.area[ROUNDS + pc % 32] = if vm.jit.web { WEB_ROUNDS } else { MORE_ROUNDS }
-    if vm.traced(pc) || vm.gave_up(pc) || !vm.can_pay() { return }
+    if vm.traced(pc) || !vm.can_pay() { return }
+    if vm.gave_up(pc) {
+        if vm.jit.web { vm.code_around(fi) }
+        return
+    }
     vm.trace_new(pc, fi)
 }
 /// The one of `traces` that way out `i` is from.

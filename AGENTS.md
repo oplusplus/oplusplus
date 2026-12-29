@@ -768,6 +768,9 @@ The playground's module (`web/`). `web/opp.mjs` runs it as `opp`, in Node or in 
 - Other browsers (2026-12-29): Firefox and WebKit pass the same tests, in a container (`out/goal/wasm/br.sh`, `long.sh`, `brbench.sh`). What a program that always makes new functions with `load` found: V8 keeps about 20 KB for each module, so they count for more
   than their code (`PER_MODULE`), and records of dead loops made each recording slower until all code went; Firefox allows 16,000 modules and does not look for unused ones, unless large buffers want room, so a refused module is tried
   twice (`page_add`); WebKit went to 2.8 GB. Such programs gain nothing from code, so each module is dearer the more there were (`Vm.paid`). An engine that refuses new modules just goes on interpreted (`web/test.mjs`).
+- A loop that cannot be recorded gives its function code (`Vm.code_around`), also if that is called only once, as main chunks are. And functions may take 120 KB instead of 60 (`LARGEST`). Both together 1.03x on the average of 57 benchmarks (fannkuch 1.55x, chameneos 1.40x,
+  typeset 1.36x, http 1.21x, basic 1.17x), none below 0.96x. Two names for the same module differ by less than 1% there, but in browsers `http` of Luau's benchmarks fails by itself: its cache asks whether `os.clock` moved.
+  Not tried: `yield` and `resume` without leaving code. `coroutine-ring` and Luau's `sieve` are 0.8x with the compiler for that reason.
 - **Run nothing without a memory limit**: a test runner that did so used up 16 GB.
 
 ## FreeBSD (experimental)
