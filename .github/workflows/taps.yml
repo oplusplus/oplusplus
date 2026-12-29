@@ -26,12 +26,15 @@ jobs:
           gh release download "v$VERSION" -p '*.sha256' -D sums && tests/taps.sh "$VERSION" sums && cat sums/oplusplus.rb
           [ "$RUNNER_OS" = macOS ] || eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
           brew tap-new --no-git local/tap && cp sums/oplusplus.rb "$(brew --repository local/tap)/Formula/"
-          brew audit --strict --formula local/tap/oplusplus && brew style local/tap/oplusplus
-          brew install local/tap/oplusplus && brew test local/tap/oplusplus
+          # With its full name a formula of another tap is trusted by that; `audit` wants it trusted already.
+          brew install local/tap/oplusplus
+          brew test local/tap/oplusplus
+          brew style local/tap/oplusplus
+          brew audit --strict --formula local/tap/oplusplus
           cd /tmp; file "$(brew --prefix)/bin/opp"; opp -v; opp --luajit -e 'assert(jit.status()) print(jit.os, jit.arch, require("ffi").sizeof("long"))'
           cc -O1 $([ "$RUNNER_OS" = macOS ] && echo "-bundle -undefined dynamic_lookup" || echo "-shared -fPIC") -I"$(brew --prefix)/include/opp" "$GITHUB_WORKSPACE/tests/cmod.c" -o cmod.so
           LUA_CPATH="./?.so" opp "$GITHUB_WORKSPACE/tests/cmod.lua" | tail -2
-          brew uninstall oplusplus; ! command -v opp
+          brew uninstall oplusplus; [ ! -e "$(brew --prefix)/bin/opp" ]
   scoop:
     strategy:
       fail-fast: false
