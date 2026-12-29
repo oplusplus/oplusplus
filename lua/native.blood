@@ -149,24 +149,26 @@ pub fn Vm.show(mut vm: Vm, v: Value) -> Value needs { Sys } fails { Throw } {
     // The older versions only look for one of numbers in LuaJIT, and never of strings.
     let bare = vm.mode.old && (v.tag == STR || (v.is_num() && !vm.mode.binary))
     let m = if bare { VNIL } else { vm.metamethod(v, M_TOSTRING) }
+    let what = v
     if !m.is_nil() {
         let r = vm.call1(m, v, VNIL)?
         if r.tag == STR { return r }
         if r.is_num() { return vm.to_str(r) }
         if !vm.mode.binary { fail vm.error("'__tostring' must return a string") }
+        what = r
     }
-    match v.tag {
-        STR => v,
-        INT | FLT => vm.to_str(v),
+    match what.tag {
+        STR => what,
+        INT | FLT => vm.to_str(what),
         NIL => vm.str(b"nil"),
         FALSE => vm.str(b"false"),
         TRUE => vm.str(b"true"),
         _ => {
-            let name = vm.type_of(v)
+            let name = vm.type_of(what)
             vm.buf.clear()
             vm.buf.push_str(name)
             vm.buf.push_str(": ")
-            push_address(mut vm.buf, v)
+            push_address(mut vm.buf, what)
             Value.string(vm.s.intern(vm.buf))
         }
     }

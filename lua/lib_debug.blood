@@ -206,7 +206,7 @@ pub fn Vm.debug(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw
             let hook = if thr == vm.cur { vm.x.hook } else { vm.thrs[thr].x.hook }
             let mask = if thr == vm.cur { vm.x.hmask } else { vm.thrs[thr].x.hmask }
             let count = if thr == vm.cur { vm.x.hcount } else { vm.thrs[thr].x.hcount }
-            if hook.is_nil() { return vm.ret(a, VNIL) }
+            if hook.is_nil() && !vm.mode.old { return vm.ret(a, VNIL) }
             let m = vm.str("${if mask & 1 != 0 { "c" } else { "" }}${if mask & 2 != 0 { "r" } else { "" }}${if mask & 4 != 0 { "l" } else { "" }}")
             vm.ret3(a, hook, m, Value.int(count.to_i64()))
         }
@@ -282,6 +282,8 @@ pub fn Vm.debug(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw
             if m.tag != NIL && m.tag != TAB { fail vm.arg_type_error(a, 2, "nil or table") }
             let v = vm.arg(a, 1)
             let id: u32 = if m.tag == TAB { m.bits.to_u32() } else { 0 }
+            // The metatable of C data is its type. In LuaJIT too this never changes what a piece of C data is.
+            if vm.is_cdata(v) { return vm.ret(a, v) }
             vm.set_meta(v, id)
             if v.tag == TAB || v.tag == UDATA { vm.watch_gc(v, id) }
             vm.ret(a, v)

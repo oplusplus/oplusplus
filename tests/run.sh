@@ -33,7 +33,8 @@ for b in out/opp out/opp-eager; do timeout 60 $b --lua51 tests/bit.lua 2>&1 | cm
 # What LuaJIT 2.1 prints for each is in a .txt file. On ARM64 Linux C's `char` has no sign.
 [ "$(uname -sm)" = "Linux aarch64" ] && arm=.arm64 || arm=
 ln -s "$root/out/opp" "$W/luajit"
-for b in "out/opp --luajit" "out/opp-eager --luajit" "$W/luajit"; do for t in luajit bit ffi cdata callbacks buffer syntax rules nans late late2 old old2; do timeout 60 $b tests/$t.lua 2>&1 | cmp - tests/$t$([ -f tests/$t$arm.txt ] && echo $arm).txt && echo "LuaJIT mode is as LuaJIT" || { echo "FAIL $t.lua with $b"; bad=1; }; done; done
+for b in "out/opp --luajit" "out/opp-eager --luajit" "$W/luajit"; do for t in luajit bit ffi ffi2 cdata callbacks buffer syntax rules nans late late2 old old2; do timeout 60 $b tests/$t.lua 2>&1 | cmp - tests/$t$([ -f tests/$t$arm.txt ] && echo $arm).txt && echo "LuaJIT mode is as LuaJIT" || { echo "FAIL $t.lua with $b"; bad=1; }; done; done
+for b in out/opp out/opp-eager; do timeout 60 $b --luajit tests/decode.lua || bad=1; done
 for b in out/opp out/opp-eager; do timeout 60 $b --luajit tests/carray.lua || { echo "FAIL carray.lua with $b"; bad=1; }; done
 for b in out/opp out/opp-eager; do timeout 60 $b --lua51 tests/lists51.lua || { echo "FAIL lists51.lua with $b"; bad=1; }; done
 "$W/ref/lua" tests/loops.lua > "$W/want" 2>&1 || bad=1
@@ -42,8 +43,8 @@ for b in out/opp out/opp-eager; do timeout 60 $b tests/loops.lua 2>&1 | cmp - "$
 for b in out/opp out/opp-eager; do for o in --luajit --lua51; do timeout 60 $b $o tests/loops51.lua 2>&1 | cmp - tests/loops51.txt && echo "hot loops are as in LuaJIT" || { echo "FAIL loops51.lua with $b $o"; bad=1; }; done; done
 for t in ipairs builtins counts types hold; do "$W/ref/lua" tests/$t.lua > "$W/want" 2>&1 || bad=1
 for b in "out/opp" "out/opp -joff" "out/opp-eager"; do timeout 60 $b tests/$t.lua 2>&1 | cmp - "$W/want" && echo "$t is as in C Lua" || { echo "FAIL $t.lua with $b"; bad=1; }; done; done
-TZ=America/New_York "$W/ref/lua" tests/shown.lua > "$W/want" 2>&1 || bad=1
-for b in "out/opp" "out/opp -joff" "out/opp-eager"; do TZ=America/New_York timeout 60 $b tests/shown.lua 2>&1 | cmp - "$W/want" && echo "shown is as in C Lua" || { echo "FAIL shown.lua with $b"; bad=1; }; done
+for z in America/New_York Europe/Dublin Australia/Lord_Howe; do TZ=$z "$W/ref/lua" tests/shown.lua > "$W/want" 2>&1 || bad=1
+for b in "out/opp" "out/opp -joff" "out/opp-eager"; do TZ=$z timeout 60 $b tests/shown.lua 2>&1 | cmp - "$W/want" && echo "shown is as in C Lua" || { echo "FAIL shown.lua with $b in $z"; bad=1; }; done; done
 # A link's name counts for the options too, and what `require` gives may be nothing.
 "$W/luajit" -O3 -jon -e 'assert(jit)' && out/opp -e 'function require() end' -l x -e 'assert(x == nil)' || { echo "FAIL options"; bad=1; }
 # The interpreter alone says what is right: lists that end in nil have another length in LuaJIT.

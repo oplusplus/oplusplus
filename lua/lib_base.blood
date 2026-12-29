@@ -849,7 +849,9 @@ fn Vm.p_require(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     if list.tag != TAB { fail vm.error("'package.searchers' must be a table") }
     let msg = std.bytes.Bytes.new()
     let i: i64 = 1
-    vm.x.top = a.base + 1
+    // A searcher may replace the list, so it stays on the stack.
+    vm.put(a.base + 1, list)
+    vm.x.top = a.base + 2
     loop {
         let s = vm.t.v[list.bits].get_int(i)
         if s.is_nil() {
@@ -857,7 +859,7 @@ fn Vm.p_require(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
             let all = (move msg).into_str_lossy()
             fail vm.error("module '$mod' not found:$all")
         }
-        let p = a.base + 1
+        let p = a.base + 2
         vm.put(p, s)
         vm.put(p + 1, name)
         vm.x.top = p
@@ -867,11 +869,11 @@ fn Vm.p_require(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
         if f.tag == STR { msg.push_str("\n\t"); msg.push_bytes(vm.bytes(f)) }
         i += 1
     }
-    // The loader is at base + 1 and its extra value after it; keep both while it runs.
-    let f = vm.at(a.base + 1)
-    let extra = vm.at(a.base + 2)
+    // The loader is at base + 2 and its extra value after it; keep both while it runs.
+    let f = vm.at(a.base + 2)
+    let extra = vm.at(a.base + 3)
     // Lua 5.1 modules get only their name, and often pass on all they get to `module`.
-    let p = a.base + 3
+    let p = a.base + 4
     vm.put(p, f)
     vm.put(p + 1, name)
     vm.put(p + 2, extra)

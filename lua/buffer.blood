@@ -117,6 +117,7 @@ fn Vm.buffer(mut vm: Vm, a: Args, op: u32) -> u64 needs { Sys } fails { Throw } 
             let src = std.bytes.Bytes.new()
             src.push_bytes(vm.s.view(s.bits))
             let at: u64 = 0
+            vm.before_decode(src)?
             let v = vm.decode(src, mut at, 0, VNIL, VNIL)?
             if at < src.len() { fail vm.error("left-over data in buffer") }
             return vm.ret(a, v)
@@ -132,6 +133,7 @@ fn Vm.buffer(mut vm: Vm, a: Args, op: u32) -> u64 needs { Sys } fails { Throw } 
                 if v.tag != STR && !v.is_num() && !vm.is_buffer(v) {
                     if vm.metamethod(v, M_TOSTRING).is_nil() { fail vm.arg_type_error(a, k, "string/number/__tostring") }
                     v = vm.show(v)?
+                    vm.put(a.base + k - 1, v)
                 }
                 if v.tag == STR { vm.buffer_add(b, v)? }
                 else if v.is_num() {
@@ -221,6 +223,7 @@ fn Vm.buffer(mut vm: Vm, a: Args, op: u32) -> u64 needs { Sys } fails { Throw } 
             let src = std.bytes.Bytes.new()
             Native.c_bytes(field_of(b, BUF_TEXT) + field_of(b, BUF_READ), buffer_len(b), mut src)
             let at: u64 = 0
+            vm.before_decode(src)?
             let user = vm.uds[me.bits].user.clone()
             let v = vm.decode(src, mut at, 0, user[0], user[1])?
             let _ = Native.b_skip(b, at.to_i64())
@@ -315,6 +318,10 @@ priv fn Vm.entry(mut vm: Vm, dict: Value, i: u64, tag: u32) -> Value fails { Thr
     let v = if dict.tag == TAB { vm.t.v[dict.bits].get_int(i.to_i64() + 1) } else { VNIL }
     if v.tag != tag { let n = i + 1; fail vm.error("cannot deserialize dictionary index $n") }
     v
+}
+/// Loads the FFI if a tag in `src` may need it: that runs Lua code, so not in the middle of `decode`.
+priv fn Vm.before_decode(mut vm: Vm, src: std.bytes.Bytes) needs { Sys } fails { Throw } {
+    for i in 0..src.len() { if src.byte(i) >= 16 && src.byte(i) <= 18 { let _ = vm.ffi_hook("int64")?; return } }
 }
 /// Nothing is collected while this runs, so what it makes needs no place on the stack.
 priv fn Vm.decode(mut vm: Vm, src: std.bytes.Bytes, mut at: u64, depth: u64, dict: Value, metas: Value) -> Value needs { Sys } fails { Throw } {

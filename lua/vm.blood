@@ -36,6 +36,12 @@ pub service Native {
     fn trim();
     /// Microseconds of processor time, or -1 if unknown.
     fn clock() -> i64;
+    /// The offset from UTC in seconds at time `t`, and 1 if that is daylight saving time, 0 if not or -1 if unknown.
+    fn zone(t: i64) -> (i64, i32);
+    /// What the time zone is called at time `t`, or "".
+    fn zone_name(t: i64) -> str;
+    /// C's `mktime` of the year from 1900, month from 0, day, hour, minute, second and `isdst`; the smallest number if it can't.
+    fn mktime(f: [i32]) -> i64;
     /// Starts a shell command: a handle for `pclose`, or 0, and the descriptor to read or write.
     fn popen(cmd: str, write: bool) -> (u64, i32);
     /// Waits for the command; its status as `waitpid` gives it.
@@ -102,6 +108,9 @@ pub layer Native.Off: Native {
     fn free(base: u64) {}
     fn trim() {}
     fn clock() -> i64 { -1 }
+    fn zone(t: i64) -> (i64, i32) { (0, -1) }
+    fn zone_name(t: i64) -> str { "" }
+    fn mktime(f: [i32]) -> i64 { std.i64.MIN }
     fn popen(cmd: str, write: bool) -> (u64, i32) { (0, -1) }
     fn pclose(p: u64) -> i32 { 0 }
     fn watch(mut vm: Vm, on: bool) {}
@@ -1213,10 +1222,13 @@ pub fn Vm.new_thread(mut vm: Vm, f: Value) -> u32 {
     // Slot 0 stays unused, as `nat` 0 means no native.
     x.stk[1] = f
     x.top = 2
-    x.hook = vm.x.hook
-    x.hmask = vm.x.hmask
-    x.hcount = vm.x.hcount
-    x.hleft = vm.x.hcount
+    // Only LuaJIT's hooks are for all coroutines.
+    if vm.mode.binary {
+        x.hook = vm.x.hook
+        x.hmask = vm.x.hmask
+        x.hcount = vm.x.hcount
+        x.hleft = vm.x.hcount
+    }
     vm.t.fresh += 1000
     let th = Thread { x: move x, status: T_NEW, from: 0, err: VNIL, mark: vm.t.born, live: true, idle: false, lends: 0, at: 0, base: 0, epoch: 0, limits: [0; 2] }
     let n = vm.free_thrs.len()

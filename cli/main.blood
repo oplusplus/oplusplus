@@ -120,10 +120,9 @@ priv fn require(mut vm: opp.Vm, prog: str, what: str) -> bool needs { opp.Sys } 
     let global = what.clone()
     let module = what.clone()
     if std.text.contains(what, "=") {
-        let parts = std.text.split(what, "=")
-        global = parts[0].clone()
-        module = parts[1].clone()
-    }
+        global = std.text.split(what, "=")[0].clone()
+        module = std.text.from_utf8_lossy(std.bytes.of_str(what)[global.len() + 1..what.len()])
+    } else if std.text.contains(what, "-") { global = std.text.split(what, "-")[0].clone() }
     let ok = try {
         let f = vm.get_global("require")
         let name = vm.str(module)
@@ -241,7 +240,7 @@ priv fn session(mut vm: opp.Vm, argv: Vec<str>, o: Options) -> bool needs { opp.
         let init = if o.mode.old { Option<str>.None } else { std.sys.Env.var(name) }
         if init is .None { name = "LUA_INIT"; init = std.sys.Env.var(name) }
         if init is .Some(s) {
-            let ok = if std.text.starts_with(s, "@") { run_file(mut vm, prog, s.replace("@", ""), false, false, false) } else { run_text(mut vm, prog, s, "=$name") }
+            let ok = if std.text.starts_with(s, "@") { run_file(mut vm, prog, std.text.from_utf8_lossy(std.bytes.of_str(s)[1..s.len()]), false, false, false) } else { run_text(mut vm, prog, s, "=$name") }
             if !ok { return false }
         }
     }
