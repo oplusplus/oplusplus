@@ -161,6 +161,16 @@ static int dump(lua_State *L) {
 }
 static int yield(lua_State *L) { return lua_yield(L, lua_gettop(L)); }
 static int closing(lua_State *L) { lua_settop(L, 2); lua_toclose(L, 1); lua_toclose(L, 2); lua_closeslot(L, 2); lua_pushliteral(L, "end"); return 1; }
+/* how, two values to close, and what to do after: fails in one of several ways with both pending. */
+static int failing(lua_State *L) {
+  int how = (int)luaL_checkinteger(L, 1);
+  lua_settop(L, 4); lua_toclose(L, 2); lua_pushliteral(L, "between"); lua_toclose(L, 3);
+  if (how == 1) return luaL_error(L, "failed in C");
+  if (how == 2) { lua_pushvalue(L, 4); lua_call(L, 0, 0); }
+  if (how == 3) { lua_closeslot(L, 3); return luaL_error(L, "after one was closed"); }
+  if (how == 4) { lua_settop(L, 1); return luaL_error(L, "after both were closed"); }
+  lua_pushinteger(L, how); return 1;
+}
 static int keep(lua_State *L) { /* a string's address has to stay good while garbage comes and goes */
   const char *s = luaL_checkstring(L, 1);
   int good = 1;
@@ -247,7 +257,7 @@ static int resume(lua_State *L) { /* coroutine.resume */
 static int pointer(lua_State *L) { lua_pushlightuserdata(L, (void *)(uintptr_t)strtoull(luaL_checkstring(L, 1), NULL, 16)); return 1; }
 static const luaL_Reg funcs[] = { {"pointer", pointer}, {"drive", drive}, {"again", again}, {"spare", spare}, {"look", look}, {"resume", resume}, {"values", values}, {"stack", stack}, {"tables", tables}, {"point", point}, {"freed", freed}, {"counter", counter},
   {"protect", protect}, {"fail", fail}, {"depth", depth}, {"load", load}, {"buffers", buffers}, {"refs", refs}, {"who", who}, {"dump", dump},
-  {"yield", yield}, {"closing", closing}, {"keep", keep}, {"sum", sum}, {"later", NULL}, {NULL, NULL} };
+  {"yield", yield}, {"closing", closing}, {"failing", failing}, {"keep", keep}, {"sum", sum}, {"later", NULL}, {NULL, NULL} };
 static const luaL_Reg methods[] = { {"get", p_get}, {"__add", p_add}, {"__gc", p_gc}, {NULL, NULL} };
 int luaopen_cmod(lua_State *L) {
   luaL_newmetatable(L, "cmod.point"); luaL_setfuncs(L, methods, 0); lua_pushvalue(L, -1); lua_setfield(L, -2, "__index");

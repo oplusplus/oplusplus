@@ -234,6 +234,7 @@ pub const N_GETMETATABLE: u32 = 4
 pub const N_NEXT: u32 = 8
 pub const N_PAIRS: u32 = 9
 pub const N_PCALL: u32 = 10
+pub const N_PRINT: u32 = 11
 pub const N_RAWGET: u32 = 15
 pub const N_SELECT: u32 = 17
 pub const N_SETMETATABLE: u32 = 18
@@ -272,6 +273,8 @@ pub const N_TAN: u32 = 61
 pub const N_ASIN: u32 = 62
 pub const N_ACOS: u32 = 63
 pub const N_ATAN: u32 = 64
+/// `math.atan2` of the older modes, where `math.atan` only looks at its first argument.
+pub const N_ATAN2: u32 = 234
 pub const N_TOINT: u32 = 65
 pub const N_MTYPE: u32 = 66
 pub const N_RANDOM: u32 = 68
@@ -389,6 +392,7 @@ pub fn Vm.native(mut vm: Vm, id: u32, a: Args) -> u64 needs { Sys } fails { Thro
             if id >= N_BIT && id < N_BIT + 12 { return vm.bit_op(a, id - N_BIT)? }
             if id >= N_BUF && id < N_BUF + 19 { return vm.buffer(a, id - N_BUF)? }
             if id >= N_JIT && id < N_JIT + 8 { return vm.jit_lib(a, id - N_JIT)? }
+            if id == N_ATAN2 { let y = vm.need_num(a, 1)?; let x = vm.need_num(a, 2)?; return vm.one(a, vm.c_math(LM_ATAN2, y, x)) }
             if id >= N_FFI && id < N_FFI + 30 { return vm.ffi(a, id - N_FFI)? }
             if id >= C_FIRST { return vm.run_c(a, id - C_FIRST)? }
             if id < HOST { fail vm.error("unknown native") }

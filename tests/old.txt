@@ -20,3 +20,7 @@ nil	own	true
 true
 1
 7
+465.2318077 465.2318077 455.1758543 10.05595333 712.1325216
+0.7853981634 0.463647609 0.7853981634
+true	true	true	true	false
+bad argument #2 to 'atan2' (number expected, got no value)

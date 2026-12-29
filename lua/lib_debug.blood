@@ -49,6 +49,17 @@ fn Vm.hidden_env(vm: Vm, f: Value) -> i64 {
     0
 }
 
+/// Upvalue `n` that built-in function `f` has in LuaJIT, of those that programs may look at. `ABSENT` if there is none.
+fn Vm.built_up(mut vm: Vm, f: Value, n: i64) -> Value {
+    if !vm.mode.binary || f.tag != NAT || n < 1 { return Value { tag: ABSENT, bits: 0 } }
+    if f.bits == N_TYPE.to_u64() {
+        let i: i64 = 1
+        for name in std.text.split("nil boolean boolean userdata string upval thread proto function trace cdata table userdata number", " ") { if i == n { return vm.str(name) }; i += 1 }
+    }
+    if n > 1 { return Value { tag: ABSENT, bits: 0 } }
+    match f.bits.to_u32() { N_PRINT => vm.str("tostring"), N_PAIRS => Value.obj(NAT, N_NEXT), 5 => Value.obj(NAT, N_IPAIRS), _ => Value { tag: ABSENT, bits: 0 } }
+}
+
 /// Upvalue `n` of function `f`: its name's id (0 for an unnamed one) and the upvalue.
 fn Vm.find_up(vm: Vm, f: Value, n: i64) -> Option<(u32, u32)> {
     // Those of the program that O++ is in: its addresses, which a script must not change.
@@ -112,7 +123,9 @@ fn Vm.getinfo(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
                 vm.set_field(r, "currentline", Value.int(line))
             }
             'u' => {
-                vm.set_field(r, "nups", Value.int(if func.tag == FN { vm.clos[func.bits].up.len().to_i64() - (if vm.hidden_env(func) != 0 { 1 } else { 0 }) } else { 0 }))
+                let built: i64 = 0
+                while vm.built_up(func, built + 1).tag != ABSENT { built += 1 }
+                vm.set_field(r, "nups", Value.int(if func.tag == FN { vm.clos[func.bits].up.len().to_i64() - (if vm.hidden_env(func) != 0 { 1 } else { 0 }) } else { built }))
                 vm.set_field(r, "nparams", Value.int(if lua { vm.hot[p].params.to_i64() } else { 0 }))
                 vm.set_field(r, "isvararg", Value.bool(!lua || vm.hot[p].flags & F_VARARG != 0))
             }
@@ -231,6 +244,8 @@ pub fn Vm.debug(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw
             if op == 14 { let _ = vm.need_any(a, 3)? }
             let n = vm.need_int(a, 2)?
             let f = vm.need_func(a, 1)?
+            let built = if op == 7 { vm.built_up(f, n) } else { Value { tag: ABSENT, bits: 0 } }
+            if built.tag != ABSENT { let none = vm.str(""); return vm.ret2(a, none, built) }
             let .Some(u) = vm.find_up(f, n) else { return 0 }
             let name = if u.0 != 0 { Value.string(u.0) } else { vm.str(if vm.clos[f.bits].proto >= NATIVE { "" } else { "(no name)" }) }
             if op == 7 { return vm.ret2(a, name, vm.get_up(u.1)) }
@@ -251,7 +266,9 @@ pub fn Vm.debug(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw
         9 => {
             let n = vm.need_int(a, 2)?
             let f = vm.need_func(a, 1)?
-            vm.ret(a, if vm.find_up(f, n) is .Some(u) { Value.obj(LIGHT, u.1) } else { VNIL })
+            if vm.built_up(f, n).tag != ABSENT { return vm.ret(a, Value { tag: LIGHT, bits: (1 << 40) + (f.bits << 8) + n.to_u64() }) }
+            let .Some(u) = vm.find_up(f, n) else { if vm.mode.binary { fail vm.arg_error(2, "index out of range") }; return vm.ret(a, VNIL) }
+            vm.ret(a, Value.obj(LIGHT, u.1))
         }
         10 => {
             let n = vm.opt_int(a, 3, 1)?

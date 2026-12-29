@@ -41,6 +41,14 @@ local function closer(name) return setmetatable({}, { __close = function(_, e) p
 show(c.closing(closer("a"), closer("b")))
 show(pcall(c.closing, {}, nil))
 show(c.closing(nil, false))
+-- An error closes what is pending too, the last one first, and an error while closing takes the place of the one before.
+local function bad(name) return setmetatable({}, { __close = function(_, e) print("close", name, e) error("from " .. name, 0) end }) end
+for how = 1, 5 do show(pcall(c.failing, how, closer("a"), closer("b"), function() error("called", 0) end)) end
+show(pcall(c.failing, 1, closer("a"), bad("b"))) show(pcall(c.failing, 1, bad("a"), bad("b"))) show(pcall(c.failing, 5, closer("a"), bad("b")))
+show(pcall(c.failing, 2, closer("a"), closer("b"), function() return c.failing(1, closer("inner a"), closer("inner b")) end))
+do local ok, e = pcall(function() local x <close> = closer("outer") c.failing(1, closer("a"), closer("b")) end) show(ok, e) end
+for i = 1, 300 do pcall(c.failing, 1, setmetatable({}, { __close = function() collectgarbage("step") end }), nil) end
+show(coroutine.wrap(function() return pcall(c.failing, 1, closer("a"), closer("b")) end)())
 show(c.keep("precious " .. 1))
 collectgarbage("generational") show(c.keep("precious " .. 2)) collectgarbage("incremental")
 show(pcall(string.rep)) show(table.unpack(table.pack(c.sum(table.unpack({ 1, 2, 3.5 })))))

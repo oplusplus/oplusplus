@@ -18,3 +18,17 @@ local ue = {} debug.setfenv(ud, ue) print(debug.getfenv(ud) == ue)
 -- Functions that end with a call of themselves inside a call of themselves.
 local function g(x) if x <= 1 then return 1 end local y = g(x - 1) return g(y) end print(g(12))
 local function tak(x, y, z) if y >= x then return z end return tak(tak(x - 1, y, z), tak(y - 1, z, x), tak(z - 1, x, y)) end print(tak(18, 12, 6))
+-- `math.atan` looks at one argument, `math.atan2` needs two.
+do
+local atan, atan2, n = math.atan, math.atan2, 0
+local function one(y) return atan(y) end local function two(y, x) return atan(y, x) end local function both(y, x) return atan2(y, x) end
+local function tail(y, x) return (atan(y, x)), (atan2(y, x)) end
+local a, b, c, d = 0, 0, 0, 0
+for i = 1, 300 do a = a + one(i) b = b + two(i, 3) c = c + both(i, 3) local p, q = tail(i, 3) d = d + p - q end
+for i = 1, 300 do n = n + math.atan(i, 2) - math.atan2(i, 2) + math.atan2(i, -i) end
+print(("%.10g %.10g %.10g %.10g %.10g"):format(a, b, c, d, n))
+print(("%.10g %.10g %.10g"):format(atan("1", {}), atan2("1", "2"), math.max(atan(1, 5), atan2(1, 5))))
+print(pcall(atan2, 1) == false, pcall(atan2, 1, nil) == false, pcall(atan2) == false, pcall(atan) == false, atan == atan2)
+for i = 1, 100 do pcall(function(y) return atan2(y) end, i) end
+print((select(2, pcall(function() return (atan2(1)) end)):gsub("^.-: ", "")))
+end
