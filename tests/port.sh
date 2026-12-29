@@ -11,6 +11,8 @@ case $(uname) in
 esac
 arch=$(cat out/cross/$os.flags); flags="-O2 $arch -std=gnu11 -Wall"
 for b in opp opp-eager; do clang $flags out/cross/$os-$b.o $c -o out/$b$exe $libs || exit 1; done
+# The names of our own functions, 2 MB. Those that C modules look for stay.
+[ $os != macos ] || strip -x out/opp out/opp-eager || exit 1
 cp -r "$src" "$W/lua"; (cd "$W/lua" && clang -O2 $arch -std=gnu99 $lua $(ls ./*.c | grep -vE '/(onelua|ltests)\.c$') -o "$root/out/lua$exe" $([ $os = macos ] && echo -lm)) || exit 1
 fail() { echo "FAIL $*"; bad=1; }
 [ $os = macos ] || ! grep -aqi 'vcruntime140' out/opp.exe || fail "opp.exe needs vcruntime140.dll"
