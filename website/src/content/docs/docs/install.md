@@ -26,20 +26,20 @@ Both install the command `opp`, for x86-64 and ARM64. `brew upgrade oplusplus` o
 
 | System | File | Needs |
 |---|---|---|
-| **Debian, Ubuntu** | `oplusplus_0.6_amd64.deb` | Debian 12, Ubuntu 22.04 or newer |
-| **Fedora, AlmaLinux** | `oplusplus-0.6-1.x86_64.rpm` | AlmaLinux 9 or newer |
-| **Other Linux** | `opp-0.6-linux-x86_64.tar.xz` | glibc 2.34 or newer |
-| **Linux, ARM64** | `oplusplus_0.6_arm64.deb`, `oplusplus-0.6-1.aarch64.rpm` or `opp-0.6-linux-arm64.tar.xz` | the same |
-| **Windows** | `opp-0.6-windows-x86_64.zip` | Windows 10 or newer |
-| **Windows, ARM64** | `opp-0.6-windows-arm64.zip` | Windows 11 |
-| **Mac with an Apple processor** | `opp-0.6-macos-arm64.tar.xz` | macOS 15 or newer |
-| **Intel Mac** | `opp-0.6-macos-x86_64.tar.xz` | macOS 15 or newer |
+| **Debian, Ubuntu** | `oplusplus_0.6.1_amd64.deb` | Debian 12, Ubuntu 22.04 or newer |
+| **Fedora, AlmaLinux** | `oplusplus-0.6.1-1.x86_64.rpm` | AlmaLinux 9 or newer |
+| **Other Linux** | `opp-0.6.1-linux-x86_64.tar.xz` | glibc 2.34 or newer |
+| **Linux, ARM64** | `oplusplus_0.6.1_arm64.deb`, `oplusplus-0.6.1-1.aarch64.rpm` or `opp-0.6.1-linux-arm64.tar.xz` | the same |
+| **Windows** | `opp-0.6.1-windows-x86_64.zip` | Windows 10 or newer |
+| **Windows, ARM64** | `opp-0.6.1-windows-arm64.zip` | Windows 11 |
+| **Mac with an Apple processor** | `opp-0.6.1-macos-arm64.tar.xz` | macOS 15 or newer |
+| **Intel Mac** | `opp-0.6.1-macos-x86_64.tar.xz` | macOS 15 or newer |
 
 The packages install the command `opp`:
 
 ```sh
-sudo apt install ./oplusplus_0.6_amd64.deb       # Debian, Ubuntu
-sudo dnf install ./oplusplus-0.6-1.x86_64.rpm    # Fedora, AlmaLinux
+sudo apt install ./oplusplus_0.6.1_amd64.deb       # Debian, Ubuntu
+sudo dnf install ./oplusplus-0.6.1-1.x86_64.rpm    # Fedora, AlmaLinux
 ```
 
 `sudo apt remove oplusplus` or `sudo dnf remove oplusplus` removes it again. The packages aren't signed, and don't update themselves yet.
@@ -47,8 +47,8 @@ sudo dnf install ./oplusplus-0.6-1.x86_64.rpm    # Fedora, AlmaLinux
 An archive only has to be unpacked:
 
 ```sh
-tar xf opp-0.6-linux-x86_64.tar.xz
-opp-0.6-linux-x86_64/opp script.lua
+tar xf opp-0.6.1-linux-x86_64.tar.xz
+opp-0.6.1-linux-x86_64/opp script.lua
 ```
 
 All Linux downloads also have the C library, for [C, Python and other languages](/docs/guides/c-and-python/).
@@ -56,7 +56,7 @@ All Linux downloads also have the C library, for [C, Python and other languages]
 The Windows and Mac programs aren't signed, so the system may refuse to start them after a download with a browser. On a Mac, this allows it:
 
 ```sh
-xattr -d com.apple.quarantine opp-0.6-macos-arm64/opp
+xattr -d com.apple.quarantine opp-0.6.1-macos-arm64/opp
 ```
 
 ARM64 is new. All tests pass on GitHub's machines, but nobody has tried it on an ordinary computer yet. If you do, please [tell us](https://github.com/lutvzn/oplusplus/issues) how it went.

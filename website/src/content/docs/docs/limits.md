@@ -17,6 +17,14 @@ O++ is not a sandbox. Run scripts from strangers in a separate process that the 
 - **`ffi` and C modules** can read and write any memory, as in LuaJIT.
 - **Machine code:** a mistake in the compilers could let a script do harm. `-joff` turns them off.
 
+## Mistakes in release 0.6
+
+Release 0.6.1 fixes these, so please update:
+
+- **Lost objects:** `table.remove` from the front or middle of a list with more than about 4,000 elements can make O++ free objects that are still in use. This is in all releases from 0.3 on. `table.sort` can do the same if an `__index` function gives it the elements.
+- **`math.modf`:** once a function is compiled, `return math.modf(x)` gives only the whole part. This is in 0.5 and 0.6.
+- **`os.time`** with `isdst = false` is an hour off in summer.
+
 ## Mistakes in release 0.4
 
 Release 0.4.1 fixes these, so please update:
