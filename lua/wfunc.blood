@@ -730,11 +730,11 @@ pub fn Vm.web_function(mut vm: Vm, mut s: Gen) needs { Native } {
     o.w.end(); o.w.end()
     o.w.get(o.frame); o.w.get(o.pc); o.w.mem(S32, F_PC); o.w.k32(0)
     let code = o.w.module()
-    if vm.jit.used + code.len() > JIT_AREA { vm.jit.stale = code.len() < JIT_AREA / 4; return }
+    if vm.jit.used + code.len() + PER_MODULE > JIT_AREA { vm.jit.stale = code.len() < JIT_AREA / 4; return }
     let at = Native.install(0, 0, code).to_u32()
     if at == 0 { vm.jit.off = true; return }
-    vm.jit.used += code.len()
-    vm.jit.spent += 100 + code.len().to_i64() / 16
+    vm.jit.used += code.len() + PER_MODULE
+    vm.paid(code.len())
     vm.hot[s.proto].misses = if s.guessed { 0 } else { NONE }
     vm.hot[s.proto].entry = at
     for i in begins { if !vm.traced(s.first + i) { vm.jat[s.first + i] = at } }

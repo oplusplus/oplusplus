@@ -19,9 +19,15 @@ onmessage = async ({ data: { module, source, how = 0, name = '', max = MAX, codi
     page_clock_us: () => performance.now() * 1000,
     page_zone: ms => -60 * new Date(ms).getTimezoneOffset(),
     page_add(at, n) {
-      if (!n) { free = 0; return 0; }
+      if (!n) { while (free > first) table.set(--free, null); free = 0; return 0; } // all of them are given back
+      const make = () => new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array(memory.buffer, at >>> 0, Number(n))), { e: { m: memory, t: table } }).exports.f;
       try {
-        const { exports: { f } } = new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array(memory.buffer, at >>> 0, Number(n))), { e: { m: memory, t: table } });
+        let f;
+        try { f = make(); } catch {
+          // Firefox has room for 16,000 modules and does not look for ones that nobody uses, unless there are large buffers to give back.
+          for (let i = 0; i < 4; i++) new ArrayBuffer(1 << 28);
+          f = make();
+        }
         if (!free) free = first;
         if (free === table.length) table.grow(64);
         table.set(free, f);

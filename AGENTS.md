@@ -765,6 +765,9 @@ The playground's module (`web/`). `web/opp.mjs` runs it as `opp`, in Node or in 
   of functions that have none have to count (`Vm.now_called`), as do wrong guesses about numbers (`Vm.guessed_wrong`).
 - Against loops alone in Node: 12 programs with many calls 1.33x (0.90 to 2.9x), fib 5x. Left: coroutines (`yield` and `wrap` go through the interpreter), and loops in functions that have no code.
 - `tests/funcs.lua` tests them. A first version found none of four builds with mistakes: check that a test reaches what it is for. In the older modes 2^53 - 1 is a whole number only if it is written as one.
+- Other browsers (2026-12-29): Firefox and WebKit pass the same tests, in a container (`out/goal/wasm/br.sh`, `long.sh`, `brbench.sh`). What a program that always makes new functions with `load` found: V8 keeps about 20 KB for each module, so they count for more
+  than their code (`PER_MODULE`), and records of dead loops made each recording slower until all code went; Firefox allows 16,000 modules and does not look for unused ones, unless large buffers want room, so a refused module is tried
+  twice (`page_add`); WebKit went to 2.8 GB. Such programs gain nothing from code, so each module is dearer the more there were (`Vm.paid`). An engine that refuses new modules just goes on interpreted (`web/test.mjs`).
 - **Run nothing without a memory limit**: a test runner that did so used up 16 GB.
 
 ## FreeBSD (experimental)
