@@ -381,6 +381,34 @@ pub fn Vm.called(mut vm: Vm, p: u64) -> bool needs { Native } {
     vm.hot[p].heat = 0
     true
 }
+/// What instruction `pc` needs code for now is there: a call from other functions' code, if it is the first of a function. Gives that code or 0.
+pub fn Vm.now_called(mut vm: Vm, pc: u64) -> u32 needs { Sys } {
+    let f = vm.x.frames[vm.x.frames.len() - 1]
+    if f.kind != K_LUA { return 0 }
+    let p = vm.clos[f.cl].proto.to_u64()
+    if p >= NATIVE.to_u64() || pc != vm.hot[p].code.to_u64() || vm.hot[p].entry != 0 { return 0 }
+    vm.jit.calls += 1
+    if vm.jit.calls % SOME_CALLS != 0 || !vm.called(p) { return 0 }
+    vm.jit_compile(p, f.base.to_u64(), f.cl.to_u64(), true)
+    vm.jat[pc]
+}
+/// A function's code left at `pc`, in the middle. If that happens often to arithmetic it was made on wrong guesses about numbers.
+pub fn Vm.guessed_wrong(mut vm: Vm, fi: u64, pc: u64) needs { Sys } {
+    let op = i_op(vm.code[pc])
+    let f = vm.x.frames[fi]
+    if op < OP_ADDI || op > OP_GEI || f.kind != K_LUA { return }
+    let p = vm.clos[f.cl].proto.to_u64()
+    let m = vm.hot[p].misses
+    if vm.hot[p].entry == 0 || m == NONE { return }
+    vm.hot[p].heat += 1
+    if vm.hot[p].heat < WEB_WRONG { return }
+    vm.hot[p].heat = 0
+    vm.hot[p].misses = m - m % ODD_ONE + JIT_MISSES
+    vm.jit_compile(p, f.base.to_u64(), f.cl.to_u64(), false)
+}
+/// One of so many calls out of other code is counted, and so many times a guess may be wrong.
+const SOME_CALLS: u32 = 16
+priv const WEB_WRONG: u32 = 500
 /// Counts a round of the loop at `pc` of function `p`, for which there is no code. Whether to record it now.
 @overflow(wrap)
 pub fn Vm.round(mut vm: Vm, p: u64, pc: u64) -> bool {

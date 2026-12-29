@@ -283,10 +283,12 @@ pub fn Vm.go_on(mut vm: Vm, from0: u64) -> u32 needs { Sys } fails { Throw } {
                 if (m + 1) % ODD_ONE == JIT_MISSES { vm.jit_compile(p, vm.x.frames[fi].base.to_u64(), cl, false); return 0 }
             }
         }
+        if vm.jit.web && pc != from { vm.guessed_wrong(fi, pc) }
         if !vm.step_one(fi)? { return 0 }
         if vm.exit || vm.nat != 0 || vm.x.hmask != 0 || vm.tr.on || vm.jc[JC_STOP] != 0 { return 2 }
         from = vm.x.frames[vm.x.frames.len() - 1].pc.to_u64()
         let at = vm.jat[from]
+        if at == 0 && vm.jit.web { at = vm.now_called(from) }
         if at == 0 { return 3 }
         if vm.settle() { return 2 }
         vm.x.frames.reserve(8)

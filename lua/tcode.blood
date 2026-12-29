@@ -1888,7 +1888,7 @@ priv fn Out.overwrote(mut o: Out, i: u64) {
     for k in i + 1..o.ir.len() { if o.given[k] != 0 && (runs_c(o.ir[i].op) || (o.given[k] == p && o.given[i] != p)) { o.given[k] = 0 } }
 }
 /// Whether machine code can make the frames for that: not the one for a `pcall`.
-priv fn framed(s: Snap) -> bool {
+fn framed(s: Snap) -> bool {
     for l in s.levels { if l.cont == C_PCALL { return false } }
     true
 }

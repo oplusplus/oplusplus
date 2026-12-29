@@ -726,6 +726,19 @@ priv fn Web.put_all(mut o: Web, s: Snap) {
     if s.open == 0 { return }
     o.w.get(o.vm); o.w.get(o.frame); o.w.mem(L64_32, F_BASE); o.w.k64(s.open.to_u64()); o.op(Q_ADD); o.w.mem(S64, VM_TOP)
 }
+/// The frame of a function that the loop has called, after the one `d` bytes from the loop's own, as `Vm.trace_exit` makes it.
+priv fn Web.push_level(mut o: Web, l: Level, d: i64, k: u32) {
+    let to = d + FRAME_SIZE
+    let func = l.base.to_i64() - 1 - l.gap.to_i64()
+    o.w.get(o.frame); o.w.k32(l.pc.to_i64() + 1); o.w.mem(S32, d + F_PC)
+    o.w.get(o.frame); o.w.get(o.frame); o.w.mem(L32, F_BASE); o.w.k32(l.base.to_i64()); o.op(I_ADD); o.w.mem(S32, to + F_BASE)
+    o.w.get(o.frame); o.w.get(o.frame); o.w.mem(L32, F_BASE); o.w.k32(func); o.op(I_ADD); o.w.mem(S32, to)
+    o.w.get(o.frame); o.w.get(o.base); o.w.mem(L32, func * 16); o.w.mem(S32, to + F_CL)
+    o.w.get(o.frame); if l.cont == C_STORE { o.w.get(o.frame); o.w.mem(L32, F_BASE); o.w.k32(l.cdst.to_i64()); o.op(I_ADD) } else { o.w.k32(l.cdst.to_i64()) }; o.w.mem(S32, to + F_CDST)
+    for (at, v) in [(F_KB, k.to_i64()), (F_NVAR, l.n.to_i64()), (F_WANT, l.want.to_i64()), (F_SAVED, 0), (F_NRET, 0), (F_KIND, K_LUA.to_i64() | l.cont.to_i64() << 8 | (if l.tail { FL_TAIL.to_i64() << 16 } else { 0 }) | l.ext.to_i64() << 24)] {
+        o.w.get(o.frame); o.w.k32(v); o.w.mem(S32, to + at)
+    }
+}
 /// Leaves for the engine, which finds `event` in `area[0]`.
 priv fn Web.tell(mut o: Web, event: u64) { o.w.get(o.vm); o.w.k64(event + 1); o.w.mem(S64, VM_AREA); o.w.k32(0); o.op(W_RETURN) }
 /// Counts that way out number `i` was taken: whatever comes before `end` is for when that was often enough.
@@ -856,7 +869,8 @@ pub fn Vm.web_compile(mut vm: Vm, parent: u64, after: u32, sums: Sums, hoped: u3
             if to != 0 { o.w.k32(to.to_i64()); o.op(W_RETURN); continue }
             o.w.get(o.vm); o.w.mem(L32, VM_SIDE); o.w.mem(L32, i.to_i64() * 4); o.go()
             o.count(i); o.tell(2 << 40 | i.to_u64()); o.w.end()
-            o.w.k32(0); o.op(W_RETURN)
+            // The caller's own code, if there is any.
+            o.w.get(o.vm); o.w.mem(L32, VM_JAT); o.w.mem(L32, pc.to_i64() * 4); o.op(W_RETURN)
             continue
         }
         let raw = bare(vm.tr.ir, vm.tr.snaps, snap)
@@ -870,6 +884,23 @@ pub fn Vm.web_compile(mut vm: Vm, parent: u64, after: u32, sums: Sums, hoped: u3
             for r in vm.left_over(snap) { o.save(r, vm.jit.held) }
             o.count(i); o.tell(3 << 40 | id << 16 | snap.to_u64()); o.w.end()
         } else { for r in vm.left_over(snap) { o.save(r, vm.jit.held) } }
+        let n = vm.tr.snaps[snap].levels.len()
+        if n > 0 && !raw && op != IR_LOOP && op != IR_MAKE && op != IR_BOX && framed(vm.tr.snaps[snap]) && !makes(vm.tr.ir, vm.tr.snaps, snap) {
+            // On in the code of the function that it was called in, if there is room for the frames.
+            o.w.get(o.vm); o.w.mem(L32, VM_FRAMES + 8); o.w.k32(n.to_i64()); o.op(I_ADD); o.w.tee(o.q); o.w.get(o.vm); o.w.mem(L32, VM_FRAME_LIMIT); o.op(I_LEU)
+            o.w.get(o.frame); o.w.mem(L32, F_BASE); o.w.k32(vm.tr.snaps[snap].levels[n - 1].base.to_i64()); o.op(I_ADD); o.w.get(o.vm); o.w.mem(L32, VM_STACK_LIMIT); o.op(I_LEU)
+            o.op(I_AND)
+            let _ = o.w.open(W_IF, 0)
+            o.put_all(vm.tr.snaps[snap])
+            for l in 0..n {
+                let one = vm.tr.snaps[snap].levels[l]
+                o.push_level(one, l.to_i64() * FRAME_SIZE, vm.hot[vm.clos[one.cl].proto].k)
+            }
+            o.w.get(o.vm); o.w.get(o.q); o.w.mem(S32, VM_FRAMES + 8)
+            o.w.get(o.frame); o.w.k32(pc.to_i64()); o.w.mem(S32, n.to_i64() * FRAME_SIZE + F_PC)
+            o.w.get(o.vm); o.w.mem(L32, VM_JAT); o.w.mem(L32, pc.to_i64() * 4); o.op(W_RETURN)
+            o.w.end()
+        }
         o.tell(id << 16 | snap.to_u64())
     }
     if o.outs.len() != ways { vm.tr.why = "more ways out"; return }

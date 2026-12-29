@@ -221,12 +221,14 @@ pub struct Jit {
     pub score: [i64; 64]
     /// For `Vm.can_pay`.
     pub since: i64
+    /// Calls in WebAssembly out of functions' code of those that have none.
+    pub calls: u32
     pub rounds: u64
     pub spent: i64
     pub work: i64
 }
 
-pub fn Jit.new() -> Jit { Jit { off: false, web: false, held: 0, math: 0, score: [0; 64], since: 0, rounds: 0, spent: 0, work: 0, used: 0, base: 0, heat: JIT_HEAT, enter: 0, exit: 0, chain: 0, oper_at: 0, place: 0, done: 0, chain_from: 0, resume: 0, special: 0, give: 0, no_eq: 0, close: 0, capture: 0, next: 0, random: 0, tausworthe: 0, paused: false, passes: 0, stale: false, resume_co: 0, packed: false, unpack: 0, pack: 0, modulo: 0, newer: false, loose: false, yield_co: 0, tested: 0, oper: 0, object: 0, t_int: 0, t_flt: 0, arm: false } }
+pub fn Jit.new() -> Jit { Jit { off: false, web: false, held: 0, math: 0, score: [0; 64], since: 0, calls: 0, rounds: 0, spent: 0, work: 0, used: 0, base: 0, heat: JIT_HEAT, enter: 0, exit: 0, chain: 0, oper_at: 0, place: 0, done: 0, chain_from: 0, resume: 0, special: 0, give: 0, no_eq: 0, close: 0, capture: 0, next: 0, random: 0, tausworthe: 0, paused: false, passes: 0, stale: false, resume_co: 0, packed: false, unpack: 0, pack: 0, modulo: 0, newer: false, loose: false, yield_co: 0, tested: 0, oper: 0, object: 0, t_int: 0, t_flt: 0, arm: false } }
 
 /// Whether machine code has to follow Windows' rules for calls.
 priv fn win64(arm: bool) -> bool { !arm && std.os.target() is .Windows }

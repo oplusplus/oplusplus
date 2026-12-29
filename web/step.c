@@ -6,7 +6,7 @@ typedef struct { uint32_t *up; uint64_t n, cap; uint32_t proto; uint8_t mark, li
 typedef struct { Val v; uint32_t idx, thr; uint8_t mark, live, fixed; } Up;
 typedef struct { uint32_t code, ncode, k, nk, entry, heat, misses; uint8_t params, stack, flags; } Hot;
 _Static_assert(sizeof(Val) == 16 && sizeof(Fr) == 44 && sizeof(Up) == 32 && sizeof(Hot) == 32, "as in lua/vm.blood");
-enum { NIL, FALSE, TRUE, INT, FLT, STR, TAB, FN, NAT };
+enum { NIL, FALSE, TRUE, INT, FLT, STR, TAB, FN, NAT, UDATA_TAG };
 #define AT(type, off) (*(type *)(vm + (off)))
 #define PTR(type, off) ((type *)(uintptr_t)AT(uint64_t, off))
 #define STACK PTR(Val, 64)
@@ -101,6 +101,7 @@ STEP(step_set) {
       t->n = (uint32_t)i + 1;
       return 1;
     }
+    if (i == n) return 0;
   } else if (k.t != STR && k.t != TAB && k.t != FN) return 0;
   Node *n = look(t, k.t, k.b);
   if (n && n->vt) { n->vb = v.b; n->vt = (uint8_t)v.t; return 1; }
@@ -176,6 +177,206 @@ STEP(step_next) {
   for (i = 5; i < y + 3; i++) { a[i].b = 0; a[i].t = NIL; }
   return 1;
 }
+/* Closes the variables from slot `from` on, none of which may be one to be closed with a call. */
+static int shut(uint8_t *vm, uint32_t from) {
+  Up *ups = PTR(Up, 312);
+  if (AT(uint64_t, 144) || (PHASE == 1 && NOPEN && ups[OPEN[NOPEN - 1]].idx >= from)) return 0;
+  for (; NOPEN && ups[OPEN[NOPEN - 1]].idx >= from; NOPEN--) { Up *u = ups + OPEN[NOPEN - 1]; u->v = STACK[u->idx]; u->thr = NONE; }
+  return 1;
+}
+STEP(step_close) { (void)y; (void)z; if (!shut(vm, (uint32_t)(V(x) - STACK))) return 0; FRAMES[NFRAMES - 1].flags &= (uint8_t)~8; return 1; }
+/* `...` in `y` registers from `x` on, or all and the top behind them for -1. */
+STEP(step_dots) {
+  Val *to = V(x);
+  Fr *fr = FRAMES + NFRAMES - 1;
+  Val *from = STACK + fr->base - fr->nvar;
+  uint32_t n = y == NONE ? fr->nvar : y;
+  (void)z;
+  if ((uint64_t)(to - STACK) + n > AT(uint64_t, 16)) return 0;
+  for (uint32_t i = 0; i < n; i++) if (i < fr->nvar) to[i] = from[i]; else { to[i].b = 0; to[i].t = NIL; }
+  if (y == NONE) TOP = (uint64_t)(to - STACK) + n;
+  return 1;
+}
+/* The start of a function with `...`: its registers move above the arguments. Gives its code, which goes on at `x`. */
+STEP(step_dots_first) {
+  Fr *fr = FRAMES + NFRAMES - 1;
+  Hot *h = HOT + PTR(Clo, 288)[fr->cl].proto;
+  uint32_t np = h->params, n = fr->nvar, extra = n > np ? n - np : 0, nb = extra ? fr->base + n : fr->base;
+  Val *s = STACK;
+  (void)y; (void)z;
+  if (h->flags & 2 || nb > AT(uint64_t, 16)) return 0;
+  if (extra) for (uint32_t i = 0; i < np; i++) { s[nb + i] = s[fr->base + i]; s[fr->base + i].b = 0; s[fr->base + i].t = NIL; }
+  s[nb + np].b = 0; s[nb + np].t = NIL;
+  fr->base = nb; fr->nvar = extra; fr->pc = x;
+  return h->entry;
+}
+#define CALL_AT (&AT(uint64_t, 688 + 115 * 8))
+#define STRS (&AT(Strs, 4608))
+/* The `y` values from `x` on as one string, in `x`. */
+STEP(step_join) {
+  Val *v = V(x);
+  uint64_t *c = CALL_AT;
+  (void)z;
+  if (y > 5 || PHASE == 2) return 0;
+  /* As in the older versions: larger whole numbers are for the interpreter, which knows how they are written. */
+  c[2] = y | 8;
+  for (uint32_t i = 0; i < y; i++) { if (v[i].t == INT) c[2] |= 16u << i; else if (v[i].t != STR) return 0; c[3 + i] = v[i].b; }
+  c[1] = (uint64_t)((intptr_t)STRS - (intptr_t)c);
+  loop_join(c);
+  if (!c[0]) return 0;
+  v->b = c[0]; v->t = STR;
+  return 1;
+}
+static double number_of(const Val *v) { double d; if (v->t == INT) return (double)(int64_t)v->b; memcpy(&d, &v->b, 8); return d; }
+static uint32_t give(Val *to, uint32_t t, uint64_t b) { to->b = b; to->t = t; return 1; }
+static uint32_t give_f(Val *to, double d) { uint64_t b; memcpy(&b, &d, 8); return give(to, FLT, b); }
+#define NUMBERS (a->t - INT <= 1 && b->t - INT <= 1)
+#define INTS (a->t == INT && b->t == INT)
+#define STEP2(name) static uint32_t name(uint8_t *vm, uint32_t x, uint32_t y, uint32_t z) { Val *a = V(y), *b = V(z), *to = V(x); (void)vm;
+/* What gives a minus zero in the older versions is left to the interpreter, and so is a zero as divisor. */
+STEP2(step_mod)
+  if (INTS) {
+    int64_t p = (int64_t)a->b, q = (int64_t)b->b;
+    if (q <= 0) return 0;
+    if (!((uint64_t)(p | q) >> 32)) return give(to, INT, (uint32_t)p % (uint32_t)q);
+    p %= q;
+    return give(to, INT, (uint64_t)(p < 0 ? p + q : p));
+  }
+  return NUMBERS ? give_f(to, opp_math(12, number_of(a), number_of(b))) : 0;
+}
+STEP2(step_mod_old) if (INTS || !NUMBERS) return step_mod(vm, x, y, z); double p = number_of(a), q = number_of(b); return give_f(to, p - __builtin_floor(p / q) * q); }
+STEP2(step_idiv)
+  if (!INTS || (int64_t)b->b <= 0) return 0;
+  int64_t p = (int64_t)a->b, q = (int64_t)b->b;
+  return give(to, INT, (uint64_t)(p / q - (p % q < 0)));
+}
+STEP2(step_pow) return NUMBERS ? give_f(to, number_of(b) == 2 ? number_of(a) * number_of(a) : opp_math(10, number_of(a), number_of(b))) : 0; }
+STEP2(step_and) return INTS ? give(to, INT, a->b & b->b) : 0; }
+STEP2(step_or) return INTS ? give(to, INT, a->b | b->b) : 0; }
+STEP2(step_xor) return INTS ? give(to, INT, a->b ^ b->b) : 0; }
+STEP2(step_shl) return INTS && b->b < 64 ? give(to, INT, a->b << b->b) : 0; }
+STEP2(step_shr) return INTS && b->b < 64 ? give(to, INT, a->b >> b->b) : 0; }
+STEP2(step_not) (void)b; return a->t == INT ? give(to, INT, ~a->b) : 0; }
+STEP2(step_minus) (void)b; return a->t == FLT ? give(to, FLT, a->b ^ (uint64_t)1 << 63) : a->t == INT && a->b ? give(to, INT, 0 - a->b) : 0; }
+/* Comparisons give 1 for false and 2 for true. `z` = 1 for <=. */
+STEP(step_less) {
+  Val *a = V(x), *b = V(y);
+  if (a->t == STR && b->t == STR) {
+    Ent *p = PTR(Ent, 4608) + a->b, *q = PTR(Ent, 4608) + b->b;
+    uint64_t n = p->len < q->len ? p->len : q->len;
+    int r = n ? memcmp(PTR(uint8_t, 4632) + p->off, PTR(uint8_t, 4632) + q->off, n) : 0;
+    if (!r) r = p->len < q->len ? -1 : p->len > q->len;
+    return 1 + (z ? r <= 0 : r < 0);
+  }
+  if (!NUMBERS) return 0;
+  for (int i = 0; i < 2; i++) { Val *v = i ? b : a; if (v->t == INT && v->b + ((uint64_t)1 << 53) > (uint64_t)1 << 54) return 0; }
+  return 1 + (z ? number_of(a) <= number_of(b) : number_of(a) < number_of(b));
+}
+STEP(step_same) {
+  Val *a = V(x), *b = V(y);
+  (void)z;
+  if (a->t == UDATA_TAG || b->t == UDATA_TAG) return 0;
+  if (NUMBERS && !INTS) return step_less(vm, x, y, 1) == 0 ? 0 : 1 + (number_of(a) == number_of(b));
+  if (a->t != b->t) return 1;
+  if (a->t <= TRUE || a->b == b->b) return 2;
+  if (a->t == TAB && (PTR(Table, 336)[a->b].meta || PTR(Table, 336)[b->b].meta)) return 0;
+  return 1;
+}
+/* The built-in function at `x` with `y` arguments, for `z` results: the plain cases of those that programs call most. */
+STEP(step_native) {
+  Val *f = V(x), *a = f + 1, *b = f + 2;
+  if (f->t != NAT || !y || z > 4) return 0;
+  uint32_t id = (uint32_t)f->b;
+  if (id == 43) {
+    if (y != 2 || z || a->t != TAB) return 0;
+    Val k;
+    Table *t = PTR(Table, 336) + a->b;
+    if (!step_len(vm, (uint32_t)(uintptr_t)&k, (uint32_t)(uintptr_t)a, 0)) return 0;
+    k.b++;
+    return step_set(vm, (uint32_t)(uintptr_t)t, (uint32_t)(uintptr_t)&k, (uint32_t)(uintptr_t)b);
+  }
+  if (id == 9 || id == 5) {
+    if (a->t != TAB || z < 1 || (id == 9 && PTR(Table, 336)[a->b].meta)) return 0;
+    Val t = *a;
+    give(f, NAT, id == 9 ? 8 : 136);
+    if (z > 1) f[1] = t;
+    if (z > 2) give(f + 2, id == 9 ? NIL : INT, 0);
+    if (z > 3) give(f + 3, NIL, 0);
+    return 1;
+  }
+  if (id == 18) {
+    if (y != 2 || z > 1 || a->t != TAB || b->t != TAB) return 0;
+    Table *t = PTR(Table, 336) + a->b;
+    if (t->meta || t->mark == BLACK || !(PTR(Table, 336)[b->b].absent & 4)) return 0;
+    t->meta = (uint32_t)b->b;
+    if (z) *f = *a;
+    return 1;
+  }
+  if (z != 1) return 0;
+  switch (id) {
+  case 21: return a->t < 12 && a->t != UDATA_TAG ? give(f, STR, AT(uint64_t, 688 + (135 + a->t) * 8)) : 0;
+  case 15: return y == 2 && a->t == TAB && !PTR(Table, 336)[a->b].meta ? step_get(vm, x, (uint32_t)(uintptr_t)(PTR(Table, 336) + a->b), (uint32_t)(uintptr_t)b) : 0;
+  case 46: {
+    Val k, v;
+    if (y != 1 || a->t != TAB || !step_len(vm, (uint32_t)(uintptr_t)&k, (uint32_t)(uintptr_t)a, 0) || !k.b) return 0;
+    Table *t = PTR(Table, 336) + a->b;
+    if (k.b > slots(t)) return 0;
+    v = elem(t, k.b - 1);
+    Val nil = { 0, NIL, 0 };
+    if (!step_set(vm, (uint32_t)(uintptr_t)t, (uint32_t)(uintptr_t)&k, (uint32_t)(uintptr_t)&nil)) return 0;
+    *f = v;
+    return 1;
+  }
+  case 24: case 31: case 36: {
+    if (a->t != STR) return 0;
+    Ent *e = PTR(Ent, 4608) + a->b;
+    int64_t len = e->len, i = 1, j = len;
+    if (id == 31) return give(f, INT, (uint64_t)len);
+    if (y > 1) { if (b->t != INT) return 0; i = (int64_t)b->b; }
+    const uint8_t *d = PTR(uint8_t, 4632) + e->off;
+    if (id == 24) return y < 3 && i >= 1 && i <= len ? give(f, INT, d[i - 1]) : 0;
+    if (y > 2) { if (b[1].t != INT) return 0; j = (int64_t)b[1].b; }
+    if (y > 3 || y < 2 || PHASE == 2 || i < -len || j < -len) return 0;
+    if (i < 0) i += len + 1; else if (!i) i = 1;
+    if (j < 0) j += len + 1; else if (j > len) j = len;
+    uint64_t r = text_id(STRS, d + (i > j ? 0 : i - 1), i > j ? 0 : (uint64_t)(j - i + 1));
+    return r ? give(f, STR, r) : 0;
+  }
+  case 25: return y == 1 && a->t == INT && a->b < 256 ? give(f, STR, a->b + 1) : 0;
+  case 20:
+    if (a->t == STR) return give(f, STR, a->b);
+    if (a->t != INT) return 0;
+    { Val v = *a; if (!step_join(vm, (uint32_t)(uintptr_t)&v, 1, 0)) return 0; *f = v; return 1; }
+  }
+  if (a->t - INT > 1) return 0;
+  double d = number_of(a);
+  switch (id) {
+  case 49: return a->t == INT ? give(f, INT, (int64_t)a->b < 0 ? 0 - a->b : a->b) : give(f, FLT, a->b << 1 >> 1);
+  case 50: case 51:
+    if (a->t == INT) return give(f, INT, a->b);
+    d = id == 50 ? __builtin_ceil(d) : __builtin_floor(d);
+    return d > -9007199254740992.0 && d < 9007199254740992.0 ? give(f, INT, (uint64_t)(int64_t)d) : 0;
+  case 52: case 53: {
+    Val m = *a;
+    for (uint32_t i = 2; i <= y; i++) {
+      Val *w = f + i;
+      if (w->t - INT > 1) return 0;
+      if (m.t == INT && w->t == INT) { if (id == 52 ? (int64_t)w->b > (int64_t)m.b : (int64_t)w->b < (int64_t)m.b) m = *w; continue; }
+      /* Which one it is of two zeros, or with a nan, depends on the version. */
+      double p = number_of(&m), q = number_of(w);
+      if (!(p < q) && !(q < p) && (!p || p != p || q != q || w->t != m.t)) return 0;
+      if (w->t != m.t && (p > 0x1p53 || p < -0x1p53 || q > 0x1p53 || q < -0x1p53)) return 0;
+      if (id == 52 ? q > p : q < p) m = *w;
+    }
+    *f = m;
+    return 1;
+  }
+  case 58: return give_f(f, __builtin_sqrt(d));
+  case 59: case 60: case 61: case 62: case 63: return give_f(f, opp_math(id - 59, d, 0));
+  case 57: return give_f(f, opp_math(6, d, 0));
+  }
+  return 0;
+}
 /* The Lua function with code at `v`, if it has room. */
 static Hot *callee(uint8_t *vm, const Val *v) {
   if (v->t != FN) return NULL;
@@ -194,31 +395,11 @@ STEP(step_call) {
   *fr = (Fr){ at, at + 1, h->code, (uint32_t)f->b, h->k, n, (int32_t)y, 0, 0, 0, 0, 0, 0, 0 };
   return h->entry;
 }
-/* The same instead of the running function, with `y` arguments, or -1 for all up to the top. `z`: its variables are closed. 1 if it has no code. */
-STEP(step_tail) {
-  Val *f = V(x), *s = STACK;
-  Fr *fr = FRAMES + NFRAMES - 1;
-  uint32_t n = y == NONE ? (uint32_t)(TOP - (uint64_t)(f - s) - 1) : y;
-  Hot *h = callee(vm, f);
-  if (!h || n > 250 || fr->func + 1 + n > AT(uint64_t, 16)) return 0;
-  if (z) {
-    Up *ups = PTR(Up, 312);
-    if (PHASE == 1 && NOPEN && ups[OPEN[NOPEN - 1]].idx >= fr->base) return 0;
-    for (; NOPEN && ups[OPEN[NOPEN - 1]].idx >= fr->base; NOPEN--) { Up *u = ups + OPEN[NOPEN - 1]; u->v = s[u->idx]; u->thr = NONE; }
-  }
-  Val *to = s + fr->func;
-  for (uint32_t i = 0; i <= n; i++) to[i] = f[i];
-  for (uint32_t i = n; i < h->params; i++) { to[1 + i].b = 0; to[1 + i].t = NIL; }
-  fr->base = fr->func + 1; fr->pc = h->code; fr->cl = (uint32_t)to->b; fr->kb = h->k; fr->nvar = n; fr->flags = 1; fr->ext = 0;
-  if (!fr->cont) fr->cdst = 0;
-  return h->entry ? h->entry : 1;
-}
 /* Returns the `y` values from `x` on, or all up to the top for -1, to a call in Lua code. Gives the code there, or 1. */
 STEP(step_return) {
   Val *v = V(x), *s = STACK;
   Fr *fr = FRAMES + NFRAMES - 1;
-  (void)z;
-  if (fr->cont) return 0;
+  if (fr->cont || (z && !shut(vm, fr->base))) return 0;
   uint32_t n = y == NONE ? (uint32_t)(TOP - (uint64_t)(v - s)) : y;
   Val *to = s + fr->func;
   for (uint32_t i = 0; i < n; i++) to[i] = v[i];
@@ -227,6 +408,22 @@ STEP(step_return) {
   NFRAMES--;
   uint32_t at = PTR(uint32_t, 504)[fr[-1].pc];
   return at ? at : 1;
+}
+/* The same instead of the running function, with `y` arguments, or -1 for all up to the top. `z`: its variables are closed. 1 if it has no code. */
+STEP(step_tail) {
+  Val *f = V(x), *s = STACK;
+  Fr *fr = FRAMES + NFRAMES - 1;
+  uint32_t n = y == NONE ? (uint32_t)(TOP - (uint64_t)(f - s) - 1) : y;
+  if (f->t == NAT && !fr->cont && !z && f->b != 5 && f->b != 9 && step_native(vm, x, n, 1)) return step_return(vm, x, 1, 0);
+  Hot *h = callee(vm, f);
+  if (!h || n > 250 || fr->func + 1 + n > AT(uint64_t, 16)) return 0;
+  if (z && !shut(vm, fr->base)) return 0;
+  Val *to = s + fr->func;
+  for (uint32_t i = 0; i <= n; i++) to[i] = f[i];
+  for (uint32_t i = n; i < h->params; i++) { to[1 + i].b = 0; to[1 + i].t = NIL; }
+  fr->base = fr->func + 1; fr->pc = h->code; fr->cl = (uint32_t)to->b; fr->kb = h->k; fr->nvar = n; fr->flags = 1; fr->ext = 0;
+  if (!fr->cont) fr->cdst = 0;
+  return h->entry ? h->entry : 1;
 }
 /* Where the numbers of the upvalues of the next new closure go, `x` of them. */
 STEP(step_closure) {
@@ -266,6 +463,7 @@ STEP(step_made) {
 typedef uint32_t Whole(uint8_t *, uint32_t, uint32_t, uint32_t);
 /* For numbers from 100 on one of these, else what loops call. */
 uint64_t opp_w_at(uint32_t which) {
-  static Whole *const all[] = { step_get, step_set, step_table, step_list, step_len, step_next, step_method, step_tail, step_return, step_call, step_closure, step_capture, step_made };
+  static Whole *const all[] = { step_get, step_set, step_table, step_list, step_len, step_next, step_method, step_tail, step_return, step_call, step_closure, step_capture, step_made,
+    step_native, step_join, step_dots, step_dots_first, step_close, step_less, step_same, step_mod, step_idiv, step_pow, step_and, step_or, step_xor, step_shl, step_shr, step_not, step_minus, step_mod_old };
   return which < 100 ? opp_b_at(which) : (uint64_t)(uintptr_t)all[which - 100];
 }

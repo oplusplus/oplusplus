@@ -14,7 +14,7 @@ priv struct Fun {
     /// For each register, its local as a whole number and as a float, or 0.
     ints: Vec<u32>, flts: Vec<u32>
     /// Where the functions of web/step.c are in the table, and what lists are like.
-    step: [u32; 13], packed: bool
+    step: [u32; 31], packed: bool
     /// The block to leave by, the loop around all, and the block that ends where each instruction begins, or 0.
     out: u32, top: u32, blocks: Vec<u32>
     /// For each instruction, its place in the table of places to begin, for jumps back.
@@ -189,12 +189,21 @@ priv fn Fun.compare(mut o: Fun, s: Gen, i: u64, a: u64, c: Src, ints: u8, floats
     let _ = o.w.open(W_IF, W_I32)
     o.bits(s, a); o.whole(s, c); o.op(ints)
     o.op(W_ELSE)
-    o.is(s, a, FLT); if c is .Reg(r) { o.is(s, r, FLT); o.op(I_AND) }; o.op(I_EQZ); o.leave()
-    o.float(s, a); match c { .Reg(r) => o.float(s, r), .K(_) => o.num(s, c) }; o.op(floats)
+    o.is(s, a, FLT); if c is .Reg(r) { o.is(s, r, FLT); o.op(I_AND) }
+    if c is .Reg(r) {
+        let _ = o.w.open(W_IF, W_I32)
+        o.float(s, a); o.float(s, r); o.op(floats)
+        o.op(W_ELSE)
+        o.w.get(o.vm); o.reg(a); o.reg(r); o.w.k32(if ints == Q_LES { 1 } else { 0 }); o.asked(18)
+        o.w.end()
+    } else { o.op(I_EQZ); o.leave(); o.float(s, a); o.num(s, c); o.op(floats) }
     o.w.end()
     o.branch(s, i)
 }
+/// Asks function `k` of web/step.c, which gives 1 for no and 2 for yes.
+priv fn Fun.asked(mut o: Fun, k: u64) { o.steps(k); o.w.tee(o.q); o.op(I_EQZ); o.leave(); o.w.get(o.q); o.w.k32(1); o.op(I_SHRU) }
 /// `a` == `c`. Two tables or userdata that are not the same may still be equal: that is for the interpreter, as is a float with a whole number.
+@overflow(wrap)
 priv fn Fun.equal(mut o: Fun, s: Gen, i: u64, a: u64, c: Src) {
     match c {
         .K(k) => {
@@ -203,28 +212,27 @@ priv fn Fun.equal(mut o: Fun, s: Gen, i: u64, a: u64, c: Src) {
             let _ = o.w.open(W_IF, W_I32)
             if k.tag == FLT { o.w.get(o.base); o.w.mem(LF, a.to_i64() * 16); o.w.kf(k.bits); o.op(D_EQ) } else { o.bits(s, a); o.w.k64(k.bits); o.op(Q_EQ) }
             o.op(W_ELSE)
-            if k.tag == INT { o.is(s, a, FLT); o.leave() }
+            let small = k.tag == INT && k.bits + (1 << 53) <= 1 << 54
+            if (k.tag == INT && !small) { o.is(s, a, FLT); o.leave() }
             if k.tag == FLT { o.is(s, a, INT); o.leave() }
             o.is(s, a, UDATA); o.leave()
-            o.w.k32(0)
+            if small { o.is(s, a, FLT); o.w.get(o.base); o.w.mem(LF, a.to_i64() * 16); o.w.kf(k.bits.to_i64().to_f64().to_bits()); o.op(D_EQ); o.op(I_AND) } else { o.w.k32(0) }
             o.w.end()
         }
         .Reg(b) => {
-            o.tag(s, a); o.w.set(o.p); o.tag(s, b); o.w.set(o.q)
-            o.w.get(o.p); o.w.get(o.q); o.op(I_NE)
+            let t = s.fact(a)
+            if t == s.fact(b) && (t == INT || t == FLT) {
+                if t == INT { o.bits(s, a); o.bits(s, b); o.op(Q_EQ) } else { o.float(s, a); o.float(s, b); o.op(D_EQ) }
+                o.branch(s, i)
+                return
+            }
+            // The same thing twice, unless it is a nan.
+            o.tag(s, a); o.w.tee(o.p); o.tag(s, b); o.op(I_EQ); o.w.get(o.p); o.w.k32(FLT.to_i64()); o.op(I_NE); o.op(I_AND)
+            o.bits(s, a); o.bits(s, b); o.op(Q_EQ); o.op(I_AND)
             let _ = o.w.open(W_IF, W_I32)
-            for t in [INT, FLT] { o.w.get(o.p); o.w.k32(t.to_i64()); o.op(I_EQ); o.w.get(o.q); o.w.k32((INT + FLT - t).to_i64()); o.op(I_EQ); o.op(I_AND); o.leave() }
-            for l in [o.p, o.q] { o.w.get(l); o.w.k32(UDATA.to_i64()); o.op(I_EQ); o.leave() }
-            o.w.k32(0)
+            o.w.k32(1)
             o.op(W_ELSE)
-            o.w.get(o.p); o.w.k32(FLT.to_i64()); o.op(I_EQ)
-            let _ = o.w.open(W_IF, W_I32)
-            o.w.get(o.base); o.w.mem(LF, a.to_i64() * 16); o.w.get(o.base); o.w.mem(LF, b.to_i64() * 16); o.op(D_EQ)
-            o.op(W_ELSE)
-            o.bits(s, a); o.bits(s, b); o.op(Q_EQ); o.w.tee(o.q); o.op(I_EQZ)
-            o.w.get(o.p); o.w.k32(TAB.to_i64()); o.op(I_EQ); o.w.get(o.p); o.w.k32(UDATA.to_i64()); o.op(I_EQ); o.op(I_OR); o.op(I_AND); o.leave()
-            o.w.get(o.q)
-            o.w.end()
+            o.w.get(o.vm); o.reg(a); o.reg(b); o.w.k32(0); o.asked(19)
             o.w.end()
         }
     }
@@ -382,7 +390,14 @@ priv fn Fun.call(mut o: Fun, s: Gen, a: u64, b: u64, want: i64) {
         o.w.get(o.q); o.op(W_RETURN)
         return
     }
-    o.is(s, a, FN); o.op(I_EQZ); o.leave()
+    if want >= 0 && b > 1 {
+        let done = o.w.open(W_BLOCK, 0)
+        o.is(s, a, FN); o.w.br_if(done)
+        o.w.get(o.vm); o.reg(a); o.w.k32(b.to_i64() - 1); o.w.k32(want); o.do_step(13)
+        o.after(s, a, want.to_u64())
+        o.goto(s, s.pc + 1)
+        o.w.end()
+    } else { o.is(s, a, FN); o.op(I_EQZ); o.leave() }
     let at = a.to_i64()
     let n = b.to_i64() - 1
     o.w.get(o.slot); o.w.k32(at + 1); o.op(I_ADD); o.w.get(o.vm); o.w.mem(L32, VM_STACK_LIMIT); o.op(I_GTU); o.leave()
@@ -413,6 +428,27 @@ priv fn Fun.call(mut o: Fun, s: Gen, a: u64, b: u64, want: i64) {
     o.new_frame(s, at, n, want, false)
     o.w.get(o.p); o.w.mem(L32, H_ENTRY); o.op(W_RETURN)
 }
+/// The instruction is done, by a function of web/step.c: its `n` results from register `a` on are looked at if their types were guessed.
+priv fn Fun.after(mut o: Fun, s: Gen, a: u64, n: u64) {
+    let next = (s.pc + 1) * s.regs
+    if next >= s.facts.len() { return }
+    let old = o.pc
+    o.w.k32((s.first + s.pc + 1).to_i64()); o.w.set(old)
+    for r in a..a + n {
+        let t = s.facts[next + r]
+        if t >= ANY { continue }
+        o.w.get(o.base); o.w.mem(L32, r.to_i64() * 16 + 8); o.w.k32(t.to_i64()); o.op(I_NE); o.leave()
+        o.load(r, t.to_u32())
+    }
+}
+/// Register `a` = what function `k` of web/step.c makes of register `b` and `c`.
+priv fn Fun.any_arith(mut o: Fun, s: Gen, k: u64, a: u64, b: u64, c: Src, kc: u64) {
+    o.w.get(o.vm); o.reg(a); o.reg(b)
+    match c { .Reg(r) => o.reg(r), .K(v) => if kc == NO_K { o.number(v.bits.to_i64()) } else { o.place_of(s, kc) } }
+    o.do_step(k); o.after(s, a, 1)
+}
+/// The number is not a constant of the function.
+priv const NO_K: u64 = 1 << 32
 /// The number that a call or return gave is where to go on; 1 stands for the interpreter, and all is in the frames already.
 priv fn Fun.go_on(mut o: Fun) {
     o.w.tee(o.q); o.op(I_EQZ); o.leave()
@@ -476,7 +512,7 @@ priv fn Fun.one(mut o: Fun, s: Gen, i: u64) {
         OP_LOADTRUE => o.put_const(s, a, Value { tag: TRUE, bits: 0 }),
         OP_LOADNIL => { if a + b >= 256 { o.stop(); return }; for r in a..a + b + 1 { o.put_const(s, r, VNIL) } }
         OP_GETUPVAL => { o.any_up(i_b(i)); o.w.get(o.p); o.w.mem(L32, 8); o.got(a) }
-        OP_SETUPVAL => { o.wrote(s, .Reg(a)); o.upval(i_b(i)); o.store(s, a, o.p, 0) }
+        OP_SETUPVAL => { o.wrote(s, .Reg(a)); o.any_up(i_b(i)); o.store(s, a, o.p, 0) }
         OP_GETTABUP => {
             o.upval(i_b(i)); o.w.get(o.p); o.w.mem(L32, 8); o.w.k32(TAB.to_i64()); o.op(I_NE); o.leave()
             o.w.get(o.p); o.w.mem(L32, 0); o.table(); o.get_field(s, i_c(i), a)
@@ -513,7 +549,7 @@ priv fn Fun.one(mut o: Fun, s: Gen, i: u64) {
             o.w.get(o.vm); o.reg(a); o.reg(a + 1); o.place_of(s, i_c(i)); o.do_step(6)
             o.w.end()
         }
-        OP_LEN => { o.w.get(o.vm); o.reg(a); o.reg(b); o.w.k32(0); o.do_step(4); o.load(a, INT) }
+        OP_LEN => { o.w.get(o.vm); o.reg(a); o.reg(b); o.w.k32(0); o.do_step(4); o.after(s, a, 1) }
         OP_NEWTABLE => { o.w.get(o.vm); o.reg(a); o.w.k32(i_b(i).to_i64()); o.w.k32(i_c(i).to_i64()); o.do_step(2) }
         OP_SETLIST => { o.w.get(o.vm); o.reg(a); o.w.k32(i_b(i).to_i64()); o.w.k32(i_c32(i).to_i64()); o.do_step(3) }
         OP_CLOSURE => {
@@ -541,6 +577,21 @@ priv fn Fun.one(mut o: Fun, s: Gen, i: u64) {
             o.goto(s, (s.pc.to_i64() + 1 + i_sbx(i)).to_u64())
         }
         OP_TFORCALL => { o.w.get(o.vm); o.reg(a); o.w.k32(i_c(i).to_i64()); o.w.k32(0); o.do_step(5) }
+        OP_CONCAT => { o.w.get(o.vm); o.reg(a); o.w.k32(i_b(i).to_i64()); o.w.k32(0); o.do_step(14); o.after(s, a, 1) }
+        OP_VARARG => { if i_k(i) { o.stop(); return }; o.w.get(o.vm); o.reg(a); o.w.k32(i_c(i).to_i64() - 1); o.w.k32(0); o.do_step(15) }
+        OP_VARARGPREP => { o.w.get(o.vm); o.w.k32((s.first + s.pc + 1).to_i64()); o.w.k32(0); o.w.k32(0); o.steps(16); o.go_on() }
+        OP_CLOSE => { o.w.get(o.vm); o.reg(a); o.w.k32(0); o.w.k32(0); o.do_step(17) }
+        OP_MODK => o.any_arith(s, if s.old { 30 } else { 20 }, a, b, .K(kc), i_c(i)),
+        OP_IDIVK => o.any_arith(s, 21, a, b, .K(kc), i_c(i)),
+        OP_POWK => o.any_arith(s, 22, a, b, .K(kc), i_c(i)),
+        OP_BANDK | OP_BORK | OP_BXORK => o.any_arith(s, 23 + (op - OP_BANDK).to_u64(), a, b, .K(kc), i_c(i)),
+        OP_MOD => o.any_arith(s, if s.old { 30 } else { 20 }, a, b, .Reg(c), 0),
+        OP_IDIV => o.any_arith(s, 21, a, b, .Reg(c), 0),
+        OP_POW => o.any_arith(s, 22, a, b, .Reg(c), 0),
+        OP_BAND | OP_BOR | OP_BXOR => o.any_arith(s, 23 + (op - OP_BAND).to_u64(), a, b, .Reg(c), 0),
+        OP_SHL | OP_SHR => o.any_arith(s, if op == OP_SHL { 26 } else { 27 }, a, b, .Reg(c), 0),
+        OP_BNOT => o.any_arith(s, 28, a, b, .Reg(b), 0),
+        OP_UNM => o.any_arith(s, 29, a, b, .Reg(b), 0),
         OP_ADDI => o.arith(s, ADD, a, b, .K(Value.int(i_sc(i)))),
         OP_ADDK | OP_SUBK | OP_MULK => o.arith(s, op - OP_ADDK + ADD, a, b, .K(kc)),
         OP_ADD | OP_SUB | OP_MUL => o.arith(s, op - OP_ADD + ADD, a, b, .Reg(c)),
@@ -574,7 +625,7 @@ priv fn Fun.one(mut o: Fun, s: Gen, i: u64) {
         OP_CALL => o.call(s, a, i_b(i), i_c(i).to_i64() - 1),
         OP_RETURN0 => o.ret(s, a, 0),
         OP_RETURN1 => o.ret(s, a, 1),
-        OP_RETURN => { let n = i_b(i); if i_k(i) { o.stop(); return }; if n == 0 || n > 9 || a + n >= 256 { o.ret_any(s, a, n.to_i64() - 1); return }; o.ret(s, a, n - 1) }
+        OP_RETURN => { let n = i_b(i); if i_k(i) { o.w.get(o.vm); o.reg(a); o.w.k32(n.to_i64() - 1); o.w.k32(1); o.steps(8); o.go_on(); return }; if n == 0 || n > 9 || a + n >= 256 { o.ret_any(s, a, n.to_i64() - 1); return }; o.ret(s, a, n - 1) }
         OP_FORPREP => {
             for r in a..a + 3 { o.need(s, r, INT) }
             let first = o.int(a); let limit = o.int(a + 1); let step = o.int(a + 2)
@@ -616,10 +667,10 @@ pub fn Vm.web_function(mut vm: Vm, mut s: Gen) needs { Native } {
     let n = s.code.len()
     let regs = s.regs
     s.find_floors()
-    let o = Fun { w: Wasm.new(), vm: 0, frame: 0, base: 0, slot: 0, ups: 0, cl: 0, count: 0, pc: 0, p: 0, q: 0, r: 0, x: 0, y: 0, f: 0, step: [0; 13], packed: vm.jit.packed, ints: Vec.filled<u32>(regs + 260, 0), flts: Vec.filled<u32>(regs + 260, 0), out: 0, top: 0, blocks: Vec.filled<u32>(n + 1, 0), place: Vec.filled<u32>(n + 1, 0) }
+    let o = Fun { w: Wasm.new(), vm: 0, frame: 0, base: 0, slot: 0, ups: 0, cl: 0, count: 0, pc: 0, p: 0, q: 0, r: 0, x: 0, y: 0, f: 0, step: [0; 31], packed: vm.jit.packed, ints: Vec.filled<u32>(regs + 260, 0), flts: Vec.filled<u32>(regs + 260, 0), out: 0, top: 0, blocks: Vec.filled<u32>(n + 1, 0), place: Vec.filled<u32>(n + 1, 0) }
     o.frame = o.w.local(W_I32); o.base = o.w.local(W_I32); o.slot = o.w.local(W_I32); o.ups = o.w.local(W_I32); o.cl = o.w.local(W_I32); o.count = o.w.local(W_I32); o.pc = o.w.local(W_I32)
     o.p = o.w.local(W_I32); o.q = o.w.local(W_I32); o.r = o.w.local(W_I32); o.x = o.w.local(W_I64); o.y = o.w.local(W_I64); o.f = o.w.local(W_F64)
-    for k in 0u32..13 { o.step[k] = Native.b_at(100 + k).to_u32() }
+    for k in 0u32..31 { o.step[k] = Native.b_at(100 + k).to_u32() }
     // Where others jump to, and where the interpreter comes in.
     let aims = Vec.filled<bool>(n + 1, false)
     let ways = Vec.filled<bool>(n + 1, false)
