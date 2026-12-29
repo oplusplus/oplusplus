@@ -45,7 +45,7 @@ $(brew linux-x86_64)
 
   test do
     assert_match "O++ #{version},", shell_output("#{bin}/opp -v")
-    assert_equal "499999500000", shell_output("#{bin}/opp -e 'local s = 0 for i = 1, 999999 do s = s + i end io.write(s)'")
+    assert_equal "500000500000", shell_output("#{bin}/opp -e 's = 0 for i = 1, 1000000 do s = s + i end io.write(s)'")
   end
 end
 E
