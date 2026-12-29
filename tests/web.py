@@ -24,7 +24,7 @@ def one(job):
 # Not here: ffi, callbacks, pointers and cmod (they call C functions), ready, text and lfs (files), limit and memory (options
 # of opp, /proc), interrupt (a page ends its worker).
 MODES = {"": "loops builtins numbers jit calls", "--lua51": "lua51 old51 lists51", "--luajit": "luajit syntax rules nans old2 buffer cdata carray",
-         "--lua51 --luajit": "bit late late2 old loops51", " --lua51 --luajit": "returns objects lookups heads order far layouts edges gc area peak restock bytecode ipairs"}
+         "--lua51 --luajit": "bit late late2 old loops51", " --lua51 --luajit": "returns objects lookups heads order far layouts edges funcs gc area peak restock bytecode ipairs"}
 # Lines that may differ from OPP: C's sin, tan, log and pow round the last bit in another way, and there is no shell and no
 # profiler.
 MAY = {"loops": 1, "numbers": 4, "lua51": 1, "late": 1, "late2": 1, "rules": 1}

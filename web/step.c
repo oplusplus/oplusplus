@@ -51,10 +51,17 @@ static Node *look(const Table *t, uint32_t tag, uint64_t b) {
     if (n->next == NONE) return NULL;
   }
 }
+/* A key that is a float but whole is that whole number. */
+static Val key(const Val *v) {
+  double d;
+  if (v->t != FLT) return *v;
+  memcpy(&d, &v->b, 8);
+  return d > -0x1p53 && d < 0x1p53 && d == (double)(int64_t)d ? (Val){ (uint64_t)(int64_t)d, INT, 0 } : *v;
+}
 /* `x` = what table `y` has for the key at `z`, or the tables that its `__index` leads to. */
 STEP(step_get) {
   Table *t = (Table *)(uintptr_t)y, *tabs = PTR(Table, 336);
-  Val k = *V(z), *to = V(x);
+  Val k = key(V(z)), *to = V(x);
   if (k.t != INT && k.t != STR && k.t != TAB && k.t != FN) return 0;
   for (int i = 0; i < 20; i++) {
     if (k.t == INT && k.b - 1 < slots(t)) {
@@ -81,7 +88,7 @@ STEP(step_method) {
 /* Table `x` gets the value at `z` for the key at `y`. */
 STEP(step_set) {
   Table *t = (Table *)(uintptr_t)x;
-  Val k = *V(y), v = *V(z);
+  Val k = key(V(y)), v = *V(z);
   if (t->mark == BLACK || wide(t, &v)) return 0;
   if (k.t == INT) {
     uint64_t i = k.b - 1, n = slots(t);
@@ -362,11 +369,10 @@ STEP(step_native) {
       Val *w = f + i;
       if (w->t - INT > 1) return 0;
       if (m.t == INT && w->t == INT) { if (id == 52 ? (int64_t)w->b > (int64_t)m.b : (int64_t)w->b < (int64_t)m.b) m = *w; continue; }
-      /* Which one it is of two zeros, or with a nan, depends on the version. */
       double p = number_of(&m), q = number_of(w);
-      if (!(p < q) && !(q < p) && (!p || p != p || q != q || w->t != m.t)) return 0;
       if (w->t != m.t && (p > 0x1p53 || p < -0x1p53 || q > 0x1p53 || q < -0x1p53)) return 0;
-      if (id == 52 ? q > p : q < p) m = *w;
+      /* As `Vm.in_place`: which one it is of two that are equal, or with a nan, depends on the version. */
+      if (AT(uint64_t, 688 + 112 * 8) ? !(id == 52 ? q < p : p < q) : id == 52 ? p < q : q < p) m = *w;
     }
     *f = m;
     return 1;

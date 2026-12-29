@@ -407,7 +407,7 @@ pub fn Vm.guessed_wrong(mut vm: Vm, fi: u64, pc: u64) needs { Sys } {
     vm.jit_compile(p, f.base.to_u64(), f.cl.to_u64(), false)
 }
 /// One of so many calls out of other code is counted, and so many times a guess may be wrong.
-const SOME_CALLS: u32 = 16
+priv const SOME_CALLS: u32 = 16
 priv const WEB_WRONG: u32 = 500
 /// Counts a round of the loop at `pc` of function `p`, for which there is no code. Whether to record it now.
 @overflow(wrap)

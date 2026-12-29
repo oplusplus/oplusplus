@@ -670,6 +670,8 @@ pub fn Vm.web_function(mut vm: Vm, mut s: Gen) needs { Native } {
     let o = Fun { w: Wasm.new(), vm: 0, frame: 0, base: 0, slot: 0, ups: 0, cl: 0, count: 0, pc: 0, p: 0, q: 0, r: 0, x: 0, y: 0, f: 0, step: [0; 31], packed: vm.jit.packed, ints: Vec.filled<u32>(regs + 260, 0), flts: Vec.filled<u32>(regs + 260, 0), out: 0, top: 0, blocks: Vec.filled<u32>(n + 1, 0), place: Vec.filled<u32>(n + 1, 0) }
     o.frame = o.w.local(W_I32); o.base = o.w.local(W_I32); o.slot = o.w.local(W_I32); o.ups = o.w.local(W_I32); o.cl = o.w.local(W_I32); o.count = o.w.local(W_I32); o.pc = o.w.local(W_I32)
     o.p = o.w.local(W_I32); o.q = o.w.local(W_I32); o.r = o.w.local(W_I32); o.x = o.w.local(W_I64); o.y = o.w.local(W_I64); o.f = o.w.local(W_F64)
+    // For `max` and `min` in `web/step.c`.
+    vm.area[112] = if vm.mode.binary { 1 } else { 0 }
     for k in 0u32..31 { o.step[k] = Native.b_at(100 + k).to_u32() }
     // Where others jump to, and where the interpreter comes in.
     let aims = Vec.filled<bool>(n + 1, false)
