@@ -1,37 +1,33 @@
-# Installs a published release with Homebrew and Scoop, as people would, and removes it again. By hand after a release, or on a branch `taps-*`.
+# Installs the newest version from our Homebrew tap and Scoop bucket, as people do, and removes it again. By hand after a release, or on a branch `taps-*`.
 name: taps
 on:
   push:
     branches: ["taps-*"]
   workflow_dispatch:
-    inputs:
-      version: { description: A published version, required: true }
 permissions:
   contents: read
 env:
-  VERSION: ${{ inputs.version || '0.5' }}
   GH_TOKEN: ${{ github.token }}
 jobs:
   homebrew:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel, ubuntu-24.04]
+        os: [macos-15, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm]
+        name: [oplusplus, opp]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env: { HOMEBREW_NO_AUTO_UPDATE: 1 }
     steps:
       - uses: actions/checkout@v4
       - run: |
-          gh release download "v$VERSION" -p '*.sha256' -D sums && tests/taps.sh "$VERSION" sums && cat sums/oplusplus.rb
-          [ "$RUNNER_OS" = macOS ] || eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
-          brew tap-new --no-git local/tap && cp sums/oplusplus.rb "$(brew --repository local/tap)/Formula/"
-          # With its full name a formula of another tap is trusted by that; `audit` wants it trusted already.
-          brew install local/tap/oplusplus
-          brew test local/tap/oplusplus
-          brew style local/tap/oplusplus
-          brew audit --strict --formula local/tap/oplusplus
-          cd /tmp; file "$(brew --prefix)/bin/opp"; opp -v; opp --luajit -e 'assert(jit.status()) print(jit.os, jit.arch, require("ffi").sizeof("long"))'
+          [ "$RUNNER_OS" = macOS ] || { command -v /home/linuxbrew/.linuxbrew/bin/brew || NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"; eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"; }
+          version=$(gh release view --json tagName --jq .tagName); version=${version#v}
+          brew install lutvzn/tap/${{ matrix.name }}
+          brew test lutvzn/tap/oplusplus
+          brew style lutvzn/tap/oplusplus
+          brew audit --strict --formula lutvzn/tap/oplusplus
+          cd /tmp; opp -v | grep -F "O++ $version,"; opp --luajit -e 'assert(jit.status()) print(jit.os, jit.arch, require("ffi").sizeof("long"))'
           cc -O1 $([ "$RUNNER_OS" = macOS ] && echo "-bundle -undefined dynamic_lookup" || echo "-shared -fPIC") -I"$(brew --prefix)/include/opp" "$GITHUB_WORKSPACE/tests/cmod.c" -o cmod.so
           LUA_CPATH="./?.so" opp "$GITHUB_WORKSPACE/tests/cmod.lua" | tail -2
           brew uninstall oplusplus; [ ! -e "$(brew --prefix)/bin/opp" ]
@@ -44,16 +40,16 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - shell: bash
-        run: gh release download "v$VERSION" -p '*.sha256' -D sums && tests/taps.sh "$VERSION" sums && cat sums/oplusplus.json
       - shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $version = (gh release view --json tagName --jq .tagName).TrimStart('v')
           Invoke-RestMethod https://get.scoop.sh -OutFile install.ps1
           ./install.ps1 -RunAsAdmin
           $env:PATH = "$HOME\scoop\shims;$env:PATH"
-          scoop install "$PWD\sums\oplusplus.json"
-          $v = opp -v; $v; if ("$v" -notmatch [regex]::Escape("O++ $env:VERSION,")) { throw 'version' }
+          scoop bucket add oplusplus https://github.com/lutvzn/scoop-bucket
+          scoop install oplusplus/oplusplus
+          $v = opp -v; $v; if ("$v" -notmatch [regex]::Escape("O++ $version,")) { throw 'version' }
           opp --luajit -e "assert(jit.status()) print(jit.os, jit.arch, require('ffi').sizeof('long'))"; if ($LASTEXITCODE) { throw 'machine code' }
           scoop uninstall oplusplus
           if (Get-Command opp -ErrorAction SilentlyContinue) { throw 'still there' }
