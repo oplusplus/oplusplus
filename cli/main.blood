@@ -12,6 +12,9 @@ priv struct Options { script: u64, bad: bool, i: bool, v: bool, e: bool, no_env:
 
 priv fn read_options(argv: Vec<str>) -> Options {
     let o = Options { script: 0, bad: false, i: false, v: false, e: false, no_env: false, exec: false, memory: 0, reserve: opp.usual_reserve(), mode: opp.LUA55 }
+    // A link with such a name stands in for that program.
+    let parts = std.text.split(argv[0], "/")
+    o.mode = opp.mode_for(parts[parts.len() - 1])
     let i: u64 = 1
     while i < argv.len() {
         let a = std.bytes.of_str(argv[i])
@@ -125,7 +128,7 @@ priv fn require(mut vm: opp.Vm, prog: str, what: str) -> bool needs { opp.Sys } 
         let f = vm.get_global("require")
         let name = vm.str(module)
         let r = call(mut vm, f, [name])?
-        vm.set_global(global, r[0])
+        vm.set_global(global, if r.len() > 0 { r[0] } else { opp.VNIL })
         true
     } catch { opp.Throw { .. } => false }
     if ok { true } else { report(mut vm, prog) }
@@ -196,6 +199,7 @@ priv fn command(mut vm: opp.Vm, prog: str, module: str, name: str, args: Vec<str
         let f = vm.get_global("require")
         let m = vm.str(module)
         let r = call(mut vm, f, [m])?
+        if r.len() == 0 || r[0].tag != opp.TAB { fail vm.throw_str("module '$module' is no table") }
         let list: Vec<opp.Value> = []
         for a in args { list.push(vm.str(a)) }
         let _ = call(mut vm, vm.field(r[0].bits, name), list)?
@@ -285,9 +289,6 @@ pub fn main() -> u8 needs { std.sys.Host } {
         for a in std.os.args() { argv.push(a.clone()) }
         let o = read_options(argv)
         let prog = argv[0]
-        // A link with such a name stands in for that program.
-        let parts = std.text.split(prog, "/")
-        if !o.mode.old { o.mode = opp.mode_for(parts[parts.len() - 1]) }
         if o.bad {
             let a = argv[o.script]
             let need = std.text.starts_with(a, "-e") || std.text.starts_with(a, "-l") || a == "-m" || a == "--res"

@@ -392,8 +392,9 @@ fn Vm.exit_result(mut vm: Vm, a: Args, i: u64) -> u64 {
 /// A name in the temporary directory that nothing uses.
 pub fn Vm.temp_name(mut vm: Vm) -> str needs { Sys } {
     let dir = if std.os.target() is .Windows { std.sys.Env.var("TEMP") ?? "." } else { "/tmp" }
+    // Not from `math.random`, whose numbers a program may count on.
     loop {
-        let r = vm.next_random()
+        let r = std.sys.Clock.wall().ns.to_u64().wrapping_mul(0x9E3779B97F4A7C15) >> 8
         let name = "$dir/lua_${r % 2821109907456}"
         if !(std.sys.Fs.exists(name) ?? false) { return name }
     }

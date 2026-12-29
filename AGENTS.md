@@ -697,6 +697,10 @@ A smaller program (2026-12-29, branch `smaller`; Linux x86-64, tuned, without na
 Before 0.6: Luau's `mandel` had been 1.57 times as slow since the first loops for WebAssembly (`500cf9a`), on processors too, and neither the 81 programs nor the 29 benchmarks showed it. `calls` in `Vm.run` is also false while a loop is recorded, so `warm = calls`
 after a tail call was not what had been there. Whoever changes `Vm.run` for browsers has to run the 61 benchmarks of the website on a processor as well (`out/cycles-luau.py`).
 
+Lost objects, from 0.3 to 0.6 (found by a review, fixed on 29 December 2026): `table.remove(t, 1)` moved elements of a list with more than `GC_PIECE` slots down past the place up to which the collector had marked it,
+and they were freed. **Whatever moves elements within a table has to call `Tabs.changed` first**, in compiled code `Gen.wrote`. The stress build (`GC_PIECE` = 8) finds this at once, but no test took objects from the front of a list.
+A test that also inserts hides it, as that marks the list as changed. The top bit of `Table.absent` says that there is no `__tostring`, for compiled `tostring` and `%s`.
+
 **How to measure small gains**: a new binary alone can move the average of the 81 programs by 0.006 and one program by 5%. An identical copy gives the same average to 0.001. So compare with
 the same code that has the change turned off by one condition, not with the build before.
 

@@ -81,9 +81,16 @@ pub fn Vm.unwide(vm: Vm, v: Value) -> Value {
 }
 
 /// An integer argument for `string.format`, which can be a 64-bit one.
-pub fn Vm.need_wide(mut vm: Vm, a: Args, i: u64) -> i64 fails { Throw } {
+/// `above`: from 2^63 to 2^64 too, as `%x` takes them. The older versions take any number; what fits in neither is the least integer, as in LuaJIT.
+pub fn Vm.need_wide(mut vm: Vm, a: Args, i: u64, above: bool) -> i64 fails { Throw } {
     let v = vm.arg(a, i)
     if vm.is_cdata(v) && !vm.field(vm.uds[v.bits].meta.to_u64(), "wide").is_nil() { return vm.uds[v.bits].data.to_i64() }
+    let n = if vm.mode.old { vm.to_num(v) } else { VNIL }
+    if n.tag == FLT {
+        let x = to_float(n)
+        if above && !(x < 9223372036854775808.0) { x -= 18446744073709551616.0 }
+        return if x >= -9223372036854775808.0 && x < 9223372036854775808.0 { x.to_i64() } else { std.i64.MIN }
+    }
     vm.need_int(a, i)?
 }
 

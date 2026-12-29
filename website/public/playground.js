@@ -54,6 +54,7 @@ onmessage = async ({ data: { module, source, how = 0, name = '', max = MAX, codi
     code = err instanceof Exit ? err.code : 1;
     if (!(err instanceof Exit)) out.push([2, `\nO++ stopped: out of memory, or calls nested too deeply (${err.message})\n`]);
   }
+  for (const fd of [1, 2]) { const s = text[fd].decode(); if (s) out.push([fd, s]); } // half a character at the end
   flush();
   postMessage({ code });
 };

@@ -672,6 +672,18 @@ fn Trace.get(mut t: Trace, slot: u64, v: Value) -> u32 {
 }
 fn Trace.set(mut t: Trace, slot: u64, r: u32) { while t.now.len() <= slot { t.now.push(0) }; t.now[slot] = r }
 
+/// Checks that values of this type, STR or a number's, have no `__tostring`, and numbers no metatable at all.
+fn Vm.rec_as_is(mut vm: Vm, tag: u32) {
+    let m = vm.basemeta[tag]
+    if tag != STR && m != 0 { vm.tr.stop("numbers with a metatable"); return }
+    let _ = vm.tr.emit(IR_BASE, 0, 0, 0, m.to_u64() | tag.to_u64() << 32)
+    if m == 0 || vm.mode.binary { return }
+    let name = vm.mm[M_TOSTRING].to_u64()
+    if vm.t.v[m].get_str(name).tag != NIL { vm.tr.stop("strings with __tostring"); return }
+    let mk = vm.tr.k(Value.obj(TAB, m))
+    let _ = vm.tr.emit(IR_LACKS, 0, mk, 0, name)
+}
+
 /// Whether the number `v`, which is about to be loaded, should be a float in its table from now on. In the old modes
 /// nobody can tell, and it was one at other times.
 fn Vm.as_float(vm: Vm, v: Value) -> bool {
@@ -2825,9 +2837,9 @@ fn Vm.rec_call(mut vm: Vm, i: u64, f: Frame, o: u64, abs: u64) needs { Native } 
         }
         if id == N_TOSTRING && n >= 1 && (x.tag == STR || x.is_num()) {
             let r = args[0]
+            vm.rec_as_is(x.tag)
+            if !vm.tr.on { return }
             if x.is_num() {
-                if vm.basemeta[x.tag] != 0 { vm.tr.stop("numbers with a metatable"); return }
-                let _ = vm.tr.emit(IR_BASE, 0, 0, 0, x.tag.to_u64() << 32)
                 r = vm.rec_join([x], [r])
                 if !vm.tr.on { return }
             }
@@ -2927,6 +2939,8 @@ fn Vm.rec_call(mut vm: Vm, i: u64, f: Frame, o: u64, abs: u64) needs { Native } 
             let pool = vm.tr.k(Value.int(VM_ENTS - area(CALL)))
             let how = n - 1 + if vm.mode.old { 8 } else { 0 }
             for i in 1..n { if vm.at(abs + a + 1 + i).tag == INT { how |= 16 << (i - 1) } }
+            if n > 1 { vm.rec_as_is(INT); if !vm.mode.old { vm.rec_as_is(STR) } }
+            if !vm.tr.on { return }
             let count = vm.tr.k(Value.int(how.to_i64()))
             let words: Vec<u32> = [pool, count]
             for i in 0..n { words.push(vm.rec_made(args[i])) }

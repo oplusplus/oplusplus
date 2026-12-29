@@ -51,7 +51,8 @@ fn Vm.hidden_env(vm: Vm, f: Value) -> i64 {
 
 /// Upvalue `n` of function `f`: its name's id (0 for an unnamed one) and the upvalue.
 fn Vm.find_up(vm: Vm, f: Value, n: i64) -> Option<(u32, u32)> {
-    if f.tag != FN || n < 1 { return .None }
+    // Those of the program that O++ is in: its addresses, which a script must not change.
+    if f.tag != FN || n < 1 || vm.clos[f.bits].proto == NATIVE + HOST { return .None }
     let env = vm.hidden_env(f)
     let n = if env != 0 && n >= env { n + 1 } else { n }
     if n.to_u64() > vm.clos[f.bits].up.len() { return .None }

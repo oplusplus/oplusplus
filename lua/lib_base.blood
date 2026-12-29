@@ -273,7 +273,7 @@ fn Vm.b_print(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     if own.tag == NAT && own.bits == N_TOSTRING.to_u64() { own = Value { bits: 0, tag: ABSENT } }
     for i in 1..a.n + 1 {
         let s = if own.tag == ABSENT { vm.tostring(vm.arg(a, i))? } else { vm.call1(own, vm.arg(a, i), VNIL)? }
-        if s.is_num() { s = vm.show(s)? }
+        if s.is_num() { s = vm.to_str(s) }
         if s.tag != STR { fail vm.error("'tostring' must return a string to 'print'") }
         if i > 1 { vm.lib.files[1].wbuf.push_byte('\t') }
         vm.lib.files[1].wbuf.push_bytes(vm.s.view(s.bits))
@@ -330,7 +330,7 @@ fn Vm.b_tonumber(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     }
     let base = vm.need_int(a, 2)?
     let v = vm.arg(a, 1)
-    if v.is_num() && vm.mode.old { v = vm.show(v)? }
+    if v.is_num() && vm.mode.old { v = vm.to_str(v) }
     if v.tag != STR { fail vm.arg_type_error(a, 1, "string") }
     if base < 2 || base > 36 { fail vm.arg_error(2, "base out of range") }
     let n = in_base(vm.bytes(v), base.to_u64())
@@ -497,7 +497,11 @@ pub fn Vm.t_remove(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     if a.n >= 2 && pos != size && pos.wrapping_sub(1).to_u64() > size.to_u64() { fail vm.arg_error(2, "position out of bounds") }
     if vm.plain(t) && size > 0 && pos >= 1 && pos <= size && size.to_u64() <= vm.t.v[t.bits].slots() {
         let v = vm.t.v[t.bits].at((pos - 1).to_u64())
-        if pos < size { vm.t.v[t.bits].shift((pos - 1).to_u64(), pos.to_u64(), (size - pos).to_u64()) }
+        // What moves down could get behind the place up to which the collector has looked.
+        if pos < size {
+            vm.t.changed(mut vm.gc, t.bits)
+            vm.t.v[t.bits].shift((pos - 1).to_u64(), pos.to_u64(), (size - pos).to_u64())
+        }
         vm.t.v[t.bits].set_slot((size - 1).to_u64(), VNIL)
         return vm.ret(a, v)
     }

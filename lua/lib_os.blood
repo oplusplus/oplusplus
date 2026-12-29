@@ -169,8 +169,10 @@ fn Vm.os_time(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     off = zone(t - off)
     let r = local_time(t - off)
     if !dst.is_nil() && !dst.falsy() && !r.dst { r = local_time(t - off - 3600); t -= 3600 }
+    // `false` says that the time given is standard time.
+    if dst.tag == FALSE && r.dst { r = local_time(t - off + 3600); t += 3600 }
     if r.year - 1900 > 2147483647 || r.year - 1900 < -2147483648 { fail vm.error(NO_TIME) }
-    vm.set_time_fields(v.bits, r)
+    if !vm.mode.old { vm.set_time_fields(v.bits, r) }
     vm.ret(a, Value.int(t - off))
 }
 

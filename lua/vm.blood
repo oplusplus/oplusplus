@@ -416,6 +416,8 @@ pub const M_CALL: u64 = 23
 pub const M_CLOSE: u64 = 24
 pub const M_NAME: u64 = 25
 pub const M_TOSTRING: u64 = 26
+/// Its bit in `Table.absent`.
+pub const NO_TOSTRING: u32 = 128
 pub const M_METATABLE: u64 = 27
 pub const M_PAIRS: u64 = 28
 pub const S_N: u64 = 29

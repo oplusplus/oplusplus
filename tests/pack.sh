@@ -13,6 +13,6 @@ for f in $(find "$d" -type f); do if strings -a "$f" | grep -niE '/home/|/root/|
 cd out/release; case $s in windows-*) f=$n.zip; python3 -m zipfile -c "$f" "$n" ;; *)
   # The filter for x86 saves 6% more. The one for ARM64 is too new for the xz of Ubuntu 22.04.
   case $s in *-x86_64) x="--x86 --lzma2=preset=9e" ;; *) x=-9e ;; esac
-  f=$n.tar.xz; tar cf - --owner=0 --group=0 --numeric-owner "$n" | xz $x > "$f" ;; esac
+  f=$n.tar.xz; (set -o pipefail; tar cf - --owner=0 --group=0 --numeric-owner "$n" | xz $x > "$f") ;; esac
 case $s in linux-*) f="$f $(../../tests/pkg.sh "$n" "$v" "${s#linux-}")" ;; esac
 for f in $f; do sha256sum "$f" | tee "$f.sha256"; done
