@@ -742,7 +742,7 @@ The playground's module (`web/`). `web/opp.mjs` runs it as `opp`, in Node or in 
 - What differs from the normal build: the last bit of `sin`, `tan`, `log` and `10^23`, as there is no C library (`MAY` in `tests/web.py`). `tests/alone.py` compares the module with itself: about half of the `ffi` programs stop at their first C function.
 - Speed (2026-12-28, 57 benchmarks): 0.40 of the normal build's interpreter, median.
 - Loops get code there, too (2026-12-28): `lua/wloop.blood` makes a module of what `lua/trace.blood` recorded, with one function for each piece, and `lua/wasm.blood` writes the bytes. `page_add` gives its slot in the module's table,
-  which is what `jat` and `side` have; each piece returns the slot of the next one or 0 (`opp_w_run`). Values are locals, as the browser finds the registers. Compiled functions do not exist there yet. `Native.target() & 16` says so, and `Jit.web`.
+  which is what `jat` and `side` have; each piece returns the slot of the next one or 0 (`opp_w_run`). Values are locals, as the browser finds the registers. `Native.target() & 16` says so, and `Jit.web`.
   Against the build before, whole runs in Node: the 16 larger programs that need no files 1.85x (1.01 to 5.6x), sums 5.8x, floats 4.2x, lists 5.1x.
 - What it took so that short programs do not lose: the browser compiles our recorder itself when it is first used, 6 to 13 ms. So nothing is recorded before `WEB_FIRST` rounds or `WEB_WAIT`, and `Vm.can_pay` keeps the time for modules (100 us and 60 for each KB) to a
   share of what has passed and what loops have saved. Without it dijkstra made 775 modules, 1.1 s instead of 0.5. A loop that does too little each time it is entered gives up its code (`Vm.enter_web`).
@@ -757,6 +757,14 @@ The playground's module (`web/`). `web/opp.mjs` runs it as `opp`, in Node or in 
 - Node loses what was written to a pipe when it exits: send the output of a build that explains itself to a file. Without that a count of the instructions that tests reach was wrong. All that can be reached now are, by fixed tests, but `IR_TRUNC`.
 - What loops still lose against x86-64 there is not in the recorder, which stops at the same places: x86-64 has compiled functions around them (fannkuch, tictactoe: 4.7 times as fast). Counting rounds and calls less often gained nothing.
 - `tests/encode.mjs` runs 483 small modules, one for each instruction and constant size. The normal build records too late for random programs: test those with the eager one, and one with only `WEB_FIRST` and `WEB_PURSE` changed.
+- Functions get code too (2026-12-28): `lua/wfunc.blood` writes a module for each, from what `Gen` in `jit.blood` finds out. What of `jit.blood` is about Lua and used by both: `Vm.paste` (functions put into others), `infer`, `facts`, `call_type` and
+  `guess_*` (types), `find_floors` and `never_wide` (sums that need no check), `find_spots`. What is about processors and not used: registers (`homes`, `live`), `natives`, `helper`, frames written 16 bytes at a time (`itself`), `selfs`, `passes`.
+- What a function does with tables, calls and strings is one C function for each whole instruction in `web/step.c`, called through the module's table (`Fun.steps`; 0 = the interpreter does it, with nothing changed). Numbers, comparisons, fields that are there and list
+  elements are in the function's own code. A function that calls itself stays in its module. Larger code than `LARGEST` is refused: V8 took 3 GB to compile one main function of 2.2 MB.
+- What gained most was not more instructions but that code goes on in code: loops that end in their caller or inside a function that they called go on in that function's code (`Web.push_level`, the end for `IR_POP`), queen 2.5x and ray 2.8x. And calls out of code
+  of functions that have none have to count (`Vm.now_called`), as do wrong guesses about numbers (`Vm.guessed_wrong`).
+- Against loops alone in Node: 12 programs with many calls 1.33x (0.90 to 2.9x), fib 5x. Left: coroutines (`yield` and `wrap` go through the interpreter), and loops in functions that have no code.
+- `tests/funcs.lua` tests them. A first version found none of four builds with mistakes: check that a test reaches what it is for. In the older modes 2^53 - 1 is a whole number only if it is written as one.
 - **Run nothing without a memory limit**: a test runner that did so used up 16 GB.
 
 ## FreeBSD (experimental)

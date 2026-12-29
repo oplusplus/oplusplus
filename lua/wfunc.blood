@@ -700,7 +700,8 @@ pub fn Vm.web_function(mut vm: Vm, mut s: Gen) needs { Native } {
     // First the ways in, by instruction, then the jumps back.
     let to: Vec<u32> = []
     for i in 0..n { to.push(if ways[i] { ins[i] } else { o.out }) }
-    for h in heads { o.place[h] = to.len().to_u32(); to.push(o.blocks[h]) }
+    // A loop that nothing gets to has no code.
+    for h in heads { if o.blocks[h] == 0 { continue }; o.place[h] = to.len().to_u32(); to.push(o.blocks[h]) }
     if o.place[0] == 0 { o.place[0] = to.len().to_u32(); to.push(o.blocks[0]) }
     o.w.get(o.r); o.w.table(to, o.out)
     for i in begins {

@@ -93,6 +93,7 @@ run("joins", guarded(function(i) return "a" .. i, i .. "b" .. i / 2, "x" .. (i %
 run("iterate", function(i) local s = 0 for k, v in pairs { a = 1, b = 2, 3 } do s = s + v end for _, v in ipairs { 4, i } do s = s + v end for j = 3, 1, -1 do s = s + j end return s end)
 run("goes", function(i) local s = 0 while i > 0 do s = s + i i = floor(i / 2) if s > 6000 then break end end repeat s = s - 3 until s < 100 return s end)
 
+run("never", function(i) local n = 0 if 69 then n = i else for j = 1, 6, 4 do n = n + j if n > 12 then break end end while n < 5 do n = n + 1 end end return n end)
 -- A type that was always the same and no longer is, a function that is replaced, and one that is made again and again.
 local part = function(x) return x + 1 end
 run("replaced", function(i) if i == 3000 then part = function(x) return "new", x end elseif i == 3500 then part = math.max end return part(i, 1) end)
