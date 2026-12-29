@@ -15,7 +15,7 @@ Last updated on 28 December 2026. Replace this page when it's out of date, inste
 Nothing is decided. Candidates:
 
 - **The slowest libraries and programs:** `inspect`, Dijkstra and the word counter among ours, and those in [`AGENTS.md`](../AGENTS.md).
-- **A smaller program:** the Linux one is 3.5 MB without the names of its functions, LuaJIT 0.6. The Mac one still has those names.
+- **A smaller program:** the Linux one is 2.75 MB without the names of its functions (3.5 in 0.5), LuaJIT 0.6. The Mac one still has those names.
 
 More are in [`TODO.md`](../TODO.md).
 
@@ -32,4 +32,12 @@ The Windows, Mac and ARM64 downloads on a normal computer (GitHub opens and test
 
 ## Put off
 
-RISC-V, until Blood supports it. More plans are in the [documentation](../website/src/content/docs/docs/dev/plans.md).
+**RISC-V and MIPS.** Blood supports neither. The browser build could run there in a WebAssembly engine; looked up on 29 December 2026, not tried:
+
+- **[iwasm (WAMR)](https://github.com/bytecodealliance/wasm-micro-runtime)** lists 64-bit RISC-V as tested, and MIPS without saying so. `wamrc` translates a module to machine code beforehand. Our compiler would probably not work: the fast JIT is for x86-64 only, and `wasm_table_grow` refuses calls from outside.
+- **[WasmEdge](https://wasmedge.org/docs/contribute/source/os/riscv64)** runs on 64-bit RISC-V and also translates beforehand. Nothing found about MIPS. It compiles with LLVM, perhaps too slowly for our many small modules.
+- **With our compiler on RISC-V**, look at Node or Wasmtime first. Their state there was not checked.
+- **What it takes:** a small C program instead of `playground.js`, with the six functions `page_*` that `web/web.blood` asks for. No C modules, no calls of C functions, and files only if we add them. Always translate the module first, or our interpreter is interpreted itself.
+- **First step:** iwasm without our compiler, tested with `qemu-riscv64-static`. MIPS needs its own emulator, and big-endian MIPS a check of how the engine orders bytes.
+
+More plans are in the [documentation](../website/src/content/docs/docs/dev/plans.md).

@@ -849,7 +849,7 @@ pub fn Vm.widen(mut vm: Vm) {
 /// the newest frame's instruction.
 pub fn Vm.machine(mut vm: Vm, at: u64, from: u64) -> u32 needs { Sys } fails { Throw } {
     vm.x.frames.reserve(8)
-    if vm.jit.web { vm.enter_web(at, from) } else { Native.enter(mut vm, vm.jc[0] + at) }
+    if (std.os.target() is .Wasm && vm.jit.web) { vm.enter_web(at, from) } else { Native.enter(mut vm, vm.jc[0] + at) }
     if vm.jc[4] != 0 { vm.jc[4] = 0; return 1 }
     if vm.area[0] == 0 { return vm.go_on(from)? }
     vm.left_loop()?
@@ -939,7 +939,7 @@ fn Vm.exec(mut vm: Vm, owner: u32, floor: u64) needs { Sys } fails { Throw } {
     loop {
         let ok = try { vm.run()?; true } catch { Throw { .. } => false }
         // See `REENTER`.
-        if ok && vm.jit.web && !vm.exit { continue }
+        if ok && (std.os.target() is .Wasm && vm.jit.web) && !vm.exit { continue }
         if ok { vm.exit = false; return }
         vm.recover(owner, floor)?
         if vm.exit { vm.exit = false; return }

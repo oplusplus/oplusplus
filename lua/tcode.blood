@@ -1591,7 +1591,7 @@ pub fn Vm.trace_compile(mut vm: Vm) needs { Native } {
     let ways: u64 = 0
     for i in vm.tr.loop_at.to_u64() + 1..vm.tr.ir.len() { if vm.tr.ir[i].snap != NONE { ways += 1 } }
     if ways == 0 && vm.tr.loop_at != 0 { vm.tr.why = "no way out"; return }
-    if vm.jit.web { vm.web_compile(parent, after, sums, hoped, last); return }
+    if (std.os.target() is .Wasm && vm.jit.web) { vm.web_compile(parent, after, sums, hoped, last); return }
     let at: Vec<u8> = []
     if vm.tr.places(last, given) is .Some(p) { at = p.clone() } else { vm.tr.why = "too many values"; return }
     let o = Out { j: Asm.new((vm.jit.used + 63) & ~63u64, vm.jit.arm), ir: vm.tr.ir.clone(), at, last, full, outs: [], cold: [], pool: [], whole: [], kept: 0, packed: vm.t.packed, ways: Vec.filled<u32>(vm.tr.snaps.len() * 2, NONE), goes: Vec.filled<bool>(vm.tr.ir.len(), false), given, soon: vm.tr.soon(at), saved: [0; 32], near: vm.tr.near(last, at), modulo: vm.jit.modulo, loose: vm.jit.loose, newer: vm.jit.newer, whole_ones: [] }

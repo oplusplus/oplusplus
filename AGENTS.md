@@ -685,6 +685,13 @@ Calls on ARM64 (2026-12-28, branch `arm-calls`): Neoverse N1, N2 and N3 only han
 `Gen.itself` wrote frames 16 bytes at a time so that `F_CL` and `F_CDST`, which are read soon after, were at a quarter. Now they are at the start of a store: mind that when fields of `Frame` move. Also: jumps to a jump go where that one goes (`Asm.shorten`, both processors),
 a shift and the addition after it are one instruction (`Asm.add_shifted`), and `Asm.scale` multiplies without the overflow that `times` works out. 54.2 instructions per call, x86-64 as fast as before. The emulator cannot show waits: on GitHub's machine (part 0xd49, 61 benchmarks, `1741abb` in the same run) recursive-ack takes 46 ms instead of 57 (LuaJIT 27), the others 0.97 to 1.03x; 0.908 to 0.916 of LuaJIT, median 0.883 to 0.887.
 
+A smaller program (2026-12-29, branch `smaller`; Linux x86-64, tuned, without names: 3.70 to 2.75 MB, LuaJIT 0.6):
+- A `b"..."` given to a function as a slice becomes instructions that write its bytes to the stack: 174 KB of compiled FFI library took 339 KB of code. A constant `[u8; N]` that is sliced (`X[..]`) is stored as data (`tests/ready.lua` writes them so).
+- The browser's compiler (180 KB) was in every program. `std.os.target() is .Wasm && vm.jit.web` leaves it out, but only written in place: as a function of its own it was not inlined, and all of it stayed.
+- `--lto full` in `bench/pgo.sh`: 3.23 to 2.75 MB, and faster on `bench/*.lua` (1.04x, `-joff` 1.09x). With `--opt s` as well 2.31 MB, but one benchmark at 0.58x with `-joff`. A profile only fits the options and code that it was made with: with an old one LTO looked slower.
+- The 81 programs: 1.037 to 1.068 of LuaJIT, none slower by more than 3%. The browser's module: 3.25 to 2.90 MB. `libopp.so`: 4.15 in 0.5, now 3.50 MB, but 3.98 with `--lto full`, so it is built without.
+- Left: about 1.9 MB is our own code; 175 KB are Blood's tables of places for traps (`.blood_loc`, `.blood_blame`), and the compiled FFI library is twice as large as its source.
+
 **How to measure small gains**: a new binary alone can move the average of the 81 programs by 0.006 and one program by 5%. An identical copy gives the same average to 0.001. So compare with
 the same code that has the change turned off by one condition, not with the build before.
 

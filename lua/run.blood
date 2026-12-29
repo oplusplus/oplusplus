@@ -283,16 +283,16 @@ pub fn Vm.go_on(mut vm: Vm, from0: u64) -> u32 needs { Sys } fails { Throw } {
                 if (m + 1) % ODD_ONE == JIT_MISSES { vm.jit_compile(p, vm.x.frames[fi].base.to_u64(), cl, false); return 0 }
             }
         }
-        if vm.jit.web && pc != from { vm.guessed_wrong(fi, pc) }
+        if (std.os.target() is .Wasm && vm.jit.web) && pc != from { vm.guessed_wrong(fi, pc) }
         if !vm.step_one(fi)? { return 0 }
         if vm.exit || vm.nat != 0 || vm.x.hmask != 0 || vm.tr.on || vm.jc[JC_STOP] != 0 { return 2 }
         from = vm.x.frames[vm.x.frames.len() - 1].pc.to_u64()
         let at = vm.jat[from]
-        if at == 0 && vm.jit.web { at = vm.now_called(from) }
+        if at == 0 && (std.os.target() is .Wasm && vm.jit.web) { at = vm.now_called(from) }
         if at == 0 { return 3 }
         if vm.settle() { return 2 }
         vm.x.frames.reserve(8)
-        if vm.jit.web { vm.enter_web(at.to_u64(), from) } else { Native.enter(mut vm, vm.jc[0] + at.to_u64()) }
+        if (std.os.target() is .Wasm && vm.jit.web) { vm.enter_web(at.to_u64(), from) } else { Native.enter(mut vm, vm.jc[0] + at.to_u64()) }
         if vm.jc[4] != 0 { vm.jc[4] = 0; return 1 }
         if vm.area[0] != 0 { return vm.left_loop()? }
     }
@@ -325,7 +325,7 @@ pub fn Vm.run(mut vm: Vm) needs { Sys } fails { Throw } {
     let skip: u32 = 0
     let calls_left: u32 = 0
     loop {
-        if vm.jit.web && !left {
+        if (std.os.target() is .Wasm && vm.jit.web) && !left {
             turns += 1
             if turns == REENTER {
                 if keep { vm.x.frames[fi].pc = pc.to_u32() }
@@ -364,7 +364,7 @@ pub fn Vm.run(mut vm: Vm) needs { Sys } fails { Throw } {
         }
         let jt = !vm.jit.off && !hk && !vm.tr.on && vm.roomy(base)
         // Whether functions can have code, too, and not just loops.
-        let calls = jt && !vm.jit.web
+        let calls = jt && !(std.os.target() is .Wasm && vm.jit.web)
         if !calls && !warm && !left { } else if jt {
             if vm.jat[pc] == 0 {
                 let p = vm.clos[cl].proto.to_u64()
@@ -379,9 +379,9 @@ pub fn Vm.run(mut vm: Vm) needs { Sys } fails { Throw } {
                         }
                         vm.jit_compile(p, base, cl, true)
                     }
-                } else if warm && vm.jit.web && pc == vm.hot[p].code.to_u64() && vm.hot[p].entry == 0 && vm.called(p) {
+                } else if warm && (std.os.target() is .Wasm && vm.jit.web) && pc == vm.hot[p].code.to_u64() && vm.hot[p].entry == 0 && vm.called(p) {
                     vm.jit_compile(p, base, cl, true)
-                } else if warm && vm.jit.web && vm.round(p, pc) {
+                } else if warm && (std.os.target() is .Wasm && vm.jit.web) && vm.round(p, pc) {
                     vm.x.frames[fi].pc = pc.to_u32()
                     vm.trace_start(pc, fi)
                     if vm.tr.on { continue }

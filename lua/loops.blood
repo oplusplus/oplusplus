@@ -353,7 +353,7 @@ pub const SKIPPED: u32 = 6
 /// So many rounds until a loop is recorded in WebAssembly, and so many times that a way out is taken: a new module costs far more there.
 pub const WEB_ROUNDS: u64 = 200
 priv const WEB_EXIT: u32 = 25
-fn Vm.hot_exit(vm: Vm) -> u32 { if vm.jit.web { WEB_EXIT } else { HOT_EXIT } }
+fn Vm.hot_exit(vm: Vm) -> u32 { if (std.os.target() is .Wasm && vm.jit.web) { WEB_EXIT } else { HOT_EXIT } }
 /// The first recording in WebAssembly has to wait for so many rounds of all loops, or so many microseconds: the browser compiles the
 /// recorder itself then, which takes as long as some programs run.
 pub const WEB_FIRST: u64 = 600000
@@ -367,7 +367,7 @@ priv const WEB_CALLS: u32 = 10
 const WEB_SAVES: i64 = 1000
 /// Whether there is time for one more recording. `Vm.web_compile` takes the price.
 fn Vm.can_pay(vm: Vm) -> bool needs { Native } {
-    if !vm.jit.web { return true }
+    if !(std.os.target() is .Wasm && vm.jit.web) { return true }
     let time = Native.clock() - vm.jit.since
     if vm.jit.rounds < WEB_FIRST && time < WEB_WAIT { return false }
     vm.jit.spent <= WEB_PURSE + time / WEB_SHARE + vm.jit.work / WEB_SAVES
@@ -435,11 +435,11 @@ fn Vm.code_around(mut vm: Vm, fi: u64) needs { Native } {
 }
 /// Records the loop at `pc` from here on.
 pub fn Vm.trace_start(mut vm: Vm, pc: u64, fi: u64) needs { Native } {
-    if vm.jit.web { let _ = vm.settle() }
-    vm.area[ROUNDS + pc % 32] = if vm.jit.web { WEB_ROUNDS } else { MORE_ROUNDS }
+    if (std.os.target() is .Wasm && vm.jit.web) { let _ = vm.settle() }
+    vm.area[ROUNDS + pc % 32] = if (std.os.target() is .Wasm && vm.jit.web) { WEB_ROUNDS } else { MORE_ROUNDS }
     if vm.traced(pc) || !vm.can_pay() { return }
     if vm.gave_up(pc) {
-        if vm.jit.web { vm.code_around(fi) }
+        if (std.os.target() is .Wasm && vm.jit.web) { vm.code_around(fi) }
         return
     }
     vm.trace_new(pc, fi)
@@ -630,7 +630,7 @@ pub fn Vm.forget_heads(mut vm: Vm, p: u64) {
 fn Vm.redo_loop(mut vm: Vm, fi: u64, head: u32) needs { Native } {
     let f = vm.x.frames[fi]
     let p = vm.clos[f.cl].proto.to_u64()
-    if vm.jit.web {
+    if (std.os.target() is .Wasm && vm.jit.web) {
         // The interpreter counts its rounds again.
         if !vm.traced(head.to_u64()) { vm.jat[head] = vm.hot[p].entry }
         else { for t in 0..vm.traces.len() { if vm.traces[t].root && !vm.traces[t].old && vm.traces[t].head == head { let ties = vm.ties_of(p); vm.keep_trace(ties, t) } } }
@@ -733,7 +733,7 @@ pub fn Vm.trace_end(mut vm: Vm) needs { Native } {
         // A loop with a long one inside hardly ever gets better. One that just ended may go on for longer next time.
         vm.tried[k].1 += if vm.tr.why == "a long loop inside" { 8 } else if for_now(vm.tr.why) { 1 } else { 4 }
         // Longer until each next time.
-        if vm.tried[k].1 < TRIES * 4 { vm.area[ROUNDS + pc % 32] = (if vm.jit.web { WEB_ROUNDS } else { MORE_ROUNDS }) << std.num.min(vm.tried[k].1.to_u64() / 2, 8); return }
+        if vm.tried[k].1 < TRIES * 4 { vm.area[ROUNDS + pc % 32] = (if (std.os.target() is .Wasm && vm.jit.web) { WEB_ROUNDS } else { MORE_ROUNDS }) << std.num.min(vm.tried[k].1.to_u64() / 2, 8); return }
     }
     if vm.tr.depth >= vm.x.frames.len() { return }
     let f = vm.x.frames[vm.tr.depth]
@@ -883,7 +883,7 @@ fn Trace.take_snaps(mut t: Trace) -> Vec<Snap> { let s: Vec<Snap> = []; std.mem.
 
 /// The bits of value `r` of loop `id`, which was just left.
 fn Vm.left_in(vm: Vm, id: u64, r: u32) -> u64 needs { Native } {
-    if vm.jit.web { return if vm.traces[id].ir[r].t.to_u32() <= TRUE { 0 } else { Native.f_peek(vm.jit.held + r.to_u64() * 8, 7) } }
+    if (std.os.target() is .Wasm && vm.jit.web) { return if vm.traces[id].ir[r].t.to_u32() <= TRUE { 0 } else { Native.f_peek(vm.jit.held + r.to_u64() * 8, 7) } }
     let at = vm.traces[id].at[r]
     if at == 0 { 0 } else { vm.area[at] }
 }
