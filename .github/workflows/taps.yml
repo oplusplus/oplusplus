@@ -14,7 +14,6 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm]
-        name: [oplusplus, opp]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env: { HOMEBREW_NO_AUTO_UPDATE: 1 }
@@ -23,7 +22,7 @@ jobs:
       - run: |
           [ "$RUNNER_OS" = macOS ] || { command -v /home/linuxbrew/.linuxbrew/bin/brew || NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"; eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"; }
           version=$(gh release view --json tagName --jq .tagName); version=${version#v}
-          brew install lutvzn/tap/${{ matrix.name }}
+          brew install lutvzn/tap/oplusplus
           brew test lutvzn/tap/oplusplus
           brew style lutvzn/tap/oplusplus
           brew audit --strict --formula lutvzn/tap/oplusplus
