@@ -17,6 +17,14 @@ O++ is not a sandbox. Run scripts from strangers in a separate process that the 
 - **`ffi` and C modules** can read and write any memory, as in LuaJIT.
 - **Machine code:** a mistake in the compilers could let a script do harm. `-joff` turns them off.
 
+## Mistakes in release 0.6.1
+
+Release 0.6.2 fixes these:
+
+- **Lost data:** in LuaJIT mode, `buffer.decode` can lose tables if the data has 64-bit integers or complex numbers and the program has not used the FFI yet.
+- **Crashes:** `ffi.new("int &", x)`, `ffi.string(p, -1)`, and C data after `debug.setmetatable`.
+- **`os.time`** is an hour off for times that are skipped when the clocks change, and with `isdst` in a few places such as Dublin.
+
 ## Mistakes in release 0.6
 
 Release 0.6.1 fixes these, so please update:
