@@ -49,7 +49,7 @@ strong { color:#f2f2f2; font-weight:400 }
 .track { height:17px; background:#1d1d1d; position:relative }
 .track div { height:100%; background:var(--red) }
 .track .slower { background:#8a8380 }
-#chart .tabs { padding:0; margin:-13px 0 22px; justify-content:space-between }
+#chart .tabs { padding:0; margin:-13px 0 22px; justify-content:space-between; flex-wrap:wrap; row-gap:0; white-space:nowrap }
 #chart .tabs div { display:flex; gap:inherit }
 .track::after { content:''; position:absolute; left:var(--one); top:-6px; bottom:-6px; border-left:1px dashed white }
 small,footer { font-size:13px; color:#999 }
