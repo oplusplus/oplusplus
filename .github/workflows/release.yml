@@ -24,6 +24,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { pattern: "opp-*", path: in }
       - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq rpm
           tests/pack.sh windows-x86_64 in/opp-windows-2025/opp.exe
           tests/pack.sh macos-x86_64 in/opp-macos-15-intel/opp
           tests/pack.sh windows-arm64 in/opp-windows-11-arm/opp.exe
@@ -34,7 +35,9 @@ jobs:
           name: release
           path: |
             out/release/*.zip
-            out/release/*.tar.gz
+            out/release/*.tar.xz
+            out/release/*.deb
+            out/release/*.rpm
             out/release/*.sha256
   open:
     needs: pack
@@ -44,9 +47,9 @@ jobs:
         include:
           - { os: windows-2025, file: windows-x86_64.zip }
           - { os: windows-11-arm, file: windows-arm64.zip }
-          - { os: macos-15-intel, file: macos-x86_64.tar.gz }
-          - { os: macos-15, file: macos-arm64.tar.gz }
-          - { os: ubuntu-24.04-arm, file: linux-arm64.tar.gz }
+          - { os: macos-15-intel, file: macos-x86_64.tar.xz }
+          - { os: macos-15, file: macos-arm64.tar.xz }
+          - { os: ubuntu-24.04-arm, file: linux-arm64.tar.xz }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
@@ -61,7 +64,10 @@ jobs:
       - name: Older systems
         if: runner.os == 'Linux'
         run: |
-          for i in debian:12 ubuntu:22.04; do docker run --rm --network none -v "$PWD:/p:ro" $i sh -ec '. /etc/os-release; cd /tmp; tar xf /p/in/opp-*-linux-arm64.tar.gz; cd /p; echo "$PRETTY_NAME"; /tmp/opp-*/opp -v; /tmp/opp-*/opp tests/bytecode.lua; /tmp/opp-*/opp --luajit tests/luajit.lua | cmp - tests/luajit.txt'; done
+          for i in debian:12 ubuntu:22.04; do tests/install.sh $i in/oplusplus_*.deb; done
+          for i in fedora:latest almalinux:9; do tests/install.sh $i in/oplusplus-*.rpm; done
+          # The small images have no xz.
+          mkdir u; tar xf in/opp-*-linux-arm64.tar.xz -C u; docker run --rm --network none -v "$PWD:/p:ro" ubuntu:22.04 sh -ec 'cd /p; u/opp-*/opp -v; u/opp-*/opp tests/bytecode.lua'
       # The other jobs test an ordinary build; this is the tuned one.
       - name: The full suite with this program
         if: runner.os == 'Linux'
@@ -69,4 +75,4 @@ jobs:
           curl -fsSLO https://github.com/anomalyco/blood/raw/a2333671b53670202f42d7a5d3d2ff7fe78319be/tools/install/install.sh
           sh install.sh --version 0.0.25; export PATH=$HOME/.blood/bin:$PATH
           git clone -q https://github.com/lua/lua ../lua && git -C ../lua checkout -q febad3d2
-          mkdir -p out; tar xf in/opp-*-linux-arm64.tar.gz -C /tmp; cp /tmp/opp-*-linux-arm64/opp out/opp; tests/run.sh ../lua
+          mkdir -p out; tar xf in/opp-*-linux-arm64.tar.xz -C /tmp; cp /tmp/opp-*-linux-arm64/opp out/opp; tests/run.sh ../lua

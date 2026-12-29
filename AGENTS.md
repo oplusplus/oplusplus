@@ -690,6 +690,8 @@ A smaller program (2026-12-29, branch `smaller`; Linux x86-64, tuned, without na
 - The browser's compiler (180 KB) was in every program. `std.os.target() is .Wasm && vm.jit.web` leaves it out, but only written in place: as a function of its own it was not inlined, and all of it stayed.
 - `--lto full` in `bench/pgo.sh`: 3.23 to 2.75 MB, and faster on `bench/*.lua` (1.04x, `-joff` 1.09x). With `--opt s` as well 2.31 MB, but one benchmark at 0.58x with `-joff`. A profile only fits the options and code that it was made with: with an old one LTO looked slower.
 - The 81 programs: 1.037 to 1.068 of LuaJIT, none slower by more than 3%. The browser's module: 3.25 to 2.90 MB. `libopp.so`: 4.15 in 0.5, now 3.50 MB, but 3.98 with `--lto full`, so it is built without.
+- Tried and taken out: the FFI library compressed with deflate. Blood's unpacker is 51 KB, so the program got 56 KB smaller (untuned), but its download 32 KB larger, and the first use of the FFI 0.65 ms slower.
+- Compressed (tuned program, 2,753 KB): xz with its x86 filter 970, Brotli 11 1,046, zstd 19 1,095, gzip 1,275, LZ4 1,456, Snappy 1,775. Releases use xz from now on.
 - Left: about 1.9 MB is our own code; 175 KB are Blood's tables of places for traps (`.blood_loc`, `.blood_blame`), and the compiled FFI library is twice as large as its source.
 
 **How to measure small gains**: a new binary alone can move the average of the 81 programs by 0.006 and one program by 5%. An identical copy gives the same average to 0.001. So compare with

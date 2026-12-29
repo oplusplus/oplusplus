@@ -4,7 +4,7 @@ set -e; cd "$(dirname "$0")/.."; root=$PWD; a=$(cd "$(dirname "$1")" && pwd)/$(b
 v=$(sed -n 's/^priv const VERSION: str = .*O++ \([^,]*\),.*/\1/p' cli/main.blood); fail() { echo "FAIL $*"; bad=1; }
 sum=$(cut -d' ' -f1 "$a.sha256"); got=$( (sha256sum "$a" 2>/dev/null || shasum -a 256 "$a") | cut -d' ' -f1); [ "$sum" = "$got" ] || fail checksum
 cd "$W"; case $a in *.zip) powershell -NoProfile -Command "Expand-Archive -Path '$(cygpath -w "$a")' -DestinationPath '$(cygpath -w "$W")'" ;; *) tar xf "$a" ;; esac
-d=$W/$(basename "$a" | sed -E 's/\.(zip|tar\.gz)$//'); o=$d/opp; [ -f "$o" ] || o=$d/opp.exe; find "$d" -type f | sed "s#$W/##"; cd "$root"
+d=$W/$(basename "$a" | sed -E 's/\.(zip|tar\.xz)$//'); o=$d/opp; [ -f "$o" ] || o=$d/opp.exe; find "$d" -type f | sed "s#$W/##"; cd "$root"
 "$o" -v | grep -F "O++ $v," || fail version
 [ "$(uname -sm)" = "Linux aarch64" ] && arm=.arm64 || arm=
 for t in luajit bit buffer syntax callbacks loops51 nans; do w=tests/$t.txt; [ -n "$arm" ] && [ -f tests/$t$arm.txt ] && w=tests/$t$arm.txt
