@@ -4,6 +4,8 @@ namespace opp
 
 /// In `Web.way`: pieces with more values than this are not made, as there is only so much room to leave them in.
 pub const HELD: u64 = 4096
+/// What a module counts for besides its code, so that there are never more than 4,000: V8 keeps about 20 KB for each.
+pub const PER_MODULE: u64 = JIT_AREA / 4000
 
 /// `loc` has the local of each value, `ptr` whether that has 32 bits, as addresses do. `outs` are the ways out, in the order of their blocks.
 priv struct Web { w: Wasm, ir: Vec<Ins>, loc: Vec<u32>, last: Vec<u32>, outs: Vec<u32>, goes: Vec<bool>, packed: bool, loose: bool, bad: str, math_at: u64, loop_at: u32, rounds: u32, pc: u32, out: u32, vm: u32, base: u32, frame: u32, tabs: u32, p: u32, q: u32, x: u32, y: u32, f: u32 }
@@ -913,10 +915,10 @@ pub fn Vm.web_compile(mut vm: Vm, parent: u64, after: u32, sums: Sums, hoped: u3
     o.w.buf = move body
     let code = o.w.module()
     // Full: the next recording begins by forgetting all of it. On processors, compiling a function does.
-    if vm.jit.used + code.len() > JIT_AREA { vm.jit.stale = code.len() < JIT_AREA / 4; return }
+    if vm.jit.used + code.len() + PER_MODULE > JIT_AREA { vm.jit.stale = code.len() < JIT_AREA / 4; return }
     let to = Native.install(0, 0, code).to_u32()
     if to == 0 { vm.jit.off = true; return }
-    vm.jit.used += code.len()
+    vm.jit.used += code.len() + PER_MODULE
     for _k in 0..vm.tr.snaps.len() { vm.hits.push(0 - vm.hot_exit()); vm.side.push(0); vm.side_tries.push(0) }
     for i in again { vm.side[i] = to }
     if vm.tr.from == 0 { vm.jat[vm.tr.head] = to; let pc = vm.tr.head.to_u64(); vm.begins[pc / 64 % 64] |= 1 << (pc % 64) } else { vm.side[vm.tr.from - 1] = to }
