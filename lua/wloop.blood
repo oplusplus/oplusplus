@@ -902,7 +902,15 @@ priv fn Web.save(mut o: Web, r: u32, held: u64) { if o.ir[r].op != IR_K { o.w.k3
 /// Runs the code at `at` for the loop at `pc`. Entering and leaving takes as long as about `WAY_IN` instructions in the interpreter, so
 /// a loop that does less each time gets no code any more: a function's code would go on there, but there is none in WebAssembly.
 pub fn Vm.enter_web(mut vm: Vm, at: u64, pc: u64) needs { Native } {
+    // How far a function's code may go: slots and frames.
+    vm.jc[JC_LIMITS] = vm.x.stk.len() - SLACK - 512
+    vm.jc[JC_LIMITS + 1] = vm.x.frames.cap() - 1
+    // A function's code begins where the frame says.
+    let fi = vm.x.frames.len() - 1
+    vm.x.frames[fi].pc = pc.to_u32()
+    let own = vm.hot[vm.clos[vm.x.frames[fi].cl].proto].entry
     Native.enter(mut vm, at)
+    if at == own.to_u64() { return }
     let done = Native.f_peek(vm.jit.held + HELD * 8, 7)
     Native.f_poke(vm.jit.held + HELD * 8, 7, 0)
     let k = pc % 64
@@ -913,7 +921,7 @@ pub fn Vm.enter_web(mut vm: Vm, at: u64, pc: u64) needs { Native } {
     if score > -WAY_IN * 400 { return }
     vm.jit.score[k] = 0
     for t in 0..vm.traces.len() { if vm.traces[t].root && vm.traces[t].head.to_u64() == pc { vm.traces[t].old = true } }
-    vm.jat[pc] = 0
+    vm.jat[pc] = own
     vm.tried.retain(|t| t.0.to_u64() != pc)
     vm.tried.push((pc.to_u32(), NEVER))
 }

@@ -71,3 +71,4 @@ typedef uint32_t Piece(uint32_t vm);
 void opp_w_run(void *vm, uint32_t at) { while (at) at = ((Piece *)(uintptr_t)at)((uint32_t)(uintptr_t)vm); }
 extern double opp_math(uint32_t f, double x, double y);
 uint64_t opp_w_math(void) { return (uintptr_t)opp_math; }
+#include "step.c"

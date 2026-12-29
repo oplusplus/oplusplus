@@ -361,6 +361,8 @@ const WEB_WAIT: i64 = 200000
 /// Microseconds that may be spent on loops' code then, besides `WEB_SHARE` of the time since the start and what such code has saved.
 pub const WEB_PURSE: i64 = 30000
 const WEB_SHARE: i64 = 8
+/// How often a function's calls are counted, one of `CALLS`, before it gets code.
+priv const WEB_CALLS: u32 = 10
 /// Instructions that a loop's code has to run to save a microsecond.
 const WEB_SAVES: i64 = 1000
 /// Whether there is time for one more recording. `Vm.web_compile` takes the price.
@@ -369,6 +371,15 @@ fn Vm.can_pay(vm: Vm) -> bool needs { Native } {
     let time = Native.clock() - vm.jit.since
     if vm.jit.rounds < WEB_FIRST && time < WEB_WAIT { return false }
     vm.jit.spent <= WEB_PURSE + time / WEB_SHARE + vm.jit.work / WEB_SAVES
+}
+/// Counts calls of function `p`, which has no code. Whether to make it now.
+pub fn Vm.called(mut vm: Vm, p: u64) -> bool needs { Native } {
+    vm.jit.rounds += CALLS.to_u64() + 1
+    if vm.hot[p].heat == NEVER_CODE { return false }
+    if vm.hot[p].heat < WEB_CALLS { vm.hot[p].heat += 1; return false }
+    if !vm.can_pay() { return false }
+    vm.hot[p].heat = 0
+    true
 }
 /// Counts a round of the loop at `pc` of function `p`, for which there is no code. Whether to record it now.
 @overflow(wrap)
@@ -581,7 +592,7 @@ fn Vm.redo_loop(mut vm: Vm, fi: u64, head: u32) needs { Native } {
     let p = vm.clos[f.cl].proto.to_u64()
     if vm.jit.web {
         // The interpreter counts its rounds again.
-        if !vm.traced(head.to_u64()) { vm.jat[head] = 0 }
+        if !vm.traced(head.to_u64()) { vm.jat[head] = vm.hot[p].entry }
         else { for t in 0..vm.traces.len() { if vm.traces[t].root && !vm.traces[t].old && vm.traces[t].head == head { let ties = vm.ties_of(p); vm.keep_trace(ties, t) } } }
         return
     }
