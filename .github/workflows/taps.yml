@@ -69,17 +69,20 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $version = (gh release view --json tagName --jq .tagName).TrimStart('v')
-          # The machines have an old one or none.
-          Install-PSResource Microsoft.WinGet.Client -TrustRepository
-          Repair-WinGetPackageManager -Latest -Force -AllUsers
-          $env:PATH = "$env:LOCALAPPDATA\Microsoft\WindowsApps;$env:PATH"
+          # ARM64 machines have none and get the newest, which has to validate without a warning. The other one is older than our files' format and warns about that.
+          $warnings = @('--ignore-warnings')
+          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+            Install-PSResource Microsoft.WinGet.Client -TrustRepository
+            Repair-WinGetPackageManager -Latest -Force -AllUsers
+            $env:PATH = "$env:LOCALAPPDATA\Microsoft\WindowsApps;$env:PATH"; $warnings = @()
+          }
           winget --version
-          winget validate --manifest sums\winget; if ($LASTEXITCODE) { throw 'validate' }
+          winget validate --manifest sums\winget @warnings; if ($LASTEXITCODE) { throw 'validate' }
           winget settings --enable LocalManifestFiles
           winget install --manifest sums\winget --accept-package-agreements --accept-source-agreements --disable-interactivity; if ($LASTEXITCODE) { throw 'install' }
           $env:PATH = [Environment]::GetEnvironmentVariable('PATH', 'User') + ';' + [Environment]::GetEnvironmentVariable('PATH', 'Machine') + ";$env:PATH"
           (Get-Command opp).Source
           $v = opp -v; $v; if ("$v" -notmatch [regex]::Escape("O++ $version,")) { throw 'version' }
           opp --luajit -e "assert(jit.status()) print(jit.os, jit.arch, require('ffi').sizeof('long'))"; if ($LASTEXITCODE) { throw 'machine code' }
-          winget uninstall --manifest sums\winget --disable-interactivity; if ($LASTEXITCODE) { throw 'uninstall' }
+          winget uninstall --manifest sums\winget --accept-source-agreements --disable-interactivity; if ($LASTEXITCODE) { throw 'uninstall' }
           if (Get-Command opp -ErrorAction SilentlyContinue) { throw 'still there' }
