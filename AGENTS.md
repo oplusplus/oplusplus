@@ -694,6 +694,9 @@ A smaller program (2026-12-29, branch `smaller`; Linux x86-64, tuned, without na
 - Compressed (tuned program, 2,753 KB): xz with its x86 filter 970, Brotli 11 1,046, zstd 19 1,095, gzip 1,275, LZ4 1,456, Snappy 1,775. Releases use xz from now on.
 - Left: about 1.9 MB is our own code; 175 KB are Blood's tables of places for traps (`.blood_loc`, `.blood_blame`), and the compiled FFI library is twice as large as its source.
 
+Before 0.6: Luau's `mandel` had been 1.57 times as slow since the first loops for WebAssembly (`500cf9a`), on processors too, and neither the 81 programs nor the 29 benchmarks showed it. `calls` in `Vm.run` is also false while a loop is recorded, so `warm = calls`
+after a tail call was not what had been there. Whoever changes `Vm.run` for browsers has to run the 61 benchmarks of the website on a processor as well (`out/cycles-luau.py`).
+
 **How to measure small gains**: a new binary alone can move the average of the 81 programs by 0.006 and one program by 5%. An identical copy gives the same average to 0.001. So compare with
 the same code that has the change turned off by one condition, not with the build before.
 

@@ -1158,7 +1158,8 @@ pub fn Vm.run(mut vm: Vm) needs { Sys } fails { Throw } {
                         if vm.x.frames[fi].cont == C_CALL { vm.x.frames[fi].cdst = 0 }
                         vm.x.frames[fi].ext = ext.to_u8()
                         if hk { vm.hook_enter(true)?; break }
-                        warm = calls
+                        // Not `calls`, which is also false while a loop is recorded.
+                        warm = !(std.os.target() is .Wasm && vm.jit.web)
                         keep = true
                         break
                     }
