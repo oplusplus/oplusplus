@@ -21,7 +21,7 @@ export default defineConfig({
         { label: 'Guides', items: [{ autogenerate: { directory: 'docs/guides' } }] },
         { label: 'How it works', items: [{ autogenerate: { directory: 'docs/internals' } }] },
         { label: 'Development', collapsed: true, items: [{ autogenerate: { directory: 'docs/dev' } }] },
-        { label: 'More', items: ['docs/limits', { label: 'Playground', link: '/playground/' }] },
+        { label: 'More', items: ['docs/comparison', 'docs/limits', { label: 'Playground', link: '/playground/' }] },
       ],
     }),
   ],
