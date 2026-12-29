@@ -6,6 +6,9 @@ cp -r lua native cli cabi web workspace.blood "$1"; mkdir -p "$1/tests"; cp -r t
 sed -i -E 's/^(p[a-z]+ const JIT_HEAT[A-Z_]*: u32) = [0-9]+$/\1 = 1/' "$1/lua/jit.blood"
 sed -i -E 's/^(p[a-z]+ const ((MORE|WEB)_ROUNDS: u64|WEB_FIRST: u64|(HOT|WEB)_EXIT: u32)) = [0-9]+$/\1 = 3/' "$1/lua/loops.blood"
 sed -i -E 's/^(pub const WEB_PURSE: i64) = .*/\1 = 1 << 40/' "$1/lua/loops.blood"
+sed -i -E 's/^(priv const (WEB|SOME)_CALLS: u32|priv const WEB_WRONG: u32) = [0-9]+$/\1 = 1/' "$1/lua/loops.blood"
+sed -i 's/^pub const CALLS: u32 = 63$/pub const CALLS: u32 = 1/' "$1/lua/run.blood"
+[ "$(cat "$1/lua/loops.blood" "$1/lua/run.blood" | grep -cE '^(priv const (WEB_CALLS|SOME_CALLS|WEB_WRONG)|pub const CALLS): u32 = 1$')" = 4 ] || { echo "FAIL: a constant for functions has changed its form"; exit 1; }
 [ "$(grep -cE '^p[a-z]+ const ((MORE|WEB)_ROUNDS: u64|WEB_FIRST: u64|(HOT|WEB)_EXIT: u32) = 3$|^pub const WEB_PURSE: i64 = 1 << 40$' "$1/lua/loops.blood")" = 6 ] || { echo "FAIL: a constant for loops has changed its form"; exit 1; }
 sed -i 's/^pub const JIT_AREA: u64 = 1 << 25$/pub const JIT_AREA: u64 = 1 << 18/' "$1/lua/jit.blood"
 [ "$(grep -cE '^p[a-z]+ const (JIT_HEAT(_LATER)?: u32 = 1|JIT_AREA: u64 = 1 << 18)$' "$1/lua/jit.blood")" = 3 ] || { echo "FAIL: no JIT_HEAT or JIT_AREA to change"; exit 1; }

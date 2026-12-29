@@ -22,6 +22,7 @@ pub const VM_OPEN: i64 = 112
 pub const VM_TBC: i64 = 136
 pub const VM_TOP: i64 = 160
 pub const VM_CODE: i64 = 216
+pub const VM_K: i64 = 240
 pub const VM_HOT: i64 = 264
 pub const VM_CLOS: i64 = 288
 pub const VM_UPS: i64 = 312
@@ -99,8 +100,9 @@ pub const F_FLAGS: i64 = 42
 pub const F_EXT: i64 = 43
 pub const FRAME_SIZE: i64 = 44
 
-priv const H_K: i64 = 8
-priv const H_ENTRY: i64 = 16
+const H_K: i64 = 8
+const H_ENTRY: i64 = 16
+pub const H_PARAMS: i64 = 28
 priv const H_MISSES: i64 = 24
 priv const PASTED_EVENTS: i64 = 64
 pub const HOT_SIZE: i64 = 32
@@ -153,8 +155,8 @@ priv const JIT_HEAT_LATER: u32 = 400
 pub const JIT_MISSES: u32 = 1000
 
 // Beside the value tags, what `infer` knows of a register.
-priv const ANY: u8 = 254
-priv const UNSEEN: u8 = 255
+const ANY: u8 = 254
+const UNSEEN: u8 = 255
 
 @derive(Copy)
 pub struct Jit {
@@ -219,12 +221,14 @@ pub struct Jit {
     pub score: [i64; 64]
     /// For `Vm.can_pay`.
     pub since: i64
+    /// Calls in WebAssembly out of functions' code of those that have none.
+    pub calls: u32
     pub rounds: u64
     pub spent: i64
     pub work: i64
 }
 
-pub fn Jit.new() -> Jit { Jit { off: false, web: false, held: 0, math: 0, score: [0; 64], since: 0, rounds: 0, spent: 0, work: 0, used: 0, base: 0, heat: JIT_HEAT, enter: 0, exit: 0, chain: 0, oper_at: 0, place: 0, done: 0, chain_from: 0, resume: 0, special: 0, give: 0, no_eq: 0, close: 0, capture: 0, next: 0, random: 0, tausworthe: 0, paused: false, passes: 0, stale: false, resume_co: 0, packed: false, unpack: 0, pack: 0, modulo: 0, newer: false, loose: false, yield_co: 0, tested: 0, oper: 0, object: 0, t_int: 0, t_flt: 0, arm: false } }
+pub fn Jit.new() -> Jit { Jit { off: false, web: false, held: 0, math: 0, score: [0; 64], since: 0, calls: 0, rounds: 0, spent: 0, work: 0, used: 0, base: 0, heat: JIT_HEAT, enter: 0, exit: 0, chain: 0, oper_at: 0, place: 0, done: 0, chain_from: 0, resume: 0, special: 0, give: 0, no_eq: 0, close: 0, capture: 0, next: 0, random: 0, tausworthe: 0, paused: false, passes: 0, stale: false, resume_co: 0, packed: false, unpack: 0, pack: 0, modulo: 0, newer: false, loose: false, yield_co: 0, tested: 0, oper: 0, object: 0, t_int: 0, t_flt: 0, arm: false } }
 
 /// Whether machine code has to follow Windows' rules for calls.
 priv fn win64(arm: bool) -> bool { !arm && std.os.target() is .Windows }
@@ -1401,11 +1405,11 @@ pub fn Asm.load_function(mut j: Asm) {
 
 /// An operand: a register or a constant.
 @derive(Copy)
-priv enum Src { Reg(u64), K(Value) }
+enum Src { Reg(u64), K(Value) }
 
-priv struct Kid { id: u32, ups: Vec<UpDesc> }
+struct Kid { id: u32, ups: Vec<UpDesc> }
 
-priv struct Gen {
+struct Gen {
     /// Whole numbers that are too big, or -0, become floats: see `old_arith`.
     old: bool
     /// LuaJIT's random numbers.
@@ -1556,7 +1560,7 @@ priv const OP_SAME: u8 = 250
 priv const PASTE_DEPTH: i64 = 5
 
 /// A function whose code took the place of a call. Its registers are where a real call would have them.
-priv struct Inl {
+struct Inl {
     /// The one that has the call, and the call's place in `Vm.code`.
     up: u64
     at: u64
@@ -1591,7 +1595,7 @@ priv fn Draft.cut(mut d: Draft, n: u64) {
 priv const NO_VALUES: [Value; 3] = [VNIL; 3]
 
 /// Where the jump `i` at `pc` goes, or `NONE` for other instructions.
-priv fn aim_of(i: u64, pc: u64) -> u64 {
+fn aim_of(i: u64, pc: u64) -> u64 {
     match i_op(i) {
         OP_JMP | OP_FORLOOP | OP_TFORLOOP | OP_TFORPREP => (pc.to_i64() + 1 + i_sbx(i)).to_u64(),
         OP_FORPREP => (pc.to_i64() + 2 + i_sbx(i)).to_u64(),
@@ -2161,8 +2165,7 @@ pub fn Vm.drop_code(mut vm: Vm) {
 @inline(never)
 pub fn Vm.jit_compile(mut vm: Vm, p: u64, base: u64, cl: u64, guess: bool) needs { Native } {
     vm.jit_start()
-    // shortcut: WebAssembly only for loops so far.
-    if vm.jit.off || vm.jit.web { return }
+    if vm.jit.off { return }
     let h = vm.hot[p]
     let n = h.ncode.to_u64()
     let regs = h.stack.to_u64() + 1
@@ -2203,7 +2206,8 @@ pub fn Vm.jit_compile(mut vm: Vm, p: u64, base: u64, cl: u64, guess: bool) needs
     vm.ties[ties].pasted = []
     vm.keep_traced(p)
     // Which built-in functions give the last argument of a call does not depend on types: that stays without guesses.
-    if !vm.mode.old || h.flags & F_OLD != 0 { vm.paste(mut gen, guess && h.flags & F_SPLIT == 0) }
+    // shortcut: no pasted functions in WebAssembly yet, `wfunc.blood` would have to make their frames.
+    if !vm.jit.web && (!vm.mode.old || h.flags & F_OLD != 0) { vm.paste(mut gen, guess && h.flags & F_SPLIT == 0) }
     for i in 0..gen.ks.len() {
         let k = gen.ks[i]
         gen.names.push(if k.tag == STR { inline_id(vm.s.view(k.bits)) } else { NONE })
@@ -2220,6 +2224,7 @@ pub fn Vm.jit_compile(mut vm: Vm, p: u64, base: u64, cl: u64, guess: bool) needs
     vm.find_spots(mut gen)
     gen.infer()
     if gen.bad { return }
+    if vm.jit.web { vm.web_function(mut gen); return }
     if guess && gen.peel() {
         gen.clear()
         vm.find(mut gen)
@@ -2542,13 +2547,13 @@ priv fn inline_id(name: [u8]) -> u32 {
 
 priv fn either(a: u8, b: u8, t: u32) -> bool { a.to_u32() == t || b.to_u32() == t }
 priv fn number(t: u8) -> bool { t.to_u32() == INT || t.to_u32() == FLT }
-priv fn arith_type(a: u8, b: u8) -> u8 {
+fn arith_type(a: u8, b: u8) -> u8 {
     if !number(a) || !number(b) { ANY } else if either(a, b, FLT) { FLT.to_u8() } else { INT.to_u8() }
 }
 
 /// Whether ADD, SUB or MUL of a register and `c`, of types `x` and `y`, should be taken to give a float.
 /// The code then leaves for any other result. The ways in check types, so that a wrong guess only costs time.
-priv fn Gen.guess_float(s: Gen, x: u32, y: u32, b: u64, c: Src) -> bool {
+fn Gen.guess_float(s: Gen, x: u32, y: u32, b: u64, c: Src) -> bool {
     if !s.guessing || (x == INT && y == INT) || (x < 128 && x != INT && x != FLT) || (y < 128 && y != INT && y != FLT) { return false }
     let other = match c { .Reg(r) => s.saw(r).tag, .K(k) => k.tag }
     let mine = s.saw(b).tag
@@ -2556,12 +2561,12 @@ priv fn Gen.guess_float(s: Gen, x: u32, y: u32, b: u64, c: Src) -> bool {
     x == FLT || y == FLT || (fine && ((x > 128 && mine == FLT) || (y > 128 && other == FLT)))
 }
 /// The same for an integer: only with an integer constant, and if the register has one now.
-priv fn Gen.guess_int(s: Gen, x: u32, b: u64, c: Src) -> bool {
+fn Gen.guess_int(s: Gen, x: u32, b: u64, c: Src) -> bool {
     s.guessing && x == ANY.to_u32() && s.saw(b).tag == INT && (match c { .Reg(_) => false, .K(k) => k.tag == INT })
 }
 /// Whether an instruction that is not in a loop, and for which `r` is probably an integer, leaves if it is not. Whatever
 /// comes after it knows the type then. For comparisons, which take anything, there has to be a sum with `r` as well.
-priv fn Gen.narrows(s: Gen, r: u64, t: u32) -> bool { s.once[s.pc] && s.summed[r] && s.guess_int(t, r, .K(Value.int(0))) }
+fn Gen.narrows(s: Gen, r: u64, t: u32) -> bool { s.once[s.pc] && s.summed[r] && s.guess_int(t, r, .K(Value.int(0))) }
 priv fn Gen.arith_guess(mut s: Gen, x: u8, y: u8, b: u64, c: Src) -> u8 {
     let t = arith_type(x, y)
     if s.spots[s.pc].on != 0 { return t }
@@ -2602,7 +2607,7 @@ priv fn Gen.call_type(mut s: Gen, i: u64, a: u64, t: Vec<u8>) -> u8 {
 }
 
 /// Fills `floors`, in one go: nothing is known where a loop starts.
-priv fn Gen.find_floors(mut s: Gen) {
+fn Gen.find_floors(mut s: Gen) {
     let n = s.code.len()
     s.floors = Vec.filled<u64>(n + 1, ~0)
     s.floors[0] = 0
@@ -2767,8 +2772,8 @@ priv fn Gen.flow(mut s: Gen, mut work: Vec<u64>, to: i64, t: Vec<u8>) -> bool {
     true
 }
 
-priv fn Gen.fact(s: Gen, r: u64) -> u32 { if r < s.regs { s.facts[s.pc * s.regs + r].to_u32() } else { ANY.to_u32() } }
-priv fn Gen.may(s: Gen, r: u64, t: u32) -> bool { let f = s.fact(r); f == t || f == ANY.to_u32() }
+fn Gen.fact(s: Gen, r: u64) -> u32 { if r < s.regs { s.facts[s.pc * s.regs + r].to_u32() } else { ANY.to_u32() } }
+fn Gen.may(s: Gen, r: u64, t: u32) -> bool { let f = s.fact(r); f == t || f == ANY.to_u32() }
 
 // Registers for loops.
 
@@ -2848,7 +2853,7 @@ priv fn Gen.stub(mut s: Gen, f: u64, deep: bool) {
     s.j.jmp_far(s.g.exit)
 }
 /// Which registers something may still read before it is set again, a bit for each, at each instruction of the function itself.
-priv fn Gen.live(s: Gen) -> Vec<[u64; 4]> {
+fn Gen.live(s: Gen) -> Vec<[u64; 4]> {
     let n = s.redone.len()
     let all: [u64; 4] = [~0; 4]
     let live = Vec.filled<[u64; 4]>(n + 3, all)
@@ -3089,7 +3094,7 @@ priv fn Gen.event(mut s: Gen, ev: u64, x: Src, y: Option<Src>) {
 }
 
 /// Every jump, as its instruction and where it goes to.
-priv fn Gen.jumps(s: Gen) -> Vec<(u64, u64)> {
+fn Gen.jumps(s: Gen) -> Vec<(u64, u64)> {
     let all: Vec<(u64, u64)> = []
     for i in 0..s.code.len() {
         let next = i.to_i64() + 1
@@ -3854,7 +3859,7 @@ priv fn Gen.put_const(mut s: Gen, a: u64, k: Value) {
     if k.is_num() { s.load_home(a, k.tag) }
 }
 
-priv fn Gen.may_src(s: Gen, v: Src, t: u32) -> bool { match v { .Reg(r) => s.may(r, t), .K(k) => k.tag == t } }
+fn Gen.may_src(s: Gen, v: Src, t: u32) -> bool { match v { .Reg(r) => s.may(r, t), .K(k) => k.tag == t } }
 
 /// `d op= v` on integers, for ADD, SUB, MUL, BAND, BOR and BXOR.
 priv fn Gen.int_op(mut s: Gen, d: u8, op: u8, v: Src) {
@@ -3914,7 +3919,7 @@ priv fn Gen.bits(s: Gen, x: Src) -> u64 {
     }
 }
 /// Whether `b` `op` `c` always is what `old_arith` gives.
-priv fn Gen.never_wide(s: Gen, op: u8, b: u64, c: Src) -> bool {
+fn Gen.never_wide(s: Gen, op: u8, b: u64, c: Src) -> bool {
     // Towards 0 and on, by less than there is on the other side.
     if op != MUL && b < 64 && s.floors[s.pc] >> b & 1 != 0 && c is .K(k) && s.bits(c) < 53 && (op == SUB) == (k.bits.to_i64() > 0) { return true }
     if op != MUL { return std.num.max(s.bits(.Reg(b)), s.bits(c)) < 53 }
@@ -4199,7 +4204,7 @@ priv fn Gen.branch(mut s: Gen, i: u64, cc: u8) {
     if held { s.held.1 = s.j.buf.len() }
     s.goto(s.pc + 2)
 }
-priv fn Gen.target(s: Gen) -> u64 { (s.pc.to_i64() + 2 + i_sbx(s.code[s.pc + 1])).to_u64() }
+fn Gen.target(s: Gen) -> u64 { (s.pc.to_i64() + 2 + i_sbx(s.code[s.pc + 1])).to_u64() }
 /// Where a comparison goes when it is true, and when it is not.
 priv fn Gen.exits(mut s: Gen, i: u64) -> (u32, u32) {
     let yes = s.to(s.target())
@@ -4399,7 +4404,7 @@ priv fn Gen.table_of(mut s: Gen, r: u64) {
 /// `kind` that is `step` from the start or from the next one; or one of `SP_SUM`, `SP_FLIPPED` and `SP_METHOD`. `to` is the type of what
 /// it gives and 1, what a store takes, or a method's metatable.
 @derive(Copy)
-priv struct CSpot { on: u32, kind: u32, how: u32, to: u32, step: i64 }
+struct CSpot { on: u32, kind: u32, how: u32, to: u32, step: i64 }
 /// A sum with a number that comes second, or first.
 priv const SP_SUM: u32 = 3
 priv const SP_FLIPPED: u32 = 4

@@ -67,7 +67,8 @@ uint64_t opp_c_copy(const uint8_t *s, size_t n) {
 }
 void opp_c_free(uint64_t p) { free((void *)(uintptr_t)p); }
 void opp_c_read(uint8_t *out, uint64_t at, uint64_t n) { memcpy(out, (void *)(uintptr_t)at, n); }
+extern double opp_math(uint32_t f, double x, double y);
 typedef uint32_t Piece(uint32_t vm);
 void opp_w_run(void *vm, uint32_t at) { while (at) at = ((Piece *)(uintptr_t)at)((uint32_t)(uintptr_t)vm); }
-extern double opp_math(uint32_t f, double x, double y);
 uint64_t opp_w_math(void) { return (uintptr_t)opp_math; }
+#include "step.c"

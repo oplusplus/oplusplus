@@ -39,7 +39,7 @@ priv extern service C {
     priv fn b_from(at: u64, from: u64, n: u64) -> u64 = "opp_b_from";
     priv fn b_skip(at: u64, n: i64) -> u64 = "opp_b_skip";
     priv fn b_reset(at: u64) -> u64 = "opp_b_reset";
-    priv fn b_at(which: u32) -> u64 = "opp_b_at";
+    priv fn b_at(which: u32) -> u64 = "opp_w_at";
 }
 
 priv layer PageStdio: std.sys.Stdio needs { Page } {
