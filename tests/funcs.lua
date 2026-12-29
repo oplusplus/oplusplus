@@ -12,6 +12,7 @@ end
 local function text(v)
   if v ~= v then return "nan" end
   if not old and math.type(v) == "integer" then return tostring(v) end
+  if old and type(v) == "number" and v == floor(v) and v < 2^60 and v > -2^60 then return ("%.0f"):format(v) .. (v == 0 and 1 / v < 0 and "-" or "") end
   if type(v) == "number" then return ("%.14g"):format(v) .. "f" .. (v == 0 and 1 / v < 0 and "-" or "") end
   if type(v) == "table" or type(v) == "function" then return type(v) end
   return (tostring(v):gsub("^.-:%d+: ", ""))
@@ -40,8 +41,10 @@ local function order(a, b) return a < b, a <= b, a > b, a >= b, a == b, a ~= b, 
 local function pair(f) return function(i) if i < 2000 then return f(i, i % 9 + 1) end return f(values[i % 18 + 1], values[floor(i / 18) % 18 + 1]) end end
 run("math", pair(math_of)) run("rest", guarded(pair(rest))) run("order", pair(order))
 run("most", pair(function(a, b) local x, y = math.max(a, b), math.min(a, b) return x, y, math.abs(a), math.max(a, b, 5) end))
-local grow = old and 1 or math.maxinteger - 3000
-run("wraps", function(i) local a = grow + i return a + 1, a * 3, a - 5 end)
+local grow = old and 9007199254738992 or math.maxinteger - 3000
+local function wrap(a, b) return a + 1, a + b, a * 3, a - 5, 7 - a, -a - b, a * a, a * -b end
+run("wraps", function(i) return wrap(grow + i, i) end)
+run("wraps later", function(i) return wrap(i < 3000 and i or -grow - i, i) end)
 run("strings", guarded(function(i) return (i > 3000 and "10" or i) + 1, "3" * i, 10 - (i > 3500 and "x" or 2) end))
 
 -- Lists, fields, methods, metatables.
@@ -60,6 +63,11 @@ run("meta", function(i)
   local t = setmetatable({ n = i }, i > 2000 and meta or class)
   if i > 2000 then t.z = i return t.n, t.z, t.w, t[i], t(1, 2), t == setmetatable({}, meta), t < setmetatable({ n = 3000 }, meta), t + 1, t .. "x", -t end
   return t.n, t:get(1), t.get == base.get, t.w
+end)
+local function put(t, k, v) t[k] = v return rawget(t, k) end
+run("puts", function(i)
+  local t = setmetatable({ 1, 2 }, i > 2000 and i % 2 == 0 and meta or nil)
+  return put(t, "a" .. i % 3, i), put(t, 1, i), put(t, 3, i), put(t, 9, i), put(t, 2.5, i), put(t, 1, nil), put(t, 2.0, i), put(t, "a1", i), #t > 1
 end)
 run("errors", guarded(function(i)
   local k = i % 9
@@ -91,6 +99,21 @@ run("replaced", function(i) if i == 3000 then part = function(x) return "new", x
 local function kind(v) return v == nil, v and 1, type(v) end
 run("kinds", function(i) return kind(i < 3000 and i or i % 4 == 0 and "s" or i % 4 == 1 and nil or i % 4 == 2 and {} or false) end)
 run("made", function(i) return (function(a) return a + i end)(1) end)
+
+local result = function(i) if i > 3500 then return i % 3 == 0 and "7" or i / 2 elseif i > 3000 then return i + 0.5 end return i end
+local function use(i) local a = result(i) local b = a + 1 local c, d = result(i + 1), result(i + 2) return b, c * 2, d, a == c, i end
+run("results", use)
+local conv = math.sqrt
+local function converted(i) local a = conv(i) return a + 1, a * 2, a end
+run("converted", function(i) if i == 3000 then conv = floor elseif i == 3500 then conv = math.abs elseif i == 3700 then conv = tostring end local a, b, c = converted(i) return a, b, c end)
+-- Loops that are left inside a function that they called, and one that ends there with an error.
+local function deeper(j, k) if j % 7 == 3 then return j + 0.5 elseif j % 11 == 5 then return nil elseif j == k then error("stop " .. j, 0) end return j end
+local function pick(j, k) local v = deeper(j, k) if not v then return 1 end return v * 2 end
+run("left", function(i)
+  local s, n = 0, 0
+  local ok, e = pcall(function() for j = i, i + 40 do s = s + pick(j, i > 1500 and i + 38 or 0) n = n + 1 end return "done" end)
+  return ok, e, s, n
+end, 2000)
 
 -- Too deep, with an error far down, in coroutines, and with a stack that has to grow.
 local depth
