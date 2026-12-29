@@ -7,14 +7,14 @@ Last updated on 29 December 2026. Replace this page when it's out of date, inste
 - **Newest release: [0.6](https://github.com/lutvzn/oplusplus/releases/tag/v0.6)**, published on 29 December 2026 from `b65b42e`. The program is smaller, Linux has `.deb` and `.rpm` packages, and the playground has the compiler. The README and the website are up to date with it, the [article](https://lutvzn.com/blog/catching-up-with-luajit/) is about 0.5.
 - **Speed against LuaJIT**, typical (median) on the 61 published benchmarks, measured with 0.6: 0.99 on x86-64, 0.88 on ARM64 (Neoverse N2; 0.5 had been measured on a V3). On 20 larger programs, x86-64: 1.23 times. On 15 libraries that nobody had tuned for, shortly before 0.4.1: 1.09 times.
 - **Tests before the release:** the full suite on the exact Linux programs for both processors, 9,300 new random programs without a mistake in O++, LuaJIT's own tests, all archives opened on their own systems, and the packages for both processors installed on Debian, Ubuntu, Fedora and AlmaLinux.
-- **Homebrew and Scoop:** `tests/taps.sh` writes the files for both, tried with 0.5 on GitHub's machines, on the branch `taps-test`. They need two repositories of their own, which don't exist yet.
+- **Homebrew and Scoop:** 0.6 is in [homebrew-tap](https://github.com/lutvzn/homebrew-tap) and [scoop-bucket](https://github.com/lutvzn/scoop-bucket). Installing, running and removing it was tested on GitHub's Macs, Linux and Windows machines, x86-64 and ARM64. A second Homebrew name `opp` was tried: Homebrew's trust rule refuses it.
 
 ## Next
 
 Nothing is decided. Candidates:
 
 - **The slowest libraries and programs:** `inspect`, Dijkstra and the word counter among ours, and those in [`AGENTS.md`](../AGENTS.md).
-- **A smaller program:** the Linux one is 2.75 MB without the names of its functions (3.5 in 0.5), LuaJIT 0.6. The Mac one still has those names.
+- **A smaller program:** the Linux one is 2.75 MB without the names of its functions (3.5 in 0.5), LuaJIT 0.6.
 
 More are in [`TODO.md`](../TODO.md).
 
@@ -30,6 +30,13 @@ More are in [`TODO.md`](../TODO.md).
 The Windows, Mac and ARM64 downloads on a normal computer (GitHub opens and tests them on its own machines), a real processor without AVX2 (only emulated), and the playground in Safari itself and on phones (Chromium, Firefox and WebKit run its tests on Linux).
 
 ## Put off
+
+**WinGet.** Put off on 29 December 2026; nothing was written or sent. From Microsoft's repository, read that day:
+
+- It takes one pull request to [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs), "New package: lutvzn.oplusplus version X", with three files (version, installer, description). Our `.zip` files will do: `InstallerType: zip` with `NestedInstallerType: portable`, as `sharkdp.bat` has it.
+- `winget validate` and `winget install --manifest` have to pass first. The owner of the account has to accept Microsoft's contributor agreement. Then come automatic checks with a malware scan, and a moderator.
+- The risk is that scan: O++ is unsigned, new, and makes machine code. What is flagged is not accepted.
+- Every release needs another pull request.
 
 **RISC-V and MIPS.** Blood supports neither. The browser build could run there in a WebAssembly engine; looked up on 29 December 2026, not tried:
 

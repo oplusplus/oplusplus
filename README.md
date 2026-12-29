@@ -22,7 +22,16 @@ Embed O++ as a Blood package or load it as a C library from other languages. Cod
 | Windows | Windows 10 or newer, on ARM64 Windows 11 |
 | Mac | macOS 15 or newer |
 
-Linux has packages, which also install the C library:
+With [Homebrew](https://brew.sh) on Macs and Linux, or [Scoop](https://scoop.sh) on Windows, which also update it later:
+
+```sh
+brew install lutvzn/tap/oplusplus
+
+scoop bucket add oplusplus https://github.com/lutvzn/scoop-bucket
+scoop install oplusplus/oplusplus
+```
+
+Linux has packages, too, which also install the C library:
 
 ```sh
 sudo apt install ./oplusplus_0.6_amd64.deb          # Debian, Ubuntu

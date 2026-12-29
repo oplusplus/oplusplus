@@ -40,7 +40,10 @@ New numbers go into the table in the main `README.md`. `bench/chart.py` then dra
 1. The full suite, LuaJIT's own tests and the real programs pass on the exact build that will be released.
 2. Raise the version in `cli/main.blood`.
 3. Push a branch `release-VERSION`. `release.yml` then builds and tests everything, packs all archives but the Linux one for x86-64 (`tests/pack.sh`) and tries each on its system (`tests/open.sh`). They are its artifact `release`; nothing is published. The one for x86-64 Linux is built on AlmaLinux 9, so that it runs with glibc 2.34, and packed here.
-4. Pack x86-64 Linux in a container of Ubuntu 24.04 with `rpm`, `xz-utils`, `python3` and `binutils`: `tests/pack.sh linux-x86_64 PROGRAM DIR` makes the `.tar.xz`, the `.deb` and the `.rpm` (`tests/pkg.sh`). `tests/install.sh IMAGE PACKAGE` installs, tries and removes a package: Debian 12, Ubuntu 22.04, Fedora, AlmaLinux 9. The README and the install page still name the `.tar.gz` files of 0.5.
+4. Pack x86-64 Linux in a container of Ubuntu 24.04 with `rpm`, `xz-utils`, `python3` and `binutils`: `tests/pack.sh linux-x86_64 PROGRAM DIR` makes the `.tar.xz`, the `.deb` and the `.rpm` (`tests/pkg.sh`). `tests/install.sh IMAGE PACKAGE` installs, tries and removes a package: Debian 12, Ubuntu 22.04, Fedora, AlmaLinux 9.
 5. Check all files for private paths with `strings`.
 6. The archives need `LICENSE` and `LICENSE-fpfmt`.
 7. Publish, then update the README, the install page, the website and the article. They must not link to a release before it exists.
+8. Homebrew and Scoop: `tests/taps.sh VERSION DIR`, with the release's `.sha256` files in DIR, writes `oplusplus.rb` and `oplusplus.json`. They belong into `Formula` of [homebrew-tap](https://github.com/lutvzn/homebrew-tap) and `bucket` of [scoop-bucket](https://github.com/lutvzn/scoop-bucket). Then start the workflow `taps` by hand: it installs the newest release from both.
+
+Measure the 61 benchmarks of the website before publishing, not after: in 0.6 only they showed that `mandel` had become 1.57 times as slow. GitHub's ARM64 machines have two kinds of processors, so compare two versions only within one run (`arm64.yml` with `speed` and `bases`).

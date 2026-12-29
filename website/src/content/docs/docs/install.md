@@ -3,6 +3,23 @@ title: Install
 description: Download O++ or build it from source.
 ---
 
+## With a package manager
+
+[Homebrew](https://brew.sh), on Macs and Linux:
+
+```sh
+brew install lutvzn/tap/oplusplus
+```
+
+[Scoop](https://scoop.sh), on Windows:
+
+```powershell
+scoop bucket add oplusplus https://github.com/lutvzn/scoop-bucket
+scoop install oplusplus/oplusplus
+```
+
+Both install the command `opp`, for x86-64 and ARM64. `brew upgrade oplusplus` or `scoop update oplusplus` gets a new version. Homebrew only takes the full name `lutvzn/tap/oplusplus` at first, as it asks for trust in packages that aren't its own.
+
 ## Download
 
 [Releases](https://github.com/lutvzn/oplusplus/releases) have the `opp` command for ARM64 processors, and for x86-64 ones with SSE4.2 and POPCNT, which nearly all since 2011 have.
