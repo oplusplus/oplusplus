@@ -28,7 +28,7 @@ More are in [`TODO.md`](../TODO.md).
 
 ## Not tested
 
-The Windows, Mac and ARM64 downloads on a normal computer (GitHub opens and tests them on its own machines), a real processor without AVX2 (only emulated), and the playground in Firefox, Safari and on phones.
+The Windows, Mac and ARM64 downloads on a normal computer (GitHub opens and tests them on its own machines), a real processor without AVX2 (only emulated), and the playground in Safari itself and on phones (Chromium, Firefox and WebKit run its tests on Linux).
 
 ## Put off
 

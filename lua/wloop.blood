@@ -779,6 +779,12 @@ priv fn Web.go_to(mut o: Web, pc: u32) {
     o.w.get(o.vm); o.w.mem(L32, VM_JAT); o.w.mem(L32, pc.to_i64() * 4); o.op(W_RETURN)
 }
 
+/// A module of that size was made: about the microseconds that the browser takes for it. A program that still needs new ones after thousands, as it
+/// makes new functions all the time, gains little from them, and browsers keep much memory for each: they get dearer.
+pub fn Vm.paid(mut vm: Vm, size: u64) {
+    vm.jit.made += 1
+    vm.jit.spent += (100 + size.to_i64() / 16) * (1 + vm.jit.made / 2000)
+}
 /// Makes the module for the loop that was just recorded; `Vm.trace_compile` has prepared it.
 @overflow(wrap)
 pub fn Vm.web_compile(mut vm: Vm, parent: u64, after: u32, sums: Sums, hoped: u32, last: Vec<u32>) needs { Native } {
@@ -924,8 +930,7 @@ pub fn Vm.web_compile(mut vm: Vm, parent: u64, after: u32, sums: Sums, hoped: u3
     if vm.tr.from == 0 { vm.jat[vm.tr.head] = to; let pc = vm.tr.head.to_u64(); vm.begins[pc / 64 % 64] |= 1 << (pc % 64) } else { vm.side[vm.tr.from - 1] = to }
     vm.cont.push(0)
     vm.jit.score[vm.tr.head % 64] = 0
-    // About what the browser takes for it.
-    vm.jit.spent += 100 + code.len().to_i64() / 16
+    vm.paid(code.len())
     let none = Vec.filled<u8>(n, 0)
     vm.keep_code(parent, after, hits, to, move none, 0)
 }

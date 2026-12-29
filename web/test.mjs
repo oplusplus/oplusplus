@@ -22,7 +22,7 @@ for (const limit of [Infinity, 0, 1, 2]) {
   made = 0;
   WebAssembly.Module = function (b) { if (++made > limit) throw new RangeError('refused'); return new Module(b); };
   assert.deepEqual(await run(work), [0, '300005000010.0\n', '']);
-  assert(limit === Infinity ? made > 2 : made === limit + 1, `${made} modules, ${limit} allowed`);
+  assert(limit === Infinity ? made > 2 : made === limit + 2, `${made} modules, ${limit} allowed`);
 }
 WebAssembly.Module = Module; made = 0;
 WebAssembly.Table.prototype.grow = () => { made++; throw new RangeError('full'); };

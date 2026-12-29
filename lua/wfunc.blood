@@ -734,7 +734,7 @@ pub fn Vm.web_function(mut vm: Vm, mut s: Gen) needs { Native } {
     let at = Native.install(0, 0, code).to_u32()
     if at == 0 { vm.jit.off = true; return }
     vm.jit.used += code.len() + PER_MODULE
-    vm.jit.spent += 100 + code.len().to_i64() / 16
+    vm.paid(code.len())
     vm.hot[s.proto].misses = if s.guessed { 0 } else { NONE }
     vm.hot[s.proto].entry = at
     for i in begins { if !vm.traced(s.first + i) { vm.jat[s.first + i] = at } }
