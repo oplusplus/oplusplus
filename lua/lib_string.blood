@@ -260,7 +260,7 @@ fn Vm.s_gmatch_next(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
         if !any { let next = vm.skip(s.bits, p.bits, si, 0); if next == ANYWHERE { any = true } else { si = next } }
     }
     vm.set_own(2, Value.int(ls.to_i64() + 1))
-    vm.ret(a, VNIL)
+    0
 }
 
 fn Vm.s_gsub(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {

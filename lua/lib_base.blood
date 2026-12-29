@@ -628,9 +628,11 @@ fn Vm.t_sort(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     vm.t.whole(w.to_u64(), nn)
     for i in 1..nn + 1 {
         let v = if vm.plain(t) { vm.t.v[t.bits].get_int(i.to_i64()) } else { vm.get(t, Value.int(i.to_i64()))? }
+        // The next `__index` may collect garbage, which has to find this one.
+        vm.t.changed(mut vm.gc, w.to_u64())
         vm.t.v[w].put(i - 1, v)
+        vm.t.v[w].n = i.to_u32()
     }
-    vm.t.v[w].n = nn.to_u32()
     if f.tag == NIL && vm.all_ints(w) {
         // Equal integers are the same, so that any order of comparing them will do.
         let v: Vec<i64> = Vec.with_capacity<i64>(nn)
