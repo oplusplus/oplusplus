@@ -9,5 +9,5 @@ make() {
 }
 [ "$1" = make ] || { make; exit; }
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT; b=$t/opp
-sed -i 's/(b".*", \([A-Z]\)/(b"", \1/' lua/ready.blood
+sed -i 's/^\(priv const .*: \[u8; \)[0-9]*\] = b".*"$/\10] = b""/' lua/ready.blood
 blood build cli --export-rt -o "$b" && make > "$t/new" && cp "$t/new" lua/ready.blood

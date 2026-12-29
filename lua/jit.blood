@@ -2095,7 +2095,7 @@ priv const OLD_CPU: bool = false
 pub fn Vm.jit_start(mut vm: Vm) needs { Native } {
     if vm.jit.used == 0 {
         let g = Jit.new()
-        if Native.target() & 16 != 0 {
+        if std.os.target() is .Wasm && Native.target() & 16 != 0 {
             g.web = true
             g.packed = vm.t.packed
             g.loose = vm.mode.old
@@ -2210,7 +2210,7 @@ pub fn Vm.jit_compile(mut vm: Vm, p: u64, base: u64, cl: u64, guess: bool) needs
     vm.keep_traced(p)
     // Which built-in functions give the last argument of a call does not depend on types: that stays without guesses.
     // shortcut: no pasted functions in WebAssembly yet, `wfunc.blood` would have to make their frames.
-    if !vm.jit.web && (!vm.mode.old || h.flags & F_OLD != 0) { vm.paste(mut gen, guess && h.flags & F_SPLIT == 0) }
+    if !(std.os.target() is .Wasm && vm.jit.web) && (!vm.mode.old || h.flags & F_OLD != 0) { vm.paste(mut gen, guess && h.flags & F_SPLIT == 0) }
     for i in 0..gen.ks.len() {
         let k = gen.ks[i]
         gen.names.push(if k.tag == STR { inline_id(vm.s.view(k.bits)) } else { NONE })
@@ -2227,7 +2227,7 @@ pub fn Vm.jit_compile(mut vm: Vm, p: u64, base: u64, cl: u64, guess: bool) needs
     vm.find_spots(mut gen)
     gen.infer()
     if gen.bad { return }
-    if vm.jit.web { vm.web_function(mut gen); return }
+    if (std.os.target() is .Wasm && vm.jit.web) { vm.web_function(mut gen); return }
     if guess && gen.peel() {
         gen.clear()
         vm.find(mut gen)
