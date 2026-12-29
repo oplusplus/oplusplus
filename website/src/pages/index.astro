@@ -12,7 +12,7 @@ const engines = [
 ];
 const processors = [
   { name: 'x86-64', how: 'CPU cycles', on: 'Median of 3 to 5 runs on an Intel Core i7-13620H' },
-  { name: 'ARM64', how: 'Elapsed time', on: 'Median of 5 runs on one of GitHub’s Linux machines (ARM Neoverse V3)' },
+  { name: 'ARM64', how: 'Elapsed time', on: 'Median of 5 runs on one of GitHub’s Linux machines (ARM Neoverse N2)' },
 ];
 // In the order of the table's columns.
 const parts = processors.flatMap(processor => engines.map(engine => ({ ...engine, processor }))).map((engine, e) => {
@@ -89,7 +89,7 @@ const stars = Array.from({length: 280}, () => ({
           </> : <>
             <p>On {p.processor.name}, O++ is typically <strong>{p.typical.toFixed(2)}× as fast as LuaJIT</strong>: ahead in {p.ahead} of {rows.length} benchmarks, level in {rows.length - p.ahead - p.behind} and behind in {p.behind}. Grey bars show where O++ is slower.</p>
             {i < engines.length ? <p>In 15 libraries that we had never looked at, it was typically 1.09× as fast, and 0.52× in the slowest.</p>
-              : <p>ARM64 support is new. On another processor, a Neoverse N2, it was typically 0.87×.</p>}
+              : <p>On GitHub’s other ARM64 processor, a Neoverse V3, it was typically 0.92×.</p>}
           </>}
         </div>
       ))}
@@ -114,7 +114,7 @@ const stars = Array.from({length: 280}, () => ({
               <b>{r.text}×</b>
             </div>
           ); })}
-          <small>{e.processor.how} of {e.full} divided by that of O++ 0.5. {e.processor.on}. Logarithmic scale.</small>
+          <small>{e.processor.how} of {e.full} divided by that of O++ 0.6. {e.processor.on}. Logarithmic scale.</small>
         </div>
       ))}
     </div>
