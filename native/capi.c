@@ -30,7 +30,7 @@ enum {
   DONE, C_STR, C_TEXT, C_GET, C_GETS, C_SET, C_SETS, C_RAWGET, C_RAWSET, C_TABLE, C_CALL, C_PCALL, C_ERROR, C_UDATA,
   C_BLOCK, C_GETMETA, C_SETMETA, C_GETUP, C_SETUP, C_FUNC, C_CLOSURE, C_POINTER, C_LEN, C_RAWLEN, C_NEXT, C_CONCAT,
   C_ARITH, C_COMPARE, C_LOAD, C_GETUV, C_SETUV, C_ROOM, C_NUMBER, C_REGISTRY, C_YIELD, C_VIEW,
-  C_NEWTHREAD, C_RESUME, C_MOVE, C_STATUS, C_CLOSE, C_THREAD, C_WIDE, C_CALLBACK
+  C_NEWTHREAD, C_RESUME, C_MOVE, C_STATUS, C_CLOSE, C_THREAD, C_WIDE, C_CALLBACK, C_TBC
 };
 /* Built-in functions, by their number in native.blood. */
 enum { N_COLLECT = 1, N_WARN = 12, N_DUMP = 26, N_GETINFO = 121, N_GETLOCAL = 122, N_GETUPVALUE = 125, N_JOIN = 126,
@@ -182,6 +182,7 @@ static TV at(Ctx *c, int idx) {
 static void close_slot(Ctx *c, int64_t i) {
   TV v = c->base[i];
   lua_State *L = c->L;
+  ask1(c, C_TBC, 0);
   push(c, v);
   if (luaL_getmetafield(L, -1, "__close") != LUA_TNIL) { push(c, v); push(c, make(NIL, 0)); lua_callk(L, 2, 0, 0, NULL); }
   c->n--;
@@ -751,7 +752,7 @@ size_t lua_stringtonumber(lua_State *L, const char *s) {
 static void *alloc(void *ud, void *p, size_t old, size_t n) { (void)ud; (void)old; if (n) return realloc(p, n); free(p); return NULL; }
 lua_Alloc lua_getallocf(lua_State *L, void **ud) { (void)L; if (ud) *ud = NULL; return alloc; }
 void lua_setallocf(lua_State *L, lua_Alloc f, void *ud) { (void)L; (void)f; (void)ud; }
-/* shortcut: an error skips `__close`, which only the C function's own slots notice; `__gc` still comes. */
+/* The interpreter knows the slots too, for errors. */
 void lua_toclose(lua_State *L, int idx) {
   Ctx *c = of(L);
   if (!lua_toboolean(L, idx)) return;
@@ -759,6 +760,7 @@ void lua_toclose(lua_State *L, int idx) {
   lua_pop(L, 1);
   if (c->ntbc == MAX_TBC) luaL_error(L, "too many slots to close");
   c->tbc[c->ntbc++] = lua_absindex(L, idx) - 1;
+  ask1(c, C_TBC, (uint64_t)c->tbc[c->ntbc - 1] + 1);
 }
 void lua_closeslot(lua_State *L, int idx) {
   Ctx *c = of(L);

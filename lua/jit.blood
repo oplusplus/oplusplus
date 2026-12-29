@@ -1714,7 +1714,7 @@ priv fn single(id: u32, b: u64) -> bool {
         N_TYPE | N_GETMETATABLE | N_TOSTRING | N_UPPER | N_LOWER => b == 2,
         N_CHAR => b >= 2 && b <= 7,
         N_TONUMBER => b == 2 || b == 3,
-        N_FMOD | N_RAWGET | N_REP => b == 3,
+        N_FMOD | N_RAWGET | N_REP | N_ATAN2 => b == 3,
         N_SUB => b == 3 || b == 4,
         N_FORMAT => b >= 2 && b <= 6,
         _ => false,
@@ -2537,7 +2537,7 @@ priv fn inline_id(name: [u8]) -> u32 {
     else if name == b"byte" { N_BYTE } else if name == b"sub" { N_SUB } else if name == b"insert" { N_INSERT } else if name == b"remove" { N_REMOVE }
     else if name == b"select" { N_SELECT } else if name == b"pcall" { N_PCALL } else if name == b"setmetatable" { N_SETMETATABLE }
     else if name == b"sin" { N_SIN } else if name == b"cos" { N_COS } else if name == b"tan" { N_TAN } else if name == b"asin" { N_ASIN }
-    else if name == b"acos" { N_ACOS } else if name == b"atan" { N_ATAN } else if name == b"exp" { N_EXP } else if name == b"log" { N_LOG }
+    else if name == b"acos" { N_ACOS } else if name == b"atan" { N_ATAN } else if name == b"atan2" { N_ATAN2 } else if name == b"exp" { N_EXP } else if name == b"log" { N_LOG }
     else if name == b"random" { N_RANDOM } else if name == b"fmod" { N_FMOD } else if name == b"modf" { N_MODF } else if name == b"tointeger" { N_TOINT } else if name == b"yield" { N_YIELD } else if name == b"resume" { N_RESUME }
     else if name == b"pairs" { N_PAIRS } else if name == b"ipairs" { N_EACH } else if name == b"assert" { N_ASSERT } else if name == b"type" { N_TYPE }
     else if name == b"put" { N_PUT } else if name == b"tostring" { N_TOSTRING } else if name == b"tonumber" { N_TONUMBER }
@@ -2590,6 +2590,7 @@ priv fn Gen.call_type(mut s: Gen, i: u64, a: u64, t: Vec<u8>) -> u8 {
     let r = match s.guess(a) {
         N_SQRT | N_SIN | N_COS | N_TAN | N_ASIN | N_ACOS | N_EXP | N_LOG => if i_b(i) == 2 { FLT.to_u8() } else { ANY },
         N_ATAN => if i_b(i) == 2 || i_b(i) == 3 { FLT.to_u8() } else { ANY },
+        N_ATAN2 => if i_b(i) == 3 { FLT.to_u8() } else { ANY },
         N_RANDOM => if i_b(i) == 1 { FLT.to_u8() } else if i_b(i) == 2 || i_b(i) == 3 { INT.to_u8() } else { ANY },
         N_FLOOR | N_CEIL | N_MODF => if i_b(i) == 2 { INT.to_u8() } else { ANY },
         N_ABS => if i_b(i) == 2 && number(t[a + 1]) { t[a + 1] } else { ANY },
@@ -3238,7 +3239,7 @@ priv fn is_math(id: u32) -> bool { (id >= N_ABS && id <= N_MTYPE) || is_bit(id) 
 priv fn is_bit(id: u32) -> bool { id >= N_BIT && id < N_BIT + 11 }
 /// Whether `natives` has code for that function of `bit` with so many arguments, less 1 as in OP_CALL.
 priv fn bit_fits(id: u32, b: u64) -> bool { let f = id - N_BIT; if f < 2 || f == 10 { b == 2 } else if f < 5 { b >= 3 && b <= 9 } else { b == 3 } }
-priv fn calls_c(id: u32) -> bool { id == N_SIN || id == N_COS || id == N_TAN || id == N_ASIN || id == N_ACOS || id == N_ATAN || id == N_EXP || id == N_LOG }
+priv fn calls_c(id: u32) -> bool { id == N_SIN || id == N_COS || id == N_TAN || id == N_ASIN || id == N_ACOS || id == N_ATAN || id == N_ATAN2 || id == N_EXP || id == N_LOG }
 priv fn enters(id: u32) -> bool { id == N_PCALL || id == N_YIELD || id == N_RESUME }
 
 /// Instructions whose machine code leaves in no other way than by `way_out`.
@@ -5397,7 +5398,8 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
         // `return math.modf(x)` gives both results.
         N_MODF => b == 2 && want == 1 && !tail,
         N_SIN | N_COS | N_TAN | N_ASIN | N_ACOS | N_EXP | N_LOG => b == 2 && want == 1 && s.libm[c_name(id)] != 1,
-        N_ATAN => (b == 2 || b == 3) && want == 1 && s.libm[LM_ATAN2] != 1,
+        N_ATAN => (b == 2 || (b == 3 && !s.g.loose)) && want == 1 && s.libm[LM_ATAN2] != 1,
+        N_ATAN2 => b == 3 && want == 1 && s.libm[LM_ATAN2] != 1,
         N_RANDOM => b >= 1 && b <= 3 && want == 1,
         N_YIELD => b != 0 && !tail,
         N_RESUME => b >= 2 && !tail,
@@ -5447,7 +5449,7 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
             s.c_call(c_name(id))
             s.put_float(a)
         }
-        N_ATAN => {
+        N_ATAN | N_ATAN2 => {
             s.num(0, .Reg(a + 1))
             if b == 3 { s.num(1, .Reg(a + 2)) } else { s.num(1, .K(Value.float(1.0))) }
             s.c_call(LM_ATAN2)

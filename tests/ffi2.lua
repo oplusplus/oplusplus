@@ -27,3 +27,14 @@ p(debug.gethook())
 local name = os.tmpname() io.open(name, "w"):close()
 p(io.lines(name)()) p(io.open(name):lines()()) os.remove(name)
 local f = io.tmpfile() f:write("abc") f:seek("set") p(pcall(f.read, f, -1)) p(f:read(2))
+-- `string.format` takes 64-bit integers for numbers, but no other C data and none that are `const`.
+for _, v in ipairs { 5LL, -1ULL, ffi.new("long", 9), ffi.new("const int64_t", 9), ffi.new("volatile uint64_t", 9), ffi.new("int", 7), ffi.new("double", 2.5), ffi.new("int[2]"), ffi.new("struct { const int64_t x; }", { 3 }).x } do
+  for _, f in ipairs { "%d", "%5d", "%x", "%u", "%c", "%g", "%s", "%q" } do local ok, s = pcall(string.format, f, v) p(f, ok, (s:gsub("0x%x+", "P"):gsub("to '.-'", "to 'format'"))) end
+end
+-- The upvalues that built-in functions show.
+for _, f in ipairs { print, type, pairs, ipairs, tostring, next, math.floor } do
+  local r = {} for i = -1, 16 do local n, v = debug.getupvalue(f, i) if n then r[#r + 1] = n .. "=" .. (type(v) == "function" and (v == next and "next" or v == ipairs {} and "step" or "?") or tostring(v)) end end
+  p(debug.getinfo(f, "u").nups, #r, table.concat(r, " "), select("#", debug.getupvalue(f, 1)))
+end
+do local x, y = 1, 2 local function f() return x, y end local id = debug.upvalueid
+  p(type(id(print, 1)), id(print, 1) == id(print, 1), id(type, 1) ~= id(type, 2), id(f, 1) ~= id(f, 2), pcall(id, f, 3) == false, pcall(id, print, 2) == false, pcall(id, print, 0) == false) end

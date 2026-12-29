@@ -220,7 +220,7 @@ pub fn Vm.math(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw 
         14 => { let x = vm.need_num(a, 1)?; vm.one(a, vm.c_math(LM_ACOS, x, 0.0)) }
         15 => {
             let y = vm.need_num(a, 1)?
-            let x = if vm.arg(a, 2).none_or_nil() { 1.0 } else { vm.need_num(a, 2)? }
+            let x = if vm.mode.old || vm.arg(a, 2).none_or_nil() { 1.0 } else { vm.need_num(a, 2)? }
             vm.one(a, vm.c_math(LM_ATAN2, y, x))
         }
         16 => { let _ = vm.need_any(a, 1)?; vm.ret(a, if vm.to_int(v) is .Some(i) { Value.int(i) } else { VNIL }) }

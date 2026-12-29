@@ -85,6 +85,8 @@ pub fn Vm.use_mode(mut vm: Vm, mode: Mode) needs { Sys } fails { Throw } {
     vm.set_field(m, "__name", VNIL)
     let b = vm.make_lib(BIT, N_BIT)
     vm.add_lib("bit", b)
+    let math = vm.get_global("math").bits
+    vm.set_field(math, "atan2", Value.obj(NAT, N_ATAN2))
     vm.run_prelude()?
     if !mode.binary { return }
     vm.rng = TAUSWORTHE_START
@@ -231,7 +233,7 @@ end
 string.gfind = string.gmatch
 
 -- Mathematics.
-math.mod, math.atan2 = math.fmod, math.atan
+math.mod = math.fmod
 function math.pow(x, y) return x ^ y end
 function math.log10(x) return math.log(x, 10) end
 function math.cosh(x) return (exp(x) + exp(-x)) / 2 end

@@ -52,6 +52,8 @@ fn Vm.run_c(mut vm: Vm, a: Args, id: u32) -> u64 needs { Sys } fails { Throw } {
     Native.c_end(ctx, !ok || r[0] == C_YIELD)
     if !ok { fail Throw {} }
     if r[0] == C_YIELD {
+        // shortcut: a function that yields does not close its slots.
+        while vm.next_tbc(a.base) is .Some(_) {}
         // From the first argument on, as `view_base` expects.
         let from = vm.x.top - r[1]
         for i in 0..r[1] { let v = vm.at(from + i); vm.put(a.base + i, v) }
@@ -414,6 +416,8 @@ fn Vm.c_answer(mut vm: Vm, base: u64, mut r: [u64]) needs { Sys } fails { Throw 
         41 => r[0] = vm.c_state(r[1].to_u32()),
         42 => vm.t.unpack(),
         43 => vm.ffi_back(r)?,
+        // A slot to close, plus one, or 0 if the last one is being closed. An error closes them as it does those of Lua functions.
+        44 => if r[1] == 0 { let _ = vm.next_tbc(base) } else { vm.x.tbc.push((base + r[1] - 1).to_u32()) },
         _ => r[0] = match r[1] { 1 => vm.cur.to_u64(), 2 => if vm.x.nested == 0 { 1 } else { 0 }, _ => vm.registry.to_u64() },
     }
 }
