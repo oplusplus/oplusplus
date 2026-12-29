@@ -488,6 +488,8 @@ fn Trace.emit(mut t: Trace, op: u8, ty: u32, a: u32, b: u32, k: u64) -> u32 {
         IR_SLEN if x.op == IR_SNEW => return t.ir[x.b].b,
         // A new table is not any that was there before.
         IR_NE if ty == 0 && a != b && (x.op == IR_NEW || y.op == IR_NEW) => return 0,
+        // The length of a list that is not made, in the next round of a loop that walks over one and replaces it.
+        IR_EQ if ty == INT && (a == 0 || b == 0) => { t.stop("length of a new table"); return 0 }
         IR_EQ if a == b && ty != FLT => return 0,
         IR_EQ | IR_PROTO if op == IR_EQ && x.op == IR_K && y.op == IR_K => { t.stop("never equal"); return 0 }
         IR_NODE | IR_LACKS if x.op == IR_NEW => {

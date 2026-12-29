@@ -133,3 +133,15 @@ run("trees", function(i) return count(tree(i % 8)) end, 300)
 collectgarbage()
 run("text", function(i) local t = {} each(1, 5, function(k) t[k] = "s" .. (i * k) end) return #table.concat(t), t[5] end, 2000)
 print(#shared > 0)
+
+-- A function that is called once: its loop cannot be recorded, as it goes through a coroutine each time, so the function itself gets code while it runs.
+local function once(...)
+  local co = coroutine.wrap(function(a) while true do a = coroutine.yield(a + 1, a % 3) end end)
+  local n, s, t = 0, 0.5, { ... }
+  for i = 1, 60000 do
+    local x, y = co(i)
+    if y == 0 then n = n + x elseif y == 1 then s = s + x / 2 else t[#t + 1 - i % 2] = x end
+  end
+  return n, s, #t, t[#t], select("#", ...)
+end
+print("once", once(7, 8, 9))

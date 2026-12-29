@@ -5,7 +5,7 @@
 namespace opp
 
 /// The browser's own compiler takes seconds and all memory for the largest: 3 GB for one of 2 MB. More bytes than this are not made.
-priv const LARGEST: u64 = 60000
+priv const LARGEST: u64 = 120000
 /// The `Hot.heat` of functions that were larger.
 pub const NEVER_CODE: u32 = 1 << 30
 
