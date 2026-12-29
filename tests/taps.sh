@@ -1,5 +1,5 @@
 #!/bin/bash
-# taps.sh VERSION DIR: writes oplusplus.rb for Homebrew and oplusplus.json for Scoop into DIR, which has the .sha256 files of that release.
+# taps.sh VERSION DIR: writes oplusplus.rb for Homebrew, oplusplus.json for Scoop and the folder winget/ for WinGet into DIR, which has the .sha256 files of that release.
 # They point at the published files, so they only work once those exist. .github/workflows/taps.yml tries them.
 set -e; v=${1:?VERSION}; cd "${2:?DIR}"; site=https://oplusplus.org; base=https://github.com/lutvzn/oplusplus/releases/download
 about="Lua 5.5, 5.1 and LuaJIT compatible interpreter with a JIT compiler"
@@ -71,4 +71,41 @@ cat > oplusplus.json <<E
         "hash": { "url": "\$url.sha256" }
     }
 }
+E
+# WinGet: what belongs into manifests/l/lutvzn/oplusplus/VERSION of github.com/microsoft/winget-pkgs.
+id=lutvzn.oplusplus; mkdir -p winget
+yaml() { # TYPE
+  printf '# yaml-language-server: $schema=https://aka.ms/winget-manifest.%s.1.28.0.schema.json\n\nPackageIdentifier: %s\nPackageVersion: %s\n' "$1" $id "$v"; cat
+  printf 'ManifestType: %s\nManifestVersion: 1.28.0\n' "$1"
+}
+win() { f=$(of "windows-$2"); printf -- '- Architecture: %s\n  NestedInstallerFiles:\n  - RelativeFilePath: %s\\opp.exe\n    PortableCommandAlias: opp\n  InstallerUrl: %s\n  InstallerSha256: %s\n' "$1" "${f%.zip}" "$base/v$v/$f" "$(sum "$f" | tr a-f A-F)"; }
+yaml version > winget/$id.yaml <<E
+DefaultLocale: en-US
+E
+yaml installer > winget/$id.installer.yaml <<E
+InstallerType: zip
+NestedInstallerType: portable
+Commands:
+- opp
+Installers:
+$(win x64 x86_64)
+$(win arm64 arm64)
+E
+yaml defaultLocale > winget/$id.locale.en-US.yaml <<E
+PackageLocale: en-US
+Publisher: lutvzn
+PublisherUrl: https://github.com/lutvzn
+PublisherSupportUrl: https://github.com/lutvzn/oplusplus/issues
+PackageName: O++
+PackageUrl: $site
+License: MIT
+LicenseUrl: https://github.com/lutvzn/oplusplus/blob/v$v/LICENSE
+ShortDescription: $about
+Moniker: oplusplus
+Tags:
+- interpreter
+- jit
+- lua
+- luajit
+ReleaseNotesUrl: https://github.com/lutvzn/oplusplus/releases/tag/v$v
 E
