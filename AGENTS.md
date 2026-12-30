@@ -786,6 +786,15 @@ Started 2026-12-28. The interpreter, C modules, the FFI and callbacks work on AR
 - Chosen in the playground (`how` = 3, also in share links as `&how=3`), in C by `opp_luau`, in Blood by `vm.use_luau()`. Its module is 3.4 MB instead of 2.9 with all of Luau in it.
 - `tests/alone.py` ran Luau programs without `--luau` until then, so both sides gave the same syntax error. Look at what a test prints before believing it.
 
+- Speed (2026-12-30): what left compiled functions most often, counted over Luau's 70 benchmarks, showed what to do. Luau's own `assert` was unknown to both compilers, as it has another number than the others' (qoi 4.2x, stinky-richards 1.9x);
+  `setmetatable` as an argument or a result left each time in all modes, as it was not in `single` (chess 1.13x, cdx 1.10x), and `math.noise` was only in loops (voxelgen 1.19x). `table.move` and `table.create` go through whole cells now, in all
+  modes that have them (`Tabs.copy_list`, `Table.fill`; vibechess 1.44x). A hash part that gets keys one by one begins with 4 nodes, not 1 (sat 1.15x, the 81 programs 1.006x): but not for numbers up to 64, which would then never move into
+  the list (lua-lru lost 6%). classic goes down by 18% with that, and up by 20% if its two branches are swapped.
+  Left: a fifth of compiler-physics, sat and typeset is compiling in runs of 0.2 s, without one cause; functions that make closures (air), and coroutines (sieve).
+- A wrong result in all versions up to 0.6.2, in 5.5 mode, that `changes` found: `n >= n - 0.0` with `n` = `math.maxinteger` was compared after rounding in loops, and the recorder rounded too (`Vm.num_less`), so it noted the opposite of what
+  the program did, and the loop was wrong for small numbers as well. Now such loops leave above 2^53 (`Trace.exact`; `tests/rounded.lua`). Whatever the recorder works out by itself has to be what the interpreter does.
+- `tests/fuzz/moves.py` runs in three modes. It did not find a missing `Tabs.changed`; only `tests/queue.lua` with the stress build does.
+
 ## WebAssembly
 
 The playground's module (`web/`). `web/opp.mjs` runs it as `opp`, in Node or in a browser, and `tests/web.sh` tests it against the normal build's interpreter (also on GitHub, job `web`).
