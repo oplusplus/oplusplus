@@ -1032,6 +1032,13 @@ fn Vm.rec_arith(mut vm: Vm, op: u8, x0: u32, y0: u32) -> u32 {
     vm.tr.emit(op, FLT, x, y, 0)
 }
 
+/// Leaves if whole number `x` may not be the same as a float.
+fn Trace.exact(mut t: Trace, x: u32) {
+    if t.most(x, 0) < ANY_INT { return }
+    let (low, high) = (t.k(Value.int(0 - (1 << 53))), t.k(Value.int(1 << 53)))
+    let _ = t.emit(IR_GE, INT, x, low, 0)
+    let _ = t.emit(IR_LE, INT, x, high, 0)
+}
 /// A comparison that turned out as `yes`.
 fn Vm.rec_cmp(mut vm: Vm, op0: u8, x0: u32, y0: u32, yes: bool) {
     let x = x0; let y = y0
@@ -1040,6 +1047,8 @@ fn Vm.rec_cmp(mut vm: Vm, op0: u8, x0: u32, y0: u32, yes: bool) {
     let t = INT
     if tx == FLT || ty == FLT {
         t = FLT
+        // Larger ones are rounded as floats, but are compared as they are. The older modes have none.
+        if !vm.mode.old && tx != ty { vm.tr.exact(if tx == INT { x } else { y }) }
         if tx == INT { x = vm.tr.emit(IR_FLOAT, FLT, x, 0, 0) }
         if ty == INT { y = vm.tr.emit(IR_FLOAT, FLT, y, 0, 0) }
     }
@@ -1831,12 +1840,7 @@ fn Vm.rec_next(mut vm: Vm, s: u64, abs: u64) -> (u32, u32) {
     (nil, nil)
 }
 
-fn Vm.num_less(vm: Vm, x: Value, y: Value, strict: bool) -> bool {
-    if x.tag == INT && y.tag == INT { return if strict { x.bits.to_i64() < y.bits.to_i64() } else { x.bits.to_i64() <= y.bits.to_i64() } }
-    let f = if x.tag == INT { x.bits.to_i64().to_f64() } else { std.f64.from_bits(x.bits) }
-    let g = if y.tag == INT { y.bits.to_i64().to_f64() } else { std.f64.from_bits(y.bits) }
-    if strict { f < g } else { f <= g }
-}
+fn Vm.num_less(vm: Vm, x: Value, y: Value, strict: bool) -> bool { vm.raw_order(if strict { M_LT } else { M_LE }, x, y) == .Some(true) }
 
 /// Upvalue `n` of the function in frame `f`, by its id.
 fn Vm.rec_cap(mut vm: Vm, f: Frame, n: u64) -> u32 {
@@ -3218,7 +3222,7 @@ fn Vm.rec_call(mut vm: Vm, i: u64, f: Frame, o: u64, abs: u64) needs { Native } 
             }
         }
         // `assert`: that the first one is true is known from its type.
-        if id == 0 && n >= 1 && x.tag > FALSE {
+        if id == N_ASSERT && n >= 1 && x.tag > FALSE {
             for y in o + a..vm.tr.now.len() { vm.tr.now[y] = 0 }
             let many = if want < 0 { n } else { want.to_u64() }
             for y in 0..many { let v = if y < n { args[y] } else { vm.tr.k(VNIL) }; vm.tr.set(o + a + y, v) }

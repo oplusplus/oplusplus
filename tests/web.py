@@ -23,7 +23,7 @@ def one(job):
     return job, differ(want, plain, may), differ(full, got, may), "%.1f and %.1f s" % (plain[2], got[2])
 # Not here: ffi, callbacks, pointers and cmod (they call C functions), ready, text, lfs and luau/require (files), limit and memory (options
 # of opp, /proc), interrupt (a page ends its worker).
-MODES = {"": "loops builtins numbers jit calls", "--lua51": "lua51 old51 lists51", "--luajit": "luajit syntax rules nans old2 buffer cdata carray decode ffi2",
+MODES = {"": "loops builtins numbers jit calls rounded", "--lua51": "lua51 old51 lists51", "--luajit": "luajit syntax rules nans old2 buffer cdata carray decode ffi2",
          "--lua51 --luajit": "bit late late2 old loops51", " --lua51 --luajit": "returns objects lookups heads order far layouts edges funcs newlist crowded gc area peak restock bytecode ipairs counts types queue hold"}
 # Lines that may differ from OPP: C's sin, tan, log and pow round the last bit in another way, and there is no shell and no
 # profiler.
