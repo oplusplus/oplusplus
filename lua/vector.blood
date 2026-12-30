@@ -1,0 +1,179 @@
+/// Luau's vectors: three 32-bit floats as one value.
+///
+/// A vector is a userdata that never changes, with its numbers in `data` (x and y) and `size` (z), where other kinds have an address
+/// and a size. So no other mode has to know of them. Two of them with the same numbers are equal, and as a key of a table the first one
+/// that was used stands for all of them (`Vm.vec_key`).
+namespace opp
+
+pub const UD_VEC: u32 = 0x7EC
+pub const N_L_VECTOR: u32 = N_L_END
+pub const L_VECTOR: str = "abs angle ceil clamp create cross dot floor lerp magnitude max min normalize sign"
+pub const L_BUFFER_VECTORS: str = "readvectorf32x2 readvectorf32x3 writevectorf32x2 writevectorf32x3"
+/// `__index` of vectors, which has no name.
+priv const N_VEC_INDEX: u32 = N_L_VECTOR + 14
+pub const N_L_BUFVEC: u32 = N_VEC_INDEX + 1
+pub const N_VEC_END: u32 = N_L_BUFVEC + 4
+
+@derive(Copy)
+pub struct V3 { pub x: f32, pub y: f32, pub z: f32 }
+
+pub fn Vm.is_vec(vm: Vm, v: Value) -> bool { v.tag == UDATA && vm.uds[v.bits].kind == UD_VEC }
+pub fn Vm.vec(vm: Vm, v: Value) -> V3 {
+    let (d, z) = (vm.uds[v.bits].data, vm.uds[v.bits].size)
+    V3 { x: std.f32.from_bits((d & 0xffffffff).to_u32()), y: std.f32.from_bits((d >> 32).to_u32()), z: std.f32.from_bits(z.to_u32()) }
+}
+pub fn Vm.new_vec(mut vm: Vm, x: f32, y: f32, z: f32) -> Value {
+    let v = vm.new_udata(UD_VEC, x.to_bits().to_u64() | (y.to_bits().to_u64() << 32), vm.vec_meta)
+    vm.uds[v.bits].size = z.to_bits().to_u64()
+    v
+}
+pub fn Vm.same_vec(vm: Vm, a: Value, b: Value) -> bool {
+    let (p, q) = (vm.vec(a), vm.vec(b))
+    p.x == q.x && p.y == q.y && p.z == q.z
+}
+/// `raw_eq`, also for vectors.
+pub fn Vm.same(vm: Vm, a: Value, b: Value) -> bool { if vm.is_vec(a) && vm.is_vec(b) { vm.same_vec(a, b) } else { raw_eq(a, b) } }
+
+/// What finds equal vectors: -0 is 0 there.
+priv fn Vm.vec_content(vm: Vm, id: u64) -> (u64, u64) {
+    let p = vm.vec(Value.obj(UDATA, id.to_u32()))
+    ((p.x + 0.0).to_bits().to_u64() | ((p.y + 0.0).to_bits().to_u64() << 32), (p.z + 0.0).to_bits().to_u64())
+}
+/// The key that `k` is in tables; `store` if it may become one now.
+/// shortcut: a table's key is the first equal vector that any table had, so its zeros may have the other sign when it comes out of `next`.
+pub fn Vm.vec_key(mut vm: Vm, k: Value, store: bool) -> Value {
+    if !vm.is_vec(k) { return k }
+    let at = vm.vec_content(k.bits)
+    let id = vm.vec_ids.get(at) ?? NONE
+    // One that the collector is about to free is in no table.
+    if id != NONE && (vm.t.phase != GC_SWEEP || vm.uds[id].mark == vm.gc.mark) { return Value.obj(UDATA, id) }
+    if store { vm.vec_ids.insert(at, k.bits.to_u32()) }
+    k
+}
+/// Vector `id` is freed.
+pub fn Vm.drop_vec(mut vm: Vm, id: u64) {
+    let at = vm.vec_content(id)
+    if (vm.vec_ids.get(at) ?? NONE).to_u64() == id { let _ = vm.vec_ids.remove(at) }
+}
+
+priv fn floor_div(a: f32, b: f32) -> f32 { std.f64.floor(a.to_f64() / b.to_f64()).to_f32() }
+priv fn vec_op(op: u8, a: f32, b: f32) -> f32 {
+    match op { ADD => a + b, SUB => a - b, MUL => a * b, DIV => a / b, IDIV => floor_div(a, b), _ => 0.0 - 0.0 }
+}
+/// `stk[dst] = a op b` if one of them is a vector and Luau has that.
+pub fn Vm.vec_arith(mut vm: Vm, op: u8, a: Value, b: Value, dst: u64) -> bool needs { Sys } fails { Throw } {
+    let (p, q) = (vm.is_vec(a), vm.is_vec(b))
+    if !p && !q { return false }
+    if op == UNM { let x = vm.vec(a); let r = vm.new_vec(-x.x, -x.y, -x.z); vm.put(dst, r); return true }
+    if !(op == MUL || op == DIV || op == IDIV || ((op == ADD || op == SUB) && p && q)) { return false }
+    let (m, n) = (if p { VNIL } else { vm.to_num(a) }, if q { VNIL } else { vm.to_num(b) })
+    if (!p && m.is_nil()) || (!q && n.is_nil()) { return false }
+    let x = if p { vm.vec(a) } else { all_of(to_float(m).to_f32()) }
+    let y = if q { vm.vec(b) } else { all_of(to_float(n).to_f32()) }
+    let r = vm.new_vec(vec_op(op, x.x, y.x), vec_op(op, x.y, y.y), vec_op(op, x.z, y.z))
+    vm.put(dst, r)
+    vm.vec_made()?
+    true
+}
+priv fn all_of(x: f32) -> V3 { V3 { x, y: x, z: x } }
+/// After a new vector is on the stack.
+priv fn Vm.vec_made(mut vm: Vm) needs { Sys } fails { Throw } {
+    if vm.t.fresh > vm.t.limit { let top = vm.scratch(); vm.collect_at(top)? }
+}
+
+/// The part of `v` that `key` names, or nil.
+pub fn Vm.vec_part(vm: Vm, v: Value, key: Value) -> Value {
+    if key.tag != STR || vm.s.len(key.bits) != 1 { return VNIL }
+    let p = vm.vec(v)
+    match vm.bytes(key)[0] | 32 { 120 => Value.float(p.x.to_f64()), 121 => Value.float(p.y.to_f64()), 122 => Value.float(p.z.to_f64()), _ => VNIL }
+}
+
+fn Vm.need_vec(mut vm: Vm, a: Args, i: u64) -> V3 fails { Throw } {
+    let v = vm.arg(a, i)
+    if !vm.is_vec(v) { fail vm.arg_type_error(a, i, "vector") }
+    vm.vec(v)
+}
+fn Vm.ret_vec(mut vm: Vm, a: Args, x: f32, y: f32, z: f32) -> u64 { let v = vm.new_vec(x, y, z); vm.ret(a, v) }
+priv fn cross(a: V3, b: V3) -> V3 { V3 { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x } }
+priv fn dot(a: V3, b: V3) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+priv fn length(a: V3) -> f32 { std.f32.sqrt(dot(a, a)) }
+priv fn sign_of(x: f32) -> f32 { if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 } }
+priv fn between(x: f32, lo: f32, hi: f32) -> f32 { let r = if x < lo { lo } else { x }; if r > hi { hi } else { r } }
+priv fn mix(a: f32, b: f32, t: f32) -> f32 { if t == 1.0 { b } else { a + (b - a) * t } }
+
+pub fn Vm.l_vector(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw } {
+    if op == 4 {
+        let (x, y) = (vm.need_num(a, 1)?, vm.need_num(a, 2)?)
+        let z = if a.n >= 3 { vm.need_num(a, 3)? } else { 0.0 }
+        return vm.ret_vec(a, x.to_f32(), y.to_f32(), z.to_f32())
+    }
+    if op >= 15 {
+        let n: i64 = if op == 15 || op == 17 { 8 } else { 12 }
+        let (at, len) = vm.need_luau_buffer(a, 1)?
+        let off = vm.need_int(a, 2)?
+        let p = if op >= 17 { vm.need_vec(a, 3)? } else { all_of(0.0) }
+        if off < 0 || off + n > len { fail vm.out_of_bounds() }
+        let from = at + off.to_u64()
+        if op < 17 {
+            let q = [0u32; 3]
+            for i in 0..n.to_u64() / 4 { q[i] = Native.f_peek(from + i * 4, 6).to_u32() }
+            return vm.ret_vec(a, std.f32.from_bits(q[0]), std.f32.from_bits(q[1]), std.f32.from_bits(q[2]))
+        }
+        let q = [p.x, p.y, p.z]
+        for i in 0..n.to_u64() / 4 { Native.f_poke(from + i * 4, 6, q[i].to_bits().to_u64()) }
+        return 0
+    }
+    let p = vm.need_vec(a, 1)?
+    match op {
+        0 => vm.ret_vec(a, std.f32.abs(p.x), std.f32.abs(p.y), std.f32.abs(p.z)),
+        1 => {
+            let q = vm.need_vec(a, 2)?
+            let some = vm.arg(a, 3)
+            let axis = if some.tag == ABSENT || some.tag == NIL { all_of(0.0) } else { vm.need_vec(a, 3)? }
+            let c = cross(p, q)
+            let r = std.f64.atan2(length(c).to_f64(), dot(p, q).to_f64())
+            vm.ret(a, Value.float(if dot(c, axis) < 0.0 { -r } else { r }))
+        }
+        2 => vm.ret_vec(a, std.f32.ceil(p.x), std.f32.ceil(p.y), std.f32.ceil(p.z)),
+        3 => {
+            let (lo, hi) = (vm.need_vec(a, 2)?, vm.need_vec(a, 3)?)
+            for (name, l, h) in [("x", lo.x, hi.x), ("y", lo.y, hi.y), ("z", lo.z, hi.z)] { if !(l <= h) { fail vm.arg_error(3, "max.$name must be greater than or equal to min.$name") } }
+            vm.ret_vec(a, between(p.x, lo.x, hi.x), between(p.y, lo.y, hi.y), between(p.z, lo.z, hi.z))
+        }
+        5 => { let r = cross(p, vm.need_vec(a, 2)?); vm.ret_vec(a, r.x, r.y, r.z) }
+        6 => { let q = vm.need_vec(a, 2)?; vm.ret(a, Value.float(dot(p, q).to_f64())) }
+        7 => vm.ret_vec(a, std.f32.floor(p.x), std.f32.floor(p.y), std.f32.floor(p.z)),
+        8 => { let q = vm.need_vec(a, 2)?; let t = vm.need_num(a, 3)?.to_f32(); vm.ret_vec(a, mix(p.x, q.x, t), mix(p.y, q.y, t), mix(p.z, q.z, t)) }
+        9 => vm.ret(a, Value.float(length(p).to_f64())),
+        10 | 11 => {
+            let r = p
+            for i in 2..a.n + 1 {
+                let q = vm.need_vec(a, i)?
+                let (l, h) = if op == 10 { (r, q) } else { (q, r) }
+                r = V3 { x: if l.x < h.x { q.x } else { r.x }, y: if l.y < h.y { q.y } else { r.y }, z: if l.z < h.z { q.z } else { r.z } }
+            }
+            vm.ret_vec(a, r.x, r.y, r.z)
+        }
+        12 => { let k = 1.0f32 / length(p); vm.ret_vec(a, p.x * k, p.y * k, p.z * k) }
+        13 => vm.ret_vec(a, sign_of(p.x), sign_of(p.y), sign_of(p.z)),
+        _ => {
+            let key = vm.need_str(a, 2)?
+            let r = vm.vec_part(vm.arg(a, 1), key)
+            if r.is_nil() { fail vm.error("attempt to index vector with '${vm.text(key.bits.to_u32())}'") }
+            vm.ret(a, r)
+        }
+    }
+}
+
+/// Adds the library `vector`.
+pub fn Vm.open_vectors(mut vm: Vm, buffer: u64) {
+    vm.fill_lib(buffer, L_BUFFER_VECTORS, N_L_BUFVEC)
+    let m = vm.t.alloc()
+    vm.vec_meta = m
+    vm.set_field(vm.registry.to_u64(), "vector", Value.obj(TAB, m))
+    vm.set_field(m.to_u64(), "__index", Value.obj(NAT, N_VEC_INDEX))
+    vm.freeze(m.to_u64())
+    let t = vm.make_lib(L_VECTOR, N_L_VECTOR)
+    vm.add_lib("vector", t)
+    for (name, x) in [("zero", 0.0f32), ("one", 1.0f32)] { let v = vm.new_vec(x, x, x); vm.set_field(t, name, v) }
+}

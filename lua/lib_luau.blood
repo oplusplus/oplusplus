@@ -31,7 +31,7 @@ pub const UD_LUAU: u32 = 0xB
 
 /// The name that Luau's messages have for built-in function `id`, or "".
 pub fn native_name(id: u32) -> str {
-    for (first, names) in [(0u32, BASE), (24, STRING), (41, TABLE), (49, MATH), (79, OS), (110, CO), (N_LUAU, L_BASE), (N_L_TABLE, L_TABLE), (N_L_MATH, L_MATH), (N_L_UTF8, L_UTF8), (N_L_OS, L_OS), (N_L_CO, L_CO), (N_L_DEBUG, L_DEBUG), (N_L_BIT, L_BIT), (N_L_BUFFER, L_BUFFER)] {
+    for (first, names) in [(0u32, BASE), (24, STRING), (41, TABLE), (49, MATH), (79, OS), (110, CO), (N_LUAU, L_BASE), (N_L_TABLE, L_TABLE), (N_L_MATH, L_MATH), (N_L_UTF8, L_UTF8), (N_L_OS, L_OS), (N_L_CO, L_CO), (N_L_DEBUG, L_DEBUG), (N_L_BIT, L_BIT), (N_L_BUFFER, L_BUFFER), (N_L_VECTOR, L_VECTOR), (N_L_BUFVEC, L_BUFFER_VECTORS)] {
         let i = first
         if id < first { continue }
         for name in std.text.split(names, " ") { if i == id { return "$name" }; i += 1 }
@@ -167,6 +167,7 @@ pub fn Vm.open_luau(mut vm: Vm) {
     vm.add_lib("bit32", b)
     let b = vm.make_lib(L_BUFFER, N_L_BUFFER)
     vm.add_lib("buffer", b)
+    vm.open_vectors(b)
     let u = vm.field(vm.field(g, "table").bits, "unpack")
     vm.set_field(g, "unpack", u)
     let s = vm.field(g, "string").bits
@@ -201,7 +202,7 @@ pub fn Vm.open_luau(mut vm: Vm) {
     vm.t.fresh += vm.t.v[vm.registry].set_int(2, Value.obj(TAB, own))
     vm.luau_seed(std.perf.now_ns())
 }
-fn Vm.freeze(mut vm: Vm, t: u64) { vm.t.v[t].bits |= T_FROZEN }
+pub fn Vm.freeze(mut vm: Vm, t: u64) { vm.t.v[t].bits |= T_FROZEN }
 
 @overflow(wrap)
 fn Vm.luau_random(mut vm: Vm) -> u64 {
@@ -232,6 +233,7 @@ pub fn Vm.luau(mut vm: Vm, id: u32, a: Args) -> u64 needs { Sys } fails { Throw 
     if id < N_L_BIT { return if id == N_L_DEBUG { vm.l_info(a)? } else { vm.l_traceback(a)? } }
     if id < N_L_BUFFER { return vm.l_bit(id - N_L_BIT, a)? }
     if id < N_L_END { return vm.l_buffer(id - N_L_BUFFER, a)? }
+    if id < N_VEC_END { return vm.l_vector(id - N_L_VECTOR, a)? }
     fail vm.error("unknown native")
 }
 
@@ -383,7 +385,7 @@ fn Vm.kept(mut vm: Vm, name: str) -> Value {
     own
 }
 /// The name of `v`'s type.
-pub fn Vm.luau_type(vm: Vm, v: Value) -> str { if vm.is_luau_buffer(v) { "buffer" } else { type_name(v.tag) } }
+pub fn Vm.luau_type(vm: Vm, v: Value) -> str { if vm.is_luau_buffer(v) { "buffer" } else if vm.is_vec(v) { "vector" } else { type_name(v.tag) } }
 
 fn Vm.l_table(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw } {
     match op {
@@ -898,7 +900,7 @@ fn Vm.l_bit(mut vm: Vm, op: u32, a: Args) -> u64 fails { Throw } {
 
 // `buffer`.
 
-fn Vm.need_luau_buffer(mut vm: Vm, a: Args, i: u64) -> (u64, i64) fails { Throw } {
+pub fn Vm.need_luau_buffer(mut vm: Vm, a: Args, i: u64) -> (u64, i64) fails { Throw } {
     let v = vm.arg(a, i)
     if !vm.is_luau_buffer(v) { fail vm.arg_type_error(a, i, "buffer") }
     (vm.uds[v.bits].data, vm.uds[v.bits].size.to_i64())
@@ -914,7 +916,7 @@ pub fn Vm.new_buffer(mut vm: Vm, n: u64) -> Value needs { Sys } fails { Throw } 
     vm.t.fresh += n
     v
 }
-fn Vm.out_of_bounds(mut vm: Vm) -> Throw { vm.error("buffer access out of bounds") }
+pub fn Vm.out_of_bounds(mut vm: Vm) -> Throw { vm.error("buffer access out of bounds") }
 /// The kind and size of the numbers that the functions named `readf32` and so on take; see `Native.f_peek`.
 priv const SIZES: [(u32, i64); 8] = [(8, 4), (9, 8), (3, 2), (5, 4), (1, 1), (4, 2), (6, 4), (2, 1)]
 /// The kind and the size in bytes of what function `op` of `buffer` reads or writes, if it is one number.

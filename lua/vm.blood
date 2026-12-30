@@ -411,6 +411,9 @@ pub struct Vm {
     pub texts: Vec<(u64, u64, u32, u32)>
     /// The table with the functions of `coroutine.finally` for each thread, or 0 if it was never called.
     pub finals: u32
+    /// The metatable of Luau's vectors, and which vector stands for each content in tables; see `vector.blood`.
+    pub vec_meta: u32
+    pub vec_ids: Map<(u64, u64), u32>
 }
 
 pub const PLANS: u64 = 128
@@ -485,7 +488,7 @@ pub fn Vm.blank(stack: u64) -> Vm {
         globals: 0, registry: 0, loaded: 0
         gc: Gc.new()
         lib: Lib.new()
-        hosts: 0, mode: LUA55, capi: Capi.new(), tr: Trace.new(), traces: [], tried: [], real: [], shapes: [], wide: [], floats: [], mixed: [], rare: [], ups_of: [], begins: [0; 64], finals: 0
+        hosts: 0, mode: LUA55, capi: Capi.new(), tr: Trace.new(), traces: [], tried: [], real: [], shapes: [], wide: [], floats: [], mixed: [], rare: [], ups_of: [], begins: [0; 64], finals: 0, vec_meta: 0, vec_ids: Map.new()
     }
 }
 

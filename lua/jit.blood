@@ -5291,6 +5291,8 @@ priv fn Gen.any_key(mut s: Gen, r: u64, stored: bool) {
     s.j.ri(false, X_CMP, R9, FLT.to_i64())
     s.leave(CC_E)
     if stored { s.j.test(false, R9); s.leave(CC_E) }
+    // Equal vectors are the same key there.
+    if s.luau && s.may(r, UDATA) { s.j.ri(false, X_CMP, R9, UDATA.to_i64()); s.leave(CC_E) }
     s.get(RSI, r)
     s.j.movi(RDI, 0x9E3779B97F4A7C15)
     s.j.r(MULQ, RDI, RSI)
