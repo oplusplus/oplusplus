@@ -94,10 +94,18 @@ priv fn Cut.byte(mut c: Cut, s: [u8]) -> u8 fails { std.Malformed } {
 }
 priv fn Cut.word(mut c: Cut, s: [u8], n: u64) -> u64 fails { std.Malformed } {
     if s.len() - c.at < n { fail std.Malformed { at: c.at } }
-    let v: u64 = 0
-    for i in 0..n { v |= s[c.at + i].to_u64() << (i * 8) }
+    let at = c.at
     c.at += n
-    v
+    match n {
+        1 => s[at].to_u64(),
+        4 => std.bytes.load_u32_le(s, at).to_u64(),
+        8 => std.bytes.load_u64_le(s, at),
+        _ => {
+            let v: u64 = 0
+            for i in 0..n { v |= s[at + i].to_u64() << (i * 8) }
+            v
+        }
+    }
 }
 /// A count of items of at least `size` bytes each.
 priv fn Cut.count(mut c: Cut, s: [u8], size: u64) -> u64 fails { std.Malformed } {
@@ -112,11 +120,12 @@ priv fn Cut.str(mut c: Cut, s: [u8], names: Vec<u32>) -> u32 fails { std.Malform
 }
 
 /// The functions of a chunk, the main one last; `kids` index into the list.
-pub fn undump(mut strs: Strs, s: [u8]) -> Vec<Body> fails { std.Malformed } {
+pub fn undump(mut strs: Strs, s: [u8], verify: bool) -> Vec<Body> fails { std.Malformed } {
     if s.len() < HEAD.len() || !std.bytes.eq(s[0..HEAD.len()], HEAD) { fail std.Malformed { at: 0 } }
     let c = Cut { at: HEAD.len() }
-    let names: Vec<u32> = []
-    for _i in 0..c.count(s, 4)? {
+    let strings = c.count(s, 4)?
+    let names = Vec.with_capacity<u32>(strings)
+    for _i in 0..strings {
         let n = c.count(s, 1)?
         names.push(strs.intern(s[c.at..c.at + n]))
         c.at += n
@@ -132,7 +141,10 @@ pub fn undump(mut strs: Strs, s: [u8]) -> Vec<Body> fails { std.Malformed } {
         p.line = c.word(s, 4)?.to_u32()
         p.last_line = c.word(s, 4)?.to_u32()
         p.source = c.str(s, names)?
-        for _i in 0..c.count(s, 8)? { p.code.push(c.word(s, 8)?) }
+        let instructions = c.count(s, 8)?
+        p.code.reserve(instructions)
+        for i in 0..instructions { p.code.push(std.bytes.load_u64_le(s, c.at + i * 8)) }
+        c.at += instructions * 8
         for _i in 0..c.count(s, 1)? {
             let tag = c.byte(s)?.to_u32()
             if tag > STR && tag < K_I64 && tag != NAT || tag > K_IMAG { fail std.Malformed { at: c.at } }
@@ -147,10 +159,14 @@ pub fn undump(mut strs: Strs, s: [u8]) -> Vec<Body> fails { std.Malformed } {
             p.kids.push(k.to_u32())
         }
         for _i in 0..c.count(s, 7)? { p.ups.push(UpDesc { name: c.str(s, names)?, in_stack: c.byte(s)? != 0, idx: c.byte(s)?, kind: c.byte(s)?, fixed: 0 }) }
-        for _i in 0..c.count(s, 4)? { p.lines.push(c.word(s, 4)?.to_u32()) }
+        let lines = c.count(s, 4)?
+        if lines != 0 && lines != instructions { fail std.Malformed { at: c.at } }
+        p.lines.reserve(lines)
+        for i in 0..lines { p.lines.push(std.bytes.load_u32_le(s, c.at + i * 4)) }
+        c.at += lines * 4
         for _i in 0..c.count(s, 12)? { p.locs.push(LocVar { name: c.str(s, names)?, from: c.word(s, 4)?.to_u32(), to: c.word(s, 4)?.to_u32() }) }
         p.flags &= ~F_SLOW
-        if !sound(p, list) { fail std.Malformed { at: c.at } }
+        if verify && !sound(p, list) { fail std.Malformed { at: c.at } }
         list.push(move p)
     }
     list

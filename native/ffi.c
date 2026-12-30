@@ -285,8 +285,11 @@ static void loop_case(uint64_t *c) {
   const uint8_t *restrict from = s->blob + e->off;
   uint32_t n = e->len;
   c[0] = 0;
+  uint32_t i = 0;
+  while (i < n && (uint8_t)(from[i] - first) >= 26) i++;
+  if (i == n) { c[0] = c[2]; if (s->born) s->ents[c[2]].mark = s->born; return; }
   if (s->room - s->end < n) return;
-  for (uint32_t i = 0; i < n; i++) { uint8_t x = from[i]; to[i] = x ^ (uint8_t)(((uint8_t)(x - first) < 26) << 5); }
+  for (i = 0; i < n; i++) { uint8_t x = from[i]; to[i] = x ^ (uint8_t)(((uint8_t)(x - first) < 26) << 5); }
   c[0] = text_id(s, to, n);
 }
 /* `tonumber` of the text at `c[1]` with `c[2]` bytes: `c[4]` is the type of a whole number and `c[5]` that of a float. Then

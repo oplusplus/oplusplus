@@ -32,13 +32,30 @@ pub fn Vm.ffi_hook(mut vm: Vm, name: str) -> Value needs { Sys } fails { Throw }
         let b = vm.make_lib(FFI, N_FFI)
         let f = vm.load_ffi()?
         // It runs once: compiling it takes longer than all it does.
-        vm.hot[vm.clos[f.bits].proto].flags |= F_SLOW
-        let hooks = vm.call1(f, Value.obj(TAB, b.to_u32()), Value.int(Native.target().to_i64()))?
+        let main = vm.clos[f.bits].proto
+        vm.hot[main].flags |= F_SLOW
+        // Making the built-in types calls the same helpers many times.
+        // Start counting calls when the program starts using them.
+        let heat = vm.jit.heat
+        vm.jit.heat = 0
+        let out = vm.call(f, [Value.obj(TAB, b.to_u32()), Value.int(Native.target().to_i64())]) catch {
+            Throw { .. } => { vm.jit.heat = heat; fail Throw {} }
+        }
+        vm.jit.heat = heat
+        if out.len() != 2 || out[0].tag != TAB || out[1].tag != FN { fail vm.throw_str("ffi_lua.blood did not return hooks and make") }
+        // `make` in ffi_lua.blood only constructs the first C types, with tiny
+        // loops that cost far more to trace than the work they do.
+        let make = vm.clos[out[1].bits].proto
+        if make >= NATIVE || vm.protos[make].source != vm.protos[main].source { fail vm.throw_str("ffi_lua.blood returned a foreign make function") }
+        vm.hot[make].flags |= F_SLOW
+        let hooks = out[0]
+        let pin = vm.pin(hooks)
         vm.set_field(vm.registry.to_u64(), "ffi", hooks)
         vm.area[CALL_BACKS + 1] = vm.field(hooks.bits, "types").bits
         let name = vm.str("__new")
         vm.set_field(hooks.bits, "new_name", name)
         vm.area[CALL_BACKS + 2] = name.bits
+        vm.unpin(pin)
     }
     let h = vm.field(vm.registry.to_u64(), "ffi")
     vm.field(h.bits, name)
@@ -402,7 +419,7 @@ priv const C_DECAY: i64 = 20
 priv const C_CONSTS: i64 = 21
 /// Set for `void *`, which converts to any pointer.
 priv const C_VOIDP: i64 = 22
-/// For an array of numbers of a fixed length: its size.
+/// For an array of numbers: its size, or true if the caller supplies the count.
 priv const C_FLAT: i64 = 23
 /// A function's result and parameters, a letter each; the parameters' types, and the result's.
 priv const C_SIGNATURE: i64 = 8
@@ -457,7 +474,7 @@ pub fn Vm.spot_in(vm: Vm, ct: u32, key: Value) -> Option<Spot> {
 }
 
 @overflow(wrap)
-priv fn Vm.spot_at(vm: Vm, s: Spot, v: Value, key: Value) -> u64 {
+pub fn Vm.spot_at(vm: Vm, s: Spot, v: Value, key: Value) -> u64 {
     vm.uds[v.bits].data + (if s.item { as_whole(key) * s.step } else { s.step }).to_u64()
 }
 
@@ -946,6 +963,14 @@ fn Vm.c_make(mut vm: Vm, t: u32, a: Args) -> Value needs { Sys } fails { Throw }
     }
     let flat = vm.t.v[t].get_int(C_FLAT)
     if flat.tag == INT && a.n <= 1 { return vm.c_array(t, flat.bits, a)? }
+    if flat.tag == TRUE && a.n == 1 {
+        // Leave conversions, initializers and size errors to the library.
+        let count = vm.arg(a, 1)
+        let step = vm.t.v[t].get_int(C_STEPS).bits
+        if count.tag == INT && step > 0 && count.bits <= 0x7fffffff / step {
+            return vm.c_array(t, count.bits * step, Args { base: a.base + 1, n: 0 })?
+        }
+    }
     let (plan, f) = vm.layout_of(t)
     if plan == 0 || a.n > 8 { return VNIL }
     let spots: [u64; 8] = [0; 8]

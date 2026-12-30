@@ -20,7 +20,7 @@ jobs:
       - name: Install Blood
         run: |
           curl -fsSLO https://github.com/anomalyco/blood/raw/a2333671b53670202f42d7a5d3d2ff7fe78319be/tools/install/install.sh
-          sh install.sh --version 0.0.25
+          sh install.sh --version 0.0.28
       - uses: actions/download-artifact@v4
         with: { pattern: "opp-*", path: in }
       - run: |
@@ -73,6 +73,6 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           curl -fsSLO https://github.com/anomalyco/blood/raw/a2333671b53670202f42d7a5d3d2ff7fe78319be/tools/install/install.sh
-          sh install.sh --version 0.0.25; export PATH=$HOME/.blood/bin:$PATH
+          sh install.sh --version 0.0.28; export PATH=$HOME/.blood/bin:$PATH
           git clone -q https://github.com/lua/lua ../lua && git -C ../lua checkout -q febad3d2
           mkdir -p out; tar xf in/opp-*-linux-arm64.tar.xz -C /tmp; cp /tmp/opp-*-linux-arm64/opp out/opp; tests/run.sh ../lua

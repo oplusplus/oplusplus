@@ -54,8 +54,12 @@ priv fn flip_case(mut d: [u8], from: u8) {
 fn Vm.s_case(mut vm: Vm, a: Args, up: bool) -> u64 needs { Sys } fails { Throw } {
     let s = vm.need_str(a, 1)?
     let from: u8 = if up { 'a' } else { 'A' }
+    let d = vm.s.view(s.bits)
+    let changed = false
+    for i in 0..d.len() { if d[i] >= from && d[i] < from + 26 { changed = true; break } }
+    if !changed { return vm.ret(a, s) }
     vm.buf.clear()
-    vm.buf.push_bytes(vm.s.view(s.bits))
+    vm.buf.push_bytes(d)
     let n = vm.buf.len()
     flip_case(mut vm.buf.slice_mut(0, n), from)
     vm.ret_buf(a)

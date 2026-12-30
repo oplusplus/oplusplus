@@ -731,7 +731,7 @@ fn Vm.l_co(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw } {
                 let own = vm.kept("finally")
                 let text = std.bytes.Bytes.new()
                 text.push_bytes(FINISH)
-                let make = vm.load(move text, "=[C]", true, false)?
+                let make = vm.load(move text, "=[C]", true, false, true)?
                 let run = vm.call1(make, Value.obj(NAT, N_PCALL), VNIL)?
                 vm.set_field(vm.registry.to_u64(), "finish", run)
                 vm.finals = own.bits.to_u32()
@@ -1234,7 +1234,7 @@ fn Vm.l_require(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     let had = vm.field(mods.bits, key)
     if !had.is_nil() { return vm.ret(a, had) }
     let src = try { vm.read_chunk(file, false)? } catch { Throw { .. } => fail vm.error("could not read file '$file'") }
-    let f = try { vm.load(move src, "@$file", true, false)? } catch { Throw { .. } => {
+    let f = try { vm.load(move src, "@$file", true, false, true)? } catch { Throw { .. } => {
         // As there, a module with a syntax error is the text of that error.
         let e = vm.err
         vm.set_field(mods.bits, key, e)

@@ -44,6 +44,8 @@ pub const T_PACKED: u8 = 2
 pub const T_FROZEN: u8 = 4
 /// When packed: the last half cell is no slot yet. The highest bit, see `slots`.
 pub const T_ODD: u8 = 8
+/// `Table.absent`: `__index` is known to be the table itself.
+pub const SELF_INDEX: u8 = 64
 
 /// How many array slots there are, and room for how many.
 @inline(always) pub fn Table.slots(t: Table) -> u64 { if t.bits & T_PACKED != 0 { t.arr.len() * 2 - (t.bits / T_ODD).to_u64() } else { t.arr.len() } }
@@ -409,16 +411,18 @@ priv fn slot_of(bits: u64, len: u64) -> u64 { ((bits * 0x9E3779B97F4A7C15) >> 32
 /// `t[key]` for a string key, following `__index` through plain tables. Its tag is `NONE` when that
 /// takes a function call or more than a few steps.
 @inline
-pub fn Tabs.chain(t: Tabs, id0: u64, key: u64) -> Value {
+pub fn Tabs.chain(mut t: Tabs, id0: u64, key: u64) -> Value {
     let id = id0
     for _i in 0..20 {
         let i = t.v[id].find(STR, key)
         if i != NONE && t.v[id].nodes[i].vt.to_u32() != NIL { return t.v[id].nodes[i].val() }
         let m = t.v[id].meta
         if m == 0 || t.v[m].absent & 1 != 0 { return VNIL }
+        if t.v[m].absent & SELF_INDEX != 0 { id = m.to_u64(); continue }
         let h = t.v[m].get_str(t.ix.to_u64())
         if h.tag == NIL { return VNIL }
         if h.tag != TAB { break }
+        if h.bits == m.to_u64() && !(std.os.target() is .Wasm) { t.v[m].absent |= SELF_INDEX }
         id = h.bits
     }
     Value { bits: 0, tag: NONE }
@@ -426,9 +430,13 @@ pub fn Tabs.chain(t: Tabs, id0: u64, key: u64) -> Value {
 
 /// `chain`, from the `__index` of metatable `m`.
 @inline
-pub fn Tabs.chain_from(t: Tabs, m: u32, key: u64) -> Value {
+pub fn Tabs.chain_from(mut t: Tabs, m: u32, key: u64) -> Value {
+    if t.v[m].absent & SELF_INDEX != 0 { return t.chain(m.to_u64(), key) }
     let h = t.v[m].get_str(t.ix.to_u64())
-    if h.tag == TAB { t.chain(h.bits, key) } else { Value { bits: 0, tag: NONE } }
+    if h.tag == TAB {
+        if h.bits == m.to_u64() && !(std.os.target() is .Wasm) { t.v[m].absent |= SELF_INDEX }
+        t.chain(h.bits, key)
+    } else { Value { bits: 0, tag: NONE } }
 }
 
 /// Whether any store can go right into it.
@@ -442,6 +450,7 @@ pub fn Table.update(mut t: Table, tag: u32, bits: u64, v: Value) -> bool {
     if i == NONE || t.nodes[i].vt.to_u32() == NIL || t.bits & T_FROZEN != 0 { return false }
     t.nodes[i].vb = v.bits
     t.nodes[i].vt = v.tag.to_u8()
+    if tag == STR { t.absent &= ~SELF_INDEX }
     true
 }
 
@@ -819,6 +828,7 @@ pub fn Table.wipe(mut t: Table) {
     t.n = 0
     for i in 0..t.nodes.len() { t.nodes[i] = FREE_NODE }
     t.last_free = t.nodes.len().to_u32()
+    t.absent = 0
 }
 pub fn Table.reset(mut t: Table) {
     if t.arr.cap() > 16 { t.arr = [] } else { t.arr.clear() }

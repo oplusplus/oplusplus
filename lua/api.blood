@@ -34,7 +34,7 @@ fn Vm.check_run(mut vm: Vm, p: u64, f: Value, args: [Value]) -> u64 needs { Sys 
 pub fn Vm.eval(mut vm: Vm, src: [u8], name: str) -> Vec<Value> needs { Sys } fails { Throw } {
     let text = std.bytes.Bytes.with_capacity(src.len())
     text.push_bytes(src)
-    let f = vm.load(move text, name, true, false)?
+    let f = vm.load(move text, name, true, false, true)?
     vm.call(f, [])?
 }
 

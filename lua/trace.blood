@@ -265,9 +265,11 @@ pub struct Trace {
     /// An `__index` function that `rec_field` has come to, or nil; and the table that it is asked about, and itself.
     pub ask: Value
     pub asks: (u32, u32)
+    /// The number of the string `__index`.
+    pub ix: u64
 }
 
-pub fn Trace.new() -> Trace { Trace { on: false, head: 0, base: 0, depth: 0, ir: [], last: [], prev: [], snaps: [], now: [], levels: [], pc: 0, open: 0, wait: 0, want: 0, spread: false, why: "", loop_at: 0, from: 0, own: true, protos: [], inner: [], sure: [], ahead: (0, 0), floats: [], need: [], lost: NONE.to_u64(), old: false, mixed: false, nested: false, again: false, first: 1, brought: [], rounds: [], choice: 0, fixed: [], unit: 16, index: [], bounds: [], big: false, ask: VNIL, asks: (0, 0) } }
+pub fn Trace.new() -> Trace { Trace { on: false, head: 0, base: 0, depth: 0, ir: [], last: [], prev: [], snaps: [], now: [], levels: [], pc: 0, open: 0, wait: 0, want: 0, spread: false, why: "", loop_at: 0, from: 0, own: true, protos: [], inner: [], sure: [], ahead: (0, 0), floats: [], need: [], lost: NONE.to_u64(), old: false, mixed: false, nested: false, again: false, first: 1, brought: [], rounds: [], choice: 0, fixed: [], unit: 16, index: [], bounds: [], big: false, ask: VNIL, asks: (0, 0), ix: 0 } }
 
 priv fn guards(op: u8) -> bool { op == IR_MAKE || op == IR_BOX || op == IR_VBOX || op == IR_FROM || op == IR_POP || op == IR_QUIET || op == IR_GONE || op == IR_CDATA || op == IR_TRUNC || op == IR_TOBIT || op == IR_CHR || op == IR_FITS || op == IR_SLOT || (op >= IR_LT && op <= IR_META) || op == IR_LOAD || op == IR_UP || op == IR_PROTO || op == IR_UPIS || op == IR_UPAT || op == IR_LOOP || op == IR_LINK || op == IR_PUSH || op == IR_CAP || op == IR_BOUND || op == IR_AMONG || op == IR_OFS || op == IR_THERE || op == IR_NODES || op == IR_WITHIN || op == IR_BASE || op == IR_DEPTH || op == IR_ROOM || op == IR_LEN || op == IR_SETUP || op == IR_FLOOR || op == IR_CEIL || op == IR_FIND || (op >= IR_STEP && op <= IR_KEY) }
 
@@ -276,7 +278,7 @@ fn Trace.stop(mut t: Trace, why: str) { if t.on { t.on = false; t.why = why.clon
 fn Trace.raw(mut t: Trace, op: u8, ty: u32, a: u32, b: u32, k: u64) -> u32 {
     let snap: u32 = NONE
     if guards(op) || ((op == IR_IDIV || op == IR_ADD || op == IR_SUB || op == IR_MUL) && k == 1) {
-        let s = Snap { pc: t.pc, at: t.ir.len().to_u32(), slots: [], levels: t.levels.clone(), open: t.open }
+        let s = Snap { pc: t.pc, at: t.ir.len().to_u32(), slots: Vec.with_capacity(t.now.len()), levels: t.levels.clone(), open: t.open }
         for i in 0..t.now.len() { if t.now[i] != 0 { s.slots.push((i.to_u32(), t.now[i])) } }
         t.snaps.push(move s)
         snap = (t.snaps.len() - 1).to_u32()
@@ -784,11 +786,13 @@ fn Vm.rec_field(mut vm: Vm, r0: u32, id0: u64, key: u64) -> u32 {
         if m == 0 { return vm.tr.k(VNIL) }
         let mt = vm.tr.k(Value.obj(TAB, m))
         // A metatable without `__index`, as that of a class that only has `__call`, ends the search.
-        if vm.t.v[m].get_str(ix).tag == NIL { let _ = vm.tr.emit(IR_LACKS, 0, mt, 0, ix); return vm.tr.k(VNIL) }
+        let hx = vm.t.v[m].get_str(ix)
+        if hx.tag == NIL { let _ = vm.tr.emit(IR_LACKS, 0, mt, 0, ix); return vm.tr.k(VNIL) }
         let next = vm.rec_own(mt, m.to_u64(), ix)
-        if vm.tr.ir[next].t.to_u32() == FN { vm.tr.asks = (r, next); vm.tr.ask = vm.t.v[m].get_str(ix); return 0 }
+        if vm.tr.ir[next].t.to_u32() == FN { vm.tr.asks = (r, next); vm.tr.ask = hx; return 0 }
         if vm.tr.ir[next].t.to_u32() != TAB { vm.tr.stop("no __index table"); return 0 }
-        id = vm.t.v[m].get_str(ix).bits
+        if hx.bits == m.to_u64() && !(std.os.target() is .Wasm) { vm.t.v[m].absent |= SELF_INDEX }
+        id = hx.bits
         // What the metatable leads to is a constant from here on.
         let c = vm.tr.k(Value.obj(TAB, id.to_u32()))
         let _ = vm.tr.emit(IR_EQ, 0, next, c, 0)
@@ -2426,13 +2430,15 @@ fn Vm.rec_data(mut vm: Vm, v: Value, r: u32) -> u32 {
 }
 /// Where element or field `key` is: an address and what to add to that.
 @overflow(wrap)
-fn Vm.rec_spot(mut vm: Vm, s: Spot, v: Value, r: u32, key: Value, kr: u32) -> (u32, i64) {
+fn Vm.rec_spot(mut vm: Vm, s: Spot, v: Value, r: u32, key: Value, index: u32) -> (u32, i64) {
     let base = vm.rec_data(v, r)
     if !s.item {
-        if kr != 0 { let ck = vm.tr.k(key); let _ = vm.tr.emit(IR_EQ, 0, kr, ck, 0) }
+        if index != 0 { let ck = vm.tr.k(key); let _ = vm.tr.emit(IR_EQ, 0, index, ck, 0) }
         return (base, s.step)
     }
-    if key.tag != INT || s.step == 0 { vm.tr.stop("index of C data"); return (0, 0) }
+    if !key.is_num() || s.step == 0 { vm.tr.stop("index of C data"); return (0, 0) }
+    // As in spot_at, truncate the index before scaling it by the element size.
+    let kr = vm.rec_trunc(index)
     let k = vm.tr.ir[kr]
     if k.op == IR_K && k.k + (1 << 20) < 1 << 21 && s.step < 1024 { return (base, k.k.to_i64() * s.step) }
     if s.step == 1 || s.step == 2 || s.step == 4 || s.step == 8 {
@@ -2462,7 +2468,7 @@ fn Vm.rec_peek(mut vm: Vm, v: Value, r: u32, key: Value, kr: u32, to: u64) needs
     let how = s.kind.to_u64() | d.to_u64() << 8
     if s.how == 0 && s.kind == 10 {
         let x = vm.tr.emit(IR_PEEK, INT, at, 0, how & ~255u64 | 2)
-        let yes = Native.f_peek(vm.uds[v.bits].data + (if s.item { key.bits.to_i64() * s.step } else { s.step }).to_u64(), 10) != 0
+        let yes = Native.f_peek(vm.spot_at(s, v, key), 10) != 0
         let zero = vm.tr.k(Value.int(0))
         // Leaving here goes on after this instruction, with the other answer: what was read from need not be kept then.
         let no = vm.tr.k(Value.bool(!yes))

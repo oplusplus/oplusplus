@@ -106,14 +106,20 @@ pub fn Store.place(mut st: Store, d: Body) -> u32 {
     let nc = d.code.len().to_u32()
     let nk = d.k.len().to_u32()
     let code = take_range(mut st.free_code, nc, st.code.len().to_u32())
-    for j in 0..d.code.len() {
-        let at = code.to_u64() + j
-        if at < st.code.len() { st.code[at] = d.code[j]; st.jat[at] = 0 } else { st.code.push(d.code[j]); st.jat.push(0) }
+    if code.to_u64() == st.code.len() {
+        st.code.append_copy(d.code)
+        st.jat.reserve(nc.to_u64())
+        for _j in 0..nc { st.jat.push(0) }
+    } else {
+        for j in 0..d.code.len() {
+            let at = code.to_u64() + j
+            st.code[at] = d.code[j]
+            st.jat[at] = 0
+        }
     }
     let k = take_range(mut st.free_k, nk, st.k.len().to_u32())
-    for j in 0..d.k.len() {
-        let at = k.to_u64() + j
-        if at < st.k.len() { st.k[at] = d.k[j] } else { st.k.push(d.k[j]) }
+    if k.to_u64() == st.k.len() { st.k.append_copy(d.k) } else {
+        for j in 0..d.k.len() { st.k[k.to_u64() + j] = d.k[j] }
     }
     let wide = false
     for b in 0..(d.lines.len() + LINES - 1) / LINES {
@@ -123,6 +129,7 @@ pub fn Store.place(mut st: Store, d: Body) -> u32 {
     let n = d.lines.len()
     let ninfo = (d.ups.len() * 2 + d.kids.len() + d.locs.len() * 3 + if wide { n } else { (n + LINES - 1) / LINES + (n + 3) / 4 }).to_u32()
     let info = take_range(mut st.free_info, ninfo, st.info.len().to_u32())
+    if info.to_u64() == st.info.len() { st.info.reserve(ninfo.to_u64()) }
     let at = info.to_u64()
     for j in 0..d.ups.len() {
         let u = d.ups[j]

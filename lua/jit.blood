@@ -43,15 +43,12 @@ pub const VM_DEPTH: i64 = 628
 pub const VM_THRS: i64 = 632
 pub const VM_RNG: i64 = 656
 pub const VM_AREA: i64 = 688
-/// In `Vm.area`: not 0 if the current thread's `Thread.x` is an old copy of `Vm.x`, and the empty one that belongs there.
-/// It is another number each time that machine code starts switching: until it is 0 again nothing else has run.
+/// In `Vm.area`: nonzero if `Thread.x` is an old copy of `Vm.x`.
 priv const VM_COPY: i64 = VM_AREA + 110 * 8
+/// The empty state to put back into `Thread.x` on exit.
 priv const VM_EMPTY: i64 = VM_AREA + 96 * 8
-/// In `Vm.area`: where the current thread and the one that resumed it probably are.
+/// In `Vm.area`: where the current thread probably is.
 priv const VM_CUR_AT: i64 = VM_AREA + 112 * 8
-priv const VM_FROM_AT: i64 = VM_AREA + 113 * 8
-/// In `Vm.area`: the last `VM_COPY`.
-priv const VM_EPOCH: i64 = VM_AREA + 114 * 8
 /// In `Vm.area`: `FLOATS`.
 pub const VM_FLOATS: i64 = VM_AREA + 111 * 8
 /// In `Vm.area`: the string that `type` gives for each tag.
@@ -126,10 +123,9 @@ priv const TH_FROM: i64 = 156
 priv const TH_IDLE: i64 = 178
 priv const TH_AT: i64 = 184
 priv const TH_BASE: i64 = 192
-/// `VM_COPY` when the thread began to wait in machine code, and its limits.
-priv const TH_EPOCH: i64 = 200
-priv const TH_LIMITS: i64 = 208
-pub const TH_SIZE: i64 = 224
+/// Cached limits for the stack and frames.
+priv const TH_LIMITS: i64 = 200
+pub const TH_SIZE: i64 = 216
 pub const VM_X: i64 = 64
 priv const X_FRAMES: i64 = 24
 /// Two lists of 24 bytes.
@@ -303,8 +299,7 @@ pub fn Asm.no_index(mut j: Asm, give_up: u32) {
 
 /// `reg` = the address of node number `reg` of the table at `rax`.
 pub fn Asm.node(mut j: Asm, reg: u8) {
-    j.mx(LEA, reg, reg, reg, 1)
-    j.shift(true, 4, reg, 3)
+    if j.arm { j.mx(LEA, reg, reg, reg, 1); j.shift(true, 4, reg, 3) } else { j.times(true, reg, reg, N_SIZE) }
     j.rm(true, X_ADD, reg, RAX, T_NODES)
 }
 
@@ -352,6 +347,9 @@ priv fn shared(mut g: Jit, ix: u64, eq: u64, fmod: u64, luau: bool) -> (Vec<u8>,
     j.ld(RAX, RDI, X_FRAMES + 16)
     j.st(RBX, VM_FRAMES + 16, RAX)
     j.block(RDI, 0, RBX, VM_EMPTY, 112)
+    // The interpreter may now grow either vector or change the top frame.
+    j.movi(RAX, 0)
+    j.st(RDI, TH_AT, RAX)
     j.bind(clean)
     if win64(j.arm) {
         for x in 6..16 { j.m(QLD, x.to_u8(), RSP, x.to_i64() * 16 - 64) }
@@ -433,7 +431,7 @@ priv fn shared(mut g: Jit, ix: u64, eq: u64, fmod: u64, luau: bool) -> (Vec<u8>,
     // Returns its bits in rcx and tag in edx, which is `NONE` when the interpreter has to do it.
     g.chain = j.buf.len()
     let start = j.label(); let look = j.label(); let step = j.label(); let miss = j.label()
-    let look2 = j.label(); let step2 = j.label(); let none = j.label(); let hard = j.label()
+    let look2 = j.label(); let step2 = j.label(); let none = j.label(); let hard = j.label(); let walk = j.label()
     j.movi(R8, 20)
     j.bind(start)
     j.main_node(RDI, miss)
@@ -458,6 +456,8 @@ priv fn shared(mut g: Jit, ix: u64, eq: u64, fmod: u64, luau: bool) -> (Vec<u8>,
     j.table(RAX)
     j.testb(RAX, T_ABSENT, 1)
     j.jcc(CC_NE, none)
+    j.testb(RAX, T_ABSENT, SELF_INDEX)
+    j.jcc(CC_NE, walk)
     j.movi(R10, hash32(ix).to_u64())
     j.main_node(R10, none)
     j.bind(look2)
@@ -472,6 +472,7 @@ priv fn shared(mut g: Jit, ix: u64, eq: u64, fmod: u64, luau: bool) -> (Vec<u8>,
     j.jcc(CC_NE, hard)
     j.ld(RAX, RCX, N_VB)
     j.table(RAX)
+    j.bind(walk)
     j.ri(false, X_SUB, R8, 1)
     j.jcc(CC_NE, start)
     j.bind(hard)
@@ -717,6 +718,14 @@ priv fn shared(mut g: Jit, ix: u64, eq: u64, fmod: u64, luau: bool) -> (Vec<u8>,
     j.no_newindex(give_up)
     j.stbi(RAX, T_ABSENT, 0)
     j.bind(done)
+    // Storing `__index` can replace a self-referential cache, even when the key already had a value.
+    let not_ix = j.label()
+    j.ri(false, X_CMP, R9, STR.to_i64())
+    j.jcc(CC_NE, not_ix)
+    j.ri(false, X_CMP, RSI, ix.to_i64())
+    j.jcc(CC_NE, not_ix)
+    j.mib(X_AND, RAX, T_ABSENT, ~SELF_INDEX)
+    j.bind(not_ix)
     j.ret()
     j.bind(add)
     j.no_newindex(give_up)
@@ -1122,12 +1131,10 @@ pub fn Asm.oper_code(mut j: Asm, g: Jit, object: bool, eq: u64) -> u64 {
 /// called function's slot in r9d and the wanted results in r10d; for a resume, the new frame's kind in r11d.
 /// Leaves to the interpreter, with nothing changed, unless a plain switch between two Lua functions is all there is.
 /// What it does is `Vm.resume`, or `Vm.yield_vals` and `Vm.back`.
-/// What it needs to know of the other thread is looked at once: see `VM_COPY`. An address that may be another one by now is
+/// What it needs to know of the other thread is looked at once: see `Thread.at`. An address that may be another one by now is
 /// used first and compared with what it should be: the processor goes on before it knows the answer.
 pub fn Asm.switch_code(mut j: Asm, g: Jit, resume: bool, luau: bool) {
     let no = j.label()
-    // Remembered addresses that turned out to be wrong: where from, where to, the register and the one with the right address.
-    let wrong: Vec<(u32, u32, u8, u8)> = []
     let first = j.label(); let saved = j.label(); let check = j.label(); let ready = j.label()
     // rdi = the current thread, rsi = the other one, r12d and r15d their numbers.
     j.ldw(R12, RBX, VM_CUR)
@@ -1172,28 +1179,23 @@ pub fn Asm.switch_code(mut j: Asm, g: Jit, resume: bool, luau: bool) {
         j.jcc(CC_A, no)
     } else {
         j.ldw(R15, RDI, TH_FROM)
-        j.scale(RBP, R15, TH_SIZE)
-        j.rm(true, X_ADD, RBP, RBX, VM_THRS)
-        j.ld(RSI, RBX, VM_FROM_AT)
-        j.expect(RSI, RBP, mut wrong)
+        j.scale(RSI, R15, TH_SIZE)
+        j.rm(true, X_ADD, RSI, RBX, VM_THRS)
     }
     j.lea(RBP, R14, 2 * FRAME_SIZE)
     j.rm(true, X_CMP, RBP, RBX, VM_FRAME_LIMIT)
     j.jcc(CC_A, no)
-    // If only machine code ran since the other one began to wait, all is as it was left.
-    j.rm(true, X_CMP, RDX, RSI, TH_EPOCH)
-    j.jcc(CC_NE, check)
-    j.bind(ready)
-    j.st(RDI, TH_EPOCH, RDX)
     // rdx = the frame that the other thread waits in.
     j.ld(RDX, RSI, TH_AT)
+    j.test(true, RDX)
+    j.jcc(CC_E, check)
+    j.bind(ready)
 
     // This thread waits in a frame of its own.
     let f = FRAME_SIZE
     j.lea(RBP, R14, f)
     j.st(RDI, TH_AT, RBP)
     j.st(RBX, VM_CUR_AT, RSI)
-    if resume { j.st(RBX, VM_FROM_AT, RDI) }
     j.ri(false, X_ADD, RAX, 1)
     j.stw(R14, F_PC, RAX)
     // Clear pc through nvar and the continuation fields. Want is set below.
@@ -1317,8 +1319,7 @@ pub fn Asm.switch_code(mut j: Asm, g: Jit, resume: bool, luau: bool) {
     j.block(RBX, VM_EMPTY, RDI, 0, 112)
     j.block(RDI, 0, RBX, VM_X, 112)
     j.block(RDI, TH_LIMITS, RBX, VM_STACK_LIMIT, 16)
-    j.mi(true, X_ADD, RBX, VM_EPOCH, 1)
-    j.ld(RDX, RBX, VM_EPOCH)
+    j.movi(RDX, 1)
     j.st(RBX, VM_COPY, RDX)
     j.jmp(saved)
 
@@ -1362,18 +1363,10 @@ pub fn Asm.switch_code(mut j: Asm, g: Jit, resume: bool, luau: bool) {
     j.rm(true, X_ADD, R13, RSI, 0)
     j.st(RSI, TH_LIMITS, R13)
     j.stbi(RSI, TH_IDLE, 0)
+    j.mov(RDX, RBP)
     j.jmp(ready)
-    for k in 0..wrong.len() { let (l, back, reg, right) = wrong[k]; j.bind(l); j.mov(reg, right); j.jmp(back) }
     j.bind(no)
     j.jmp_far(g.exit)
-}
-/// `reg` has an address from last time; it should be `right`.
-priv fn Asm.expect(mut j: Asm, reg: u8, right: u8, mut wrong: Vec<(u32, u32, u8, u8)>) {
-    let l = j.label()
-    j.rr(true, X_CMP, reg, right)
-    j.jcc(CC_NE, l)
-    let back = j.here()
-    wrong.push((l, back, reg, right))
 }
 
 /// Copies `n` bytes, a multiple of 16.
@@ -1688,7 +1681,7 @@ priv fn moved(i: u64, by: i64, k: i64) -> u64 {
 
 /// Follows what the registers hold through instruction `i`, whose register 0 is `base`. Only a guess: it knows
 /// nothing of jumps. What it can't tell is as `seen` in the function itself, and nil in a pasted one.
-priv fn Vm.follow(vm: Vm, mut now: Vec<Value>, i: u64, base: u64, ks: Vec<Value>, ups: Vec<Value>, seen: Vec<Value>) {
+priv fn Vm.follow(mut vm: Vm, mut now: Vec<Value>, i: u64, base: u64, ks: Vec<Value>, ups: Vec<Value>, seen: Vec<Value>) {
     let op = i_op(i)
     if !sets_a(op) || op == OP_SAME { return }
     let a = (base + i_a(i).to_u64()) & 255; let b = (base + i_rb(i).to_u64()) & 255; let c = (base + i_rc(i).to_u64()) & 255
@@ -1908,6 +1901,7 @@ priv fn Vm.paste(mut vm: Vm, mut s: Gen, inline: bool) {
     let n = s.code.len()
     let no = NONE.to_u64()
     let d = Draft.new()
+    if n > 0 { let room = n + n / 4 + 8; d.code.reserve(room); d.orig.reserve(room); d.way_in.reserve(room); d.call.reserve(room); d.aim.reserve(room); d.was.reserve(room) }
     let from: Vec<u64> = []
     let own: Vec<bool> = []
     let now = s.seen.clone()
@@ -1980,6 +1974,7 @@ priv fn Gen.peel(mut s: Gen) -> bool {
     }
     if loops.len() == 0 { return false }
     let d = Draft.new()
+    if n > 0 { let room = n + n / 2 + 8; d.code.reserve(room); d.orig.reserve(room); d.way_in.reserve(room); d.call.reserve(room); d.aim.reserve(room); d.was.reserve(room) }
     // Where each instruction goes; for a loop's start that is the first round's code.
     let place: Vec<u64> = []
     let main: Vec<u64> = []
@@ -2059,17 +2054,23 @@ priv fn Gen.pasted_at(s: Gen, i: u64) -> u64 {
     0
 }
 /// Looks up what `found` describes.
-priv fn Vm.find(vm: Vm, mut gen: Gen) {
+priv fn Vm.find(mut vm: Vm, mut gen: Gen) {
     if !gen.guessing { return }
     for i in 0..gen.code.len() {
         let c = gen.code[i]
         let set = i_op(c) == OP_SETFIELD
         let t = gen.saw_at(i, (if set { i_a(c) } else { i_rb(c) }).to_u64())
         let k = if set { i_b(c) } else { i_c(c) }
-        if (set || i_op(c) == OP_GETFIELD) && t.tag == TAB && k < gen.ks.len() {
-            let len = vm.t.v[t.bits].nodes.len()
-            let at = vm.t.v[t.bits].find(STR, gen.ks[k].bits)
-            if at != NONE && at.to_u64() != hash32(gen.ks[k].bits).to_u64() & (len - 1) { gen.place[i] = at }
+        if (set || i_op(c) == OP_GETFIELD) && k < gen.ks.len() {
+            let table = if t.tag == TAB {
+                t
+            } else if i_op(c) == OP_GETFIELD && i > 0 && gen.found[i - 1].tag == TAB && gen.call[i] == gen.call[i - 1] && i_a(gen.code[i - 1]) == i_a(c) && i_rb(c) == i_a(c) {
+                gen.found[i - 1]
+            } else { VNIL }
+            if table.tag == TAB {
+                let at = vm.t.v[table.bits].find(STR, gen.ks[k].bits)
+                if at != NONE { gen.place[i] = at }
+            }
         }
         let v = VNIL
         if i_op(c) == OP_GETTABUP || i_op(c) == OP_SETTABUP {
@@ -2080,6 +2081,10 @@ priv fn Vm.find(vm: Vm, mut gen: Gen) {
                 let u = vm.clos[cl].up[n]
                 let t = vm.get_up(u)
                 if vm.ups[u].fixed && t.tag == TAB && t.bits == vm.globals.to_u64() && vm.globals < 1 << 24 { gen.env[i] = u + 1; if f == 0 { gen.guessed = true } }
+            }
+            if gen.env[i] != 0 && i_c(c) < gen.ks.len() {
+                let at = vm.t.v[vm.globals].find(STR, gen.ks[i_c(c)].bits)
+                if at != NONE { gen.place[i] = at }
             }
         }
         if i_op(c) == OP_GETUPVAL { v = gen.up_at(i, i_b(c)) }
@@ -2188,7 +2193,7 @@ pub fn Vm.drop_code(mut vm: Vm) {
     vm.tr.stop("no code any more")
     for i in 0..vm.jat.len() { vm.jat[i] = 0 }
     vm.begins = [0; 64]
-    vm.traces.clear(); vm.cont.clear(); vm.hits.clear(); vm.side.clear(); vm.side_tries.clear(); vm.backs.clear(); vm.heads.clear()
+    vm.traces.clear(); vm.cont.clear(); vm.hits.clear(); vm.side.clear(); vm.side_tries.clear(); vm.backs.clear(); vm.heads.clear(); vm.traced_at.clear()
     for i in 0..vm.hot.len() { vm.hot[i].entry = 0; vm.hot[i].heat = 0; vm.hot[i].misses = 0 }
     vm.jit.used = vm.jit.base
     // Nothing knows a function by its number any more.
@@ -2210,10 +2215,12 @@ pub fn Vm.jit_compile(mut vm: Vm, p: u64, base: u64, cl: u64, guess: bool) needs
     let regs = h.stack.to_u64() + 1
     // shortcut: no code for enormous functions, give `infer` a sparse form if one is ever hot.
     if n == 0 || n * regs > 1 << 21 || h.flags & F_SLOW != 0 { return }
+    let aj = Asm.new((vm.jit.used + 63) & ~63u64, vm.jit.arm)
+    aj.buf.reserve(std.num.min(n * 16 + 256, 1 << 20))
     let gen = Gen {
         old: h.flags & F_OLD != 0,
         tausworthe: vm.mode.binary, luau: vm.mode.luau
-        j: Asm.new((vm.jit.used + 63) & ~63u64, vm.jit.arm), g: vm.jit
+        j: aj, g: vm.jit
         code: [], ks: [], first: h.code.to_u64(), pc: 0, regs, orig: [], way_in: [], call: [], inl: [], was: [], temps: regs, odd: [], unmet: [], stubs: [], deep: [], via: [], proto: p, redone: [], place: [], mm: vm.mm, traced: [], counts: [], own: false, rounds: false, entry: 0, begin: 0, kb: h.k.to_i64(), selfs: [], passes: [], mine: [], once: [], summed: [], pool: [], held: (0, NONE.to_u64(), 0), joins: [], wants: [], brings: [], floors: []
         facts: [], shared: Vec.filled<bool>(256, false), seen: [], upvals: [], names: [], count: NONE.to_u64()
         params: h.params.to_u64(), flags: h.flags
@@ -2223,6 +2230,11 @@ pub fn Vm.jit_compile(mut vm: Vm, p: u64, base: u64, cl: u64, guess: bool) needs
         lazy: [], made: [], lost: [], final: false, edges: [], raw: [], stops: [], early: false, cold: [], misses: []
     }
     gen.j.join = true
+    gen.code.reserve(n); gen.redone.reserve(n); gen.orig.reserve(n)
+    gen.way_in.reserve(n); gen.call.reserve(n); gen.was.reserve(n)
+    gen.ks.reserve(h.nk.to_u64()); gen.names.reserve(h.nk.to_u64())
+    gen.upvals.reserve(vm.clos[cl].up.len()); gen.kids.reserve(vm.protos[p].nkids.to_u64())
+    gen.lead.reserve(n); gen.seen.reserve(256); gen.helpers.reserve(28)
     for f in 0..12 { gen.libm[f] = vm.libm_at(f) }
     for k in 0u32..28 { gen.helpers.push(Native.b_at(k)) }
     for i in 0..n { gen.code.push(vm.code[gen.first + i]); gen.redone.push(vm.code[gen.first + i]); gen.orig.push(i); gen.way_in.push(true); gen.call.push(0); gen.was.push(NO_VALUES) }
@@ -2523,7 +2535,7 @@ pub fn Vm.jit_compile(mut vm: Vm, p: u64, base: u64, cl: u64, guess: bool) needs
 priv const PASS: u32 = 0xe0000000
 
 /// Whether the call at `redone[k]` is one of the function itself.
-priv fn Vm.calls_itself(vm: Vm, s: Gen, k: u64) -> bool {
+priv fn Vm.calls_itself(mut vm: Vm, s: Gen, k: u64) -> bool {
     let at = k
     while at > 0 && (i_a(s.redone[at - 1]) != i_a(s.redone[k]) || !sets_a(i_op(s.redone[at - 1]))) { at -= 1 }
     if at == 0 { return false }
@@ -2534,7 +2546,7 @@ priv fn Vm.calls_itself(vm: Vm, s: Gen, k: u64) -> bool {
     v.tag == FN && v.bits == s.inl[0].cl
 }
 /// Whether the function has no loops, and calls itself only right before it returns nothing.
-priv fn Vm.ends_in_itself(vm: Vm, s: Gen) -> bool {
+priv fn Vm.ends_in_itself(mut vm: Vm, s: Gen) -> bool {
     let any = false
     for k in 0..s.redone.len() {
         let i = s.redone[k]
@@ -5327,6 +5339,7 @@ priv fn Gen.not_in(mut s: Gen, phase: u8) {
 }
 priv fn Gen.set_field(mut s: Gen, key: i64, v: Src) {
     s.not_frozen()
+    if key == s.ix.to_i64() { s.j.mib(X_AND, RAX, T_ABSENT, ~SELF_INDEX) }
     let slow = s.j.label(); let done = s.j.label()
     if s.may_hold(v) { s.wrote(RAX) }
     let h = hash32(key.to_u64())

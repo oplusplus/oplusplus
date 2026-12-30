@@ -274,6 +274,7 @@ fn Vm.mark_exec(mut vm: Vm, id: u32, top0: u64) {
         vm.mark(vm.x.hook)
     } else {
         let st = vm.thrs[id].status
+        vm.thrs[id].at = 0
         if vm.thrs[id].idle && st != T_RUNNING && st != T_NORMAL {
             // Not used since the last time: `Vm.room` gives it its spare slots back.
             if size > top {
@@ -462,6 +463,7 @@ fn Vm.clear_table(mut vm: Vm, id: u64, keys: bool, values: bool) {
         if nd.vt.to_u32() != NIL && ((keys && vm.is_dead(nd.kt.to_u32(), nd.kb)) || (values && vm.is_dead(nd.vt.to_u32(), nd.vb))) {
             vm.t.v[id].nodes[i].vt = 0
             vm.t.v[id].nodes[i].vb = 0
+            vm.t.v[id].absent = 0
             nd.vt = 0
         }
         if nd.vt.to_u32() == NIL { if keys { vm.bury(id, i) } }
@@ -475,9 +477,9 @@ fn Vm.clear_table(mut vm: Vm, id: u64, keys: bool, values: bool) {
     }
 }
 
-/// The next cycle is due when memory is at 250%, as with the reference's `LUAI_GCPAUSE`. Steps have to begin earlier.
+/// The next cycle is due when memory is at 300%. Steps have to begin earlier.
 pub fn Vm.pause(mut vm: Vm) {
-    let more = vm.gc.lasting / 4 * (if vm.gc.lasting < GC_SMALL { 6 } else { 5 })
+    let more = vm.gc.lasting * 2
     // A sweep looks at every slot there is, used or not. After a peak that would be most of the work.
     let slots = vm.t.v.len() + vm.clos.len() + vm.ups.len() + vm.uds.len() + vm.s.ents.len() + vm.thrs.len() * 16
     vm.s.limit = std.num.max(std.num.max(more, slots * SLOT_PAUSE), GC_MIN)
@@ -700,7 +702,7 @@ fn Vm.sweep(mut vm: Vm, most: u64) -> bool {
                     vm.ups[u].v = vm.thrs[i].x.stk[vm.ups[u].idx]
                     vm.ups[u].thr = NONE
                 }
-                vm.thrs[i] = Thread { x: Exec.new(0), status: T_DEAD, from: 0, err: VNIL, mark: 0, live: false, idle: false, lends: 0, at: 0, base: 0, epoch: 0, limits: [0; 2] }
+                vm.thrs[i] = Thread { x: Exec.new(0), status: T_DEAD, from: 0, err: VNIL, mark: 0, live: false, idle: false, lends: 0, at: 0, base: 0, limits: [0; 2] }
                 vm.free_thrs.push(i.to_u32())
             },
             3 => for i in from..to {

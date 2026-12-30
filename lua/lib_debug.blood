@@ -185,6 +185,7 @@ fn Vm.sethook(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
         if n > 0 && !vm.x.in_hook && vm.x.frames[n - 1].kind == K_LUA { vm.x.hpc = vm.x.frames[n - 1].pc - 1 }
     } else {
         vm.shade(hook)
+        vm.thrs[thr].at = 0
         vm.thrs[thr].x.hook = hook
         vm.thrs[thr].x.hmask = mask
         vm.thrs[thr].x.hcount = count.to_u32()
@@ -205,7 +206,7 @@ pub fn Vm.debug(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw
                 if l.is_nil() || std.bytes.eq(vm.bytes(l), b"cont") { return 0 }
                 let src = std.bytes.Bytes.new()
                 src.push_bytes(vm.bytes(l))
-                let ok = try { let f = vm.load(move src, b"=(debug command)", true, false)?; let _ = vm.call1(f, VNIL, VNIL)?; true } catch { Throw { .. } => false }
+                let ok = try { let f = vm.load(move src, b"=(debug command)", true, false, true)?; let _ = vm.call1(f, VNIL, VNIL)?; true } catch { Throw { .. } => false }
                 if !ok { let e = vm.err; let s = vm.show(e)?; std.sys.Stdio.eprintln(vm.text(s.bits.to_u32())) }
             }
         }

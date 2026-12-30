@@ -21,6 +21,15 @@ priv const MAX_SIDE: i64 = 100
 pub const PARTS: u64 = 400
 pub struct Done { pub ir: Vec<Ins>, pub snaps: Vec<Snap>, pub at: Vec<u8>, pub head: u32, pub fails: u32, pub hits: u32, pub root: bool, pub code: u32, pub old: bool, pub past: bool, pub after: u32, pub deep: u8, pub protos: Vec<u32>, pub fixed: Vec<u32>, pub mixed: bool, pub turn: u32, pub trial: u32, pub counted: u64 }
 
+/// The table that store `x` may give another `__index`, so that its `SELF_INDEX` has to go, or 0. `ix` is the number of that string.
+fn marks(ir: Vec<Ins>, ix: u64, x: Ins) -> u32 {
+    let y = ir[x.a]
+    if x.op != IR_STORE || ix == 0 || (y.op != IR_NODE && y.op != IR_HERE) { return 0 }
+    let n = ir[y.a]
+    if y.op == IR_NODE { return if n.op == IR_NODES && y.k == ix { n.a } else { 0 } }
+    if n.op != IR_FIND || n.k != STR.to_u64() || (ir[n.b].op == IR_K && ir[n.b].k != ix) { return 0 }
+    n.a
+}
 /// The values that `x` needs. An element or a node is no value: what uses it needs where the list or the nodes are.
 fn Trace.reads(t: Trace, x: Ins) -> [u32; 4] {
     if x.op == IR_BACK || x.op == IR_PAIR { return [0; 4] }
@@ -29,20 +38,19 @@ fn Trace.reads(t: Trace, x: Ins) -> [u32; 4] {
     if x.op != IR_LOAD && x.op != IR_STORE && x.op != IR_THERE { return rs }
     let y = t.ir[x.a]
     if y.op == IR_NODE || y.op == IR_ELEM || y.op == IR_HERE { rs[2] = y.a }
-    if y.op == IR_ELEM { rs[3] = y.b }
+    if y.op == IR_ELEM { rs[3] = y.b } else { rs[3] = marks(t.ir, t.ix, x) }
     rs
 }
 
-/// The values that a snapshot needs.
-fn Trace.held(t: Trace, snap: u32) -> Vec<u32> {
-    let rs: Vec<u32> = []
+/// The values that a snapshot needs, in `rs`.
+fn Trace.held_into(t: Trace, snap: u32, mut rs: Vec<u32>) {
+    rs.clear()
     for k in 0..t.snaps[snap].slots.len() {
         let r = t.snaps[snap].slots[k].1
         if t.ir[r].op != IR_BACK { rs.push(r); continue }
         rs.push(t.ir[r].a)
         if t.ir[r].b != 0 { rs.push(t.ir[r].b) }
     }
-    rs
 }
 
 /// Loops count rounds, an index and its offset in a list. The snapshots do without the first, which is 0 when the loop
@@ -133,6 +141,7 @@ fn Trace.sums(mut t: Trace, wide: bool) -> Sums {
     let sums = Sums { rounds: [], once: [] }
     let n = t.ir.len()
     let seen = Vec.filled<bool>(n, false)
+    let held: Vec<u32> = []
     for back in 1..n {
         let i = n - back
         let x = t.ir[i]
@@ -141,7 +150,10 @@ fn Trace.sums(mut t: Trace, wide: bool) -> Sums {
             continue
         }
         for r in t.reads(x) { seen[r] = true }
-        if x.snap != NONE { for r in t.held(x.snap) { seen[r] = true } }
+        if x.snap != NONE {
+            t.held_into(x.snap, mut held)
+            for r in held { seen[r] = true }
+        }
     }
     if t.loop_at == 0 || wide { return sums }
     let goes = Vec.filled<bool>(n, false)
@@ -218,6 +230,30 @@ fn Trace.tighten(mut t: Trace) {
             }
         }
         let _ = t.most(i.to_u32(), 0)
+    }
+    // A checked base with small constant offsets checked on their own: keep the base below 2^46 and the offsets need no look.
+    for i in 1..n {
+        let x = t.ir[i]
+        if x.k != 1 || x.t.to_u32() != INT || (x.op != IR_ADD && x.op != IR_SUB && x.op != IR_MUL) { continue }
+        let count: u32 = 0
+        for j in i + 1..n {
+            let y = t.ir[j]
+            if y.k == 1 && y.op == IR_ADD && y.t.to_u32() == INT && y.a == i.to_u32() && t.ir[y.b].op == IR_K && t.ir[y.b].t.to_u32() == INT {
+                let c = t.ir[y.b].k.to_i64()
+                if c >= -(1 << 40) && c <= 1 << 40 { count += 1 }
+            }
+        }
+        if count >= 2 {
+            t.ir[i].k = 4
+            t.bounds[i] = 1 << 46
+            for j in i + 1..n {
+                let y = t.ir[j]
+                if y.k == 1 && y.op == IR_ADD && y.t.to_u32() == INT && y.a == i.to_u32() && t.ir[y.b].op == IR_K && t.ir[y.b].t.to_u32() == INT {
+                    let c = t.ir[y.b].k.to_i64()
+                    if c >= -(1 << 40) && c <= 1 << 40 { t.ir[j].k = 0; t.ir[j].snap = NONE }
+                }
+            }
+        }
     }
 }
 /// Guards that hardly ever fail go back to where the first of them is, if all that is done again then is without effect: what
@@ -654,6 +690,7 @@ fn Vm.redo_loop(mut vm: Vm, fi: u64, head: u32) needs { Native } {
 }
 fn Vm.trace_new(mut vm: Vm, pc: u64, fi: u64) {
     vm.tr = Trace.new()
+    vm.tr.ix = vm.t.ix.to_u64()
     if vm.t.packed { vm.tr.unit = 8 }
     vm.tr.ir.push(Ins { op: IR_NONE, t: 0, a: 0, b: 0, k: 0, snap: NONE })
     vm.tr.on = true
@@ -792,10 +829,21 @@ fn Vm.keep_trace(mut vm: Vm, ties: u64, i: u64) {
     }
 }
 /// Whether instruction `pc` starts a loop that has its own code.
-pub fn Vm.traced(vm: Vm, pc: u64) -> bool {
+pub fn Vm.traced(mut vm: Vm, pc: u64) -> bool {
     if vm.begins[pc / 64 % 64] >> (pc % 64) & 1 == 0 { return false }
-    for i in 0..vm.traces.len() { if vm.traces[i].root && !vm.traces[i].old && vm.traces[i].head.to_u64() == pc && vm.jat[pc] != 0 { return true } }
-    false
+    if pc >= vm.traced_at.len() { while vm.traced_at.len() <= pc { vm.traced_at.push(NONE) } }
+    let c = vm.traced_at[pc]
+    if c != NONE {
+        if c == 0 { return false }
+        let i = (c - 1).to_u64()
+        if i < vm.traces.len() && vm.traces[i].root && !vm.traces[i].old && vm.traces[i].head.to_u64() == pc && vm.jat[pc] != 0 { return true }
+    }
+    let found: u32 = 0
+    for i in 0..vm.traces.len() {
+        if vm.traces[i].root && !vm.traces[i].old && vm.traces[i].head.to_u64() == pc && vm.jat[pc] != 0 { found = (i + 1).to_u32(); break }
+    }
+    vm.traced_at[pc] = found
+    found != 0
 }
 /// Whether leaving at this snapshot only has to put values on the stack. Not after a Ctrl-C, which the interpreter sees to.
 fn plain(ir: Vec<Ins>, snaps: Vec<Snap>, snap: u32) -> bool {

@@ -352,7 +352,7 @@ fn Vm.c_answer(mut vm: Vm, base: u64, mut r: [u64]) needs { Sys } fails { Throw 
             let name = std.bytes.Bytes.new()
             Native.c_bytes(r[1], r[2], mut src)
             Native.c_bytes(r[3], r[4], mut name)
-            let f = try { Option.Some(vm.load(move src, name, r[5] != 0, r[6] != 0)?) } catch { Throw { .. } => .None }
+            let f = try { Option.Some(vm.load(move src, name, r[5] != 0, r[6] != 0, true)?) } catch { Throw { .. } => .None }
             r[2] = if f is .None { 3 } else { 0 }
             let x = f ?? vm.err
             r[0] = x.bits

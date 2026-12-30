@@ -141,7 +141,7 @@ pub fn opp_run(source: [u8], how: u32, name: [u8]) -> i32 {
             text.push_bytes(source)
             let name = if words[0] == "" { "=playground" } else { words[0].clone() }
             if vm.mode.luau && std.text.starts_with(name, "@") { name = "@${opp.normal_path(std.text.from_utf8_lossy(std.bytes.of_str(name)[1..name.len()]))}" }
-            let f = vm.load(move text, name, true, false)?
+            let f = vm.load(move text, name, true, false, true)?
             let args: Vec<opp.Value> = []
             for i in 1..words.len() { args.push(vm.str(words[i])) }
             if vm.mode.luau { vm.run_script(f, args)? } else { let _ = vm.call(f, args)? }
