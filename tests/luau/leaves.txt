@@ -1,0 +1,13 @@
+748406.2671052292
+793553.5942935757
+false	./leaves.luau:17: past
+true	nil
+true	nil
+3	false	false	false	missing argument #1
+false	true	0.603515625	false
+false	false	./leaves.luau:22: invalid argument #2 to 'setmetatable' (nil or table expected, got number)
+false	attempt to modify a readonly table
+false	./leaves.luau:25: cannot change a protected metatable
+nil	nil	100
+nil	nil	200
+nil	nil	300

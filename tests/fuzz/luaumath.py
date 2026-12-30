@@ -10,13 +10,15 @@ def num(d):
     if k < .9: return "(%s %s %s)" % (num(d - 1), c("+-*/%"), num(0))
     return "(if typeof(%s) == \"%s\" then %s else %s)" % (c(VARS + ["t", "s", "math.pi", "print"]), c(["number", "string", "table", "function"]), num(0), num(0))
 def call(d):
-    f = c(["clamp", "clamp", "round", "round", "sign", "sign", "lerp", "map", "pow", "pow", "deg", "rad", "log10", "noise", "random", "random", "isnan", "isinf", "isfinite"])
+    f = c(["clamp", "clamp", "round", "round", "sign", "sign", "lerp", "map", "pow", "pow", "deg", "rad", "log10", "noise", "random", "random", "isnan", "isinf", "isfinite", "assert", "object", "noise"])
     b = "math." + f if r.random() < .7 else f
     if f == "clamp": return "%s(%s, %s)" % (b, num(d), c(["1, 5", "-2.5, 2.5", "0, i", "-i, i", "0.5, 7", "x, y", "3, 3", "-1/0, 0"]))
     if f == "lerp": return "%s(%s, %s, %s)" % (b, num(d), num(0), c(["0.5", "1", "0", "f", "i / 10"]))
     if f == "map": return "%s(%s, 0, 10, %s, %s)" % (b, num(d), num(0), num(0))
     if f == "pow": return "%s(%s, %s)" % (b, num(d), c(["2", "3", "0.5", "-1", "0", "i % 4", "f", "1/3"]))
     if f == "noise": return "%s(%s)" % (b, ", ".join(num(0) for _ in range(r.randint(1, 3))))
+    if f == "assert": return "assert(%s, 'none')" % c([num(d), num(d), "if i % 50 == 49 then nil else " + num(0)])
+    if f == "object": return "M.get({ v = %s })" % num(d) if r.random() < .3 else "get(setmetatable({ v = %s }, M))" % num(d)
     if f == "random": return "%s(%s)" % (b, c(["", "", "6", "i", "1, 6", "-3, i", "i, i + 9", "x", "1, 2^20", "i - 3"]))
     if f.startswith("is"): return "(if %s(%s) then %s else %s)" % (b, num(d), num(0), num(0))
     return "%s(%s)" % (b, num(d))
@@ -35,6 +37,7 @@ names = "clamp round sign lerp map pow deg rad log10 noise random isnan isinf is
 print("local " + ", ".join(names) + " = " + ", ".join("math." + n for n in names))
 print("local function show(v) return if v ~= v then 'nan' elseif type(v) == 'number' then string.format('%.10g', v) else tostring(v) end")
 # One key at most in the hash part: the order there is another one in Luau.
+print("local M = {} M.__index = M function M.get(o) return o.v end local function get(o) return o:get() end setmetatable(M, { __index = function(o, k) return 7 end })")
 print("local t, l, s = { 1, 2, 3, a = 4 }, { 3, 2, 1 }, '1'")
 print("local m = setmetatable({ 4, 5 }, { __index = t })\nlocal own = setmetatable({}, { __iter = function() return next, { 7, 8, z = 1 } end })")
 # What gets out of hand starts anew, so that loops go on with numbers of all sizes.

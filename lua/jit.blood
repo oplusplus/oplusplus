@@ -1729,7 +1729,7 @@ priv fn Vm.follow(vm: Vm, mut now: Vec<Value>, i: u64, base: u64, ks: Vec<Value>
 priv const LONE: u64 = 1 << 56
 priv fn is_lone(i: u64) -> bool { i_op(i) == OP_CALL && i & LONE != 0 }
 /// Luau's `math.clamp`, `pow`, `round` and `sign`, which `Gen.luau_math` has code for.
-priv fn luau_math_fits(id: u32, b: u64) -> bool { match id - N_L_MATH { 0 => b == 4, 12 => b == 3, 16 | 17 => b == 2, _ => false } }
+priv fn luau_math_fits(id: u32, b: u64) -> bool { match id - N_L_MATH { 0 => b == 4, 11 => b >= 2 && b <= 4, 12 => b == 3, 16 | 17 => b == 2, _ => false } }
 /// Whether built-in function `id` with so many arguments, less 1 as in OP_CALL, has one result and code in `natives`.
 priv fn single(id: u32, b: u64) -> bool {
     if is_bit(id) { return bit_fits(id, b) }
@@ -1745,7 +1745,7 @@ priv fn single(id: u32, b: u64) -> bool {
         N_TYPE | N_GETMETATABLE | N_TOSTRING | N_UPPER | N_LOWER => b == 2,
         N_CHAR => b >= 2 && b <= 7,
         N_TONUMBER => b == 2 || b == 3,
-        N_FMOD | N_RAWGET | N_REP | N_ATAN2 => b == 3,
+        N_FMOD | N_RAWGET | N_REP | N_ATAN2 | N_SETMETATABLE => b == 3,
         N_SUB => b == 3 || b == 4,
         N_FORMAT => b >= 2 && b <= 6,
         _ => false,
@@ -2739,7 +2739,7 @@ priv fn Gen.luau_math(mut s: Gen, op: u32, a: u64) {
     s.j.bind(all)
 }
 /// Luau's `typeof` is `type` for all but userdata.
-priv fn plain_type(id: u32) -> u32 { if id == N_L_TYPEOF { N_TYPE } else { id } }
+priv fn plain_type(id: u32) -> u32 { if id == N_L_TYPEOF { N_TYPE } else if id == N_L_ASSERT { N_ASSERT } else { id } }
 /// The type that `natives` gives the result of a call, if it has code for it.
 priv fn Gen.call_type(mut s: Gen, i: u64, a: u64, t: Vec<u8>) -> u8 {
     if !s.guessing || i_c(i) != 2 { return ANY }
@@ -2750,7 +2750,7 @@ priv fn Gen.call_type(mut s: Gen, i: u64, a: u64, t: Vec<u8>) -> u8 {
         id if id == N_L_MATH + 14 && i_b(i) >= 1 && i_b(i) <= 3 => if i_b(i) == 1 { FLT.to_u8() } else { INT.to_u8() },
         id if id >= N_L_MATH && id < N_L_UTF8 && luau_math_fits(id, i_b(i)) => {
             let k = t[a + 1]
-            if id == N_L_MATH + 12 { FLT.to_u8() } else if id != N_L_MATH { INT.to_u8() } else if number(k) && t[a + 2] == k && t[a + 3] == k { k } else { ANY }
+            if id == N_L_MATH + 11 || id == N_L_MATH + 12 { FLT.to_u8() } else if id != N_L_MATH { INT.to_u8() } else if number(k) && t[a + 2] == k && t[a + 3] == k { k } else { ANY }
         }
         N_RANDOM => if i_b(i) == 1 { FLT.to_u8() } else if i_b(i) == 2 || i_b(i) == 3 { INT.to_u8() } else { ANY },
         N_FLOOR | N_CEIL | N_MODF => if i_b(i) == 2 { INT.to_u8() } else { ANY },
@@ -5852,6 +5852,14 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
             s.num(0, .Reg(a + 1))
             if b == 3 { s.num(1, .Reg(a + 2)) } else { s.num(1, .K(Value.float(1.0))) }
             s.c_call(LM_ATAN2)
+            s.put_float(a)
+        }
+        k if k == N_L_MATH + 11 => {
+            for r in 1..4u64 {
+                if r < b { s.num(0, .Reg(a + r)); s.j.m(FST, 0, RBX, VM_AREA + (CALL + r).to_i64() * 8) } else { s.pass_k(r.to_i64(), 0) }
+            }
+            s.helper(25)
+            s.j.m(FLD, 0, RBX, VM_AREA + CALL.to_i64() * 8)
             s.put_float(a)
         }
         k if k == N_L_MATH + 14 => {

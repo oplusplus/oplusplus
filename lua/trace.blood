@@ -3222,7 +3222,7 @@ fn Vm.rec_call(mut vm: Vm, i: u64, f: Frame, o: u64, abs: u64) needs { Native } 
             }
         }
         // `assert`: that the first one is true is known from its type.
-        if id == N_ASSERT && n >= 1 && x.tag > FALSE {
+        if (id == N_ASSERT || id == N_L_ASSERT) && n >= 1 && x.tag > FALSE {
             for y in o + a..vm.tr.now.len() { vm.tr.now[y] = 0 }
             let many = if want < 0 { n } else { want.to_u64() }
             for y in 0..many { let v = if y < n { args[y] } else { vm.tr.k(VNIL) }; vm.tr.set(o + a + y, v) }
