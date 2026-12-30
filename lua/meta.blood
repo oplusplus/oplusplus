@@ -248,7 +248,8 @@ pub fn Vm.arith(mut vm: Vm, op: u8, a: Value, b: Value, dst: u64, oa: i64, ob: i
         }
     }
     if (op == IDIV || op == MOD) && a.tag == INT && b.tag == INT && b.bits == 0 {
-        if vm.mode.old && op == MOD { vm.put(dst, Value.float(std.f64.NAN)); return }
+        // The processor's own nan, as its sign shows in `string.format`.
+        if vm.mode.old && op == MOD { let (x, y) = (to_float(a), to_float(b)); vm.put(dst, Value.float(x - std.f64.floor(x / y) * y)); return }
         fail vm.rt_error(if op == MOD { "attempt to perform 'n%0'" } else { "attempt to divide by zero" })
     }
     if op == POW && a.is_num() && b.is_num() { let r = vm.pow(to_float(a), to_float(b)); vm.put(dst, Value.float(r)); return }

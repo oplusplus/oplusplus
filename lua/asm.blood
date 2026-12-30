@@ -430,6 +430,8 @@ pub fn Asm.finish(mut j: Asm) -> bool {
     if j.arm { return j.arm_finish() }
     for n in 0..j.fixes.len() {
         let (at, l) = j.fixes[n]
+        // A label that was never placed: such code would jump anywhere.
+        if j.labels[l] == UNSET { j.give_up(17); return false }
         let d = j.labels[l].to_i64() - at.to_i64() - 4
         j.buf.put_u32_le(at.to_u64(), d.to_u32())
     }

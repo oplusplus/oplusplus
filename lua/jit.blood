@@ -5454,7 +5454,8 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
         N_SUB => (b == 3 || b == 4) && want == 1,
         N_TYPE | N_GETMETATABLE | N_TOSTRING | N_UPPER | N_LOWER => b == 2 && want == 1,
         N_CHAR => b >= 2 && b <= 7 && want == 1,
-        N_TONUMBER => (b == 2 || b == 3) && want == 1,
+        // With a base it is another function in Luau (helper 14 does not know its rules).
+        N_TONUMBER => (b == 2 || (b == 3 && !s.luau)) && want == 1,
         N_RAWGET | N_REP => b == 3 && want == 1,
         N_FIND => b >= 3 && !tail && ((b <= 5 && (want == 1 || want == 2)) || (b <= 4 && want > 2 && want <= 8 && a + 8 < 256)),
         N_MATCH => (b == 3 || b == 4) && want >= 1 && want <= 8 && !tail && a + 8 < 256,
@@ -5926,7 +5927,6 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
             s.j.bind(done)
         }
         N_TONUMBER if b == 3 => {
-            if s.luau { s.stop(); return }
             s.need(a + 1, STR)
             s.need(a + 2, INT)
             s.get(RAX, a + 1)
