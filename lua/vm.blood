@@ -96,6 +96,7 @@ pub service Native {
     fn b_skip(at: u64, n: i64) -> u64;
     fn b_reset(at: u64) -> u64;
     fn b_at(which: u32) -> u64;
+    fn noise(x: f64, y: f64, z: f64) -> f64;
 }
 
 /// No machine code: everything is interpreted.
@@ -153,6 +154,7 @@ pub layer Native.Off: Native {
     fn b_skip(at: u64, n: i64) -> u64 { 0 }
     fn b_reset(at: u64) -> u64 { 0 }
     fn b_at(which: u32) -> u64 { 0 }
+    fn noise(x: f64, y: f64, z: f64) -> f64 { 0.0 }
 }
 
 pub bundle Sys = { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.Process, Host, Native }

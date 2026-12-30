@@ -1726,10 +1726,13 @@ priv fn Vm.follow(vm: Vm, mut now: Vec<Value>, i: u64, base: u64, ks: Vec<Value>
 /// which may go on after it, has to find that number.
 priv const LONE: u64 = 1 << 56
 priv fn is_lone(i: u64) -> bool { i_op(i) == OP_CALL && i & LONE != 0 }
+/// Luau's `math.clamp`, `pow`, `round` and `sign`, which `Gen.luau_math` has code for.
+priv fn luau_math_fits(id: u32, b: u64) -> bool { match id - N_L_MATH { 0 => b == 4, 12 => b == 3, 16 | 17 => b == 2, _ => false } }
 /// Whether built-in function `id` with so many arguments, less 1 as in OP_CALL, has one result and code in `natives`.
 priv fn single(id: u32, b: u64) -> bool {
     if is_bit(id) { return bit_fits(id, b) }
     if id >= N_L_BIT && id < N_L_BUFFER { return bit32_fits(id, b) }
+    if id >= N_L_MATH && id < N_L_UTF8 { return luau_math_fits(id, b) }
     if id >= N_L_BUFFER && id < N_L_BUFFER + 15 { return is_buffer(id) && b == if id == N_L_BUFFER + 4 { 2 } else { 3 } }
     match id {
         N_SQRT | N_FLOOR | N_CEIL | N_SIN | N_COS | N_TAN | N_ASIN | N_ACOS | N_EXP | N_LOG | N_TOINT | N_ABS => b == 2,
@@ -2613,6 +2616,123 @@ priv fn Gen.or_guess(mut s: Gen, t: u8, b: u64, guess: u32) -> u8 {
     s.guessed = true
     guess.to_u8()
 }
+/// Function `op` of Luau's `math` for the registers after `a`: `clamp`, `pow`, `round` or `sign`.
+priv fn Gen.luau_math(mut s: Gen, op: u32, a: u64) {
+    let done = s.j.label()
+    if op == 12 {
+        let cube = s.j.label()
+        s.num(0, .Reg(a + 1))
+        s.num(1, .Reg(a + 2))
+        // As `Vm.pow`: a square is a product.
+        s.j.r(F2G, 1, RAX)
+        s.j.movi(RCX, 1 << 62)
+        s.j.rr(true, X_CMP, RAX, RCX)
+        s.j.jcc(CC_NE, cube)
+        s.j.r(FMUL, 0, 0)
+        s.j.jmp(done)
+        s.j.bind(cube)
+        s.c_call(LM_POW)
+        s.j.bind(done)
+        s.put_float(a)
+        return
+    }
+    if op == 0 {
+        let float = s.j.label()
+        let ints = true
+        let any = true
+        for r in a + 1..a + 4 { if s.fact(r) != INT { ints = false }; if !s.may(r, INT) { any = false } }
+        if any {
+            for r in a + 1..a + 4 { s.guard(r, INT, float) }
+            s.get(RAX, a + 1); s.get(RCX, a + 2); s.get(RDX, a + 3)
+            s.j.rr(true, X_CMP, RCX, RDX)
+            s.leave(CC_G)
+            s.j.rr(true, X_CMP, RAX, RCX)
+            s.j.cmov(CC_L, RAX, RCX)
+            s.j.rr(true, X_CMP, RAX, RDX)
+            s.j.cmov(CC_G, RAX, RDX)
+            s.put_int(a, RAX)
+            if ints { s.j.bind(float); s.j.bind(done); return }
+            s.j.jmp(done)
+        }
+        s.j.bind(float)
+        s.num(0, .Reg(a + 2))
+        s.num(1, .Reg(a + 3))
+        s.j.r(FCMP, 1, 0)
+        s.leave(CC_B)
+        s.num(1, .Reg(a + 1))
+        let above = s.j.label(); let below = s.j.label()
+        s.j.r(FCMP, 0, 1)
+        s.j.jcc(CC_BE, above)
+        s.j.r(QMOV, 1, 0)
+        s.j.bind(above)
+        s.num(0, .Reg(a + 3))
+        s.j.r(FCMP, 1, 0)
+        s.j.jcc(CC_BE, below)
+        s.j.r(QMOV, 1, 0)
+        s.j.bind(below)
+        s.j.r(QMOV, 0, 1)
+        s.put_float(a)
+        s.j.bind(done)
+        return
+    }
+    if op == 17 {
+        let less = s.j.label()
+        s.num(0, .Reg(a + 1))
+        s.num(1, .K(Value.float(0.0)))
+        s.j.movi(RAX, 0)
+        s.j.r(FCMP, 0, 1)
+        s.j.jcc(CC_BE, less)
+        s.j.movi(RAX, 1)
+        s.j.jmp(done)
+        s.j.bind(less)
+        s.j.r(FCMP, 1, 0)
+        s.j.jcc(CC_BE, done)
+        s.j.movi(RAX, 0xffffffffffffffff)
+        s.j.bind(done)
+        s.put_int(a, RAX)
+        return
+    }
+    let float = s.j.label(); let low = s.j.label(); let set = s.j.label(); let all = s.j.label()
+    if s.may(a + 1, INT) {
+        s.guard(a + 1, INT, float)
+        s.get(RAX, a + 1)
+        s.put_int(a, RAX)
+        s.j.jmp(all)
+    }
+    s.j.bind(float)
+    s.num(0, .Reg(a + 1))
+    s.j.round(1, 0, 11)
+    s.j.r(F2I, RAX, 1)
+    // What is not between -2^52 and 2^52 has no fraction, and may be no integer here.
+    s.j.movi(RDX, 1 << 52)
+    s.j.rr(true, X_ADD, RDX, RAX)
+    s.j.movi(RCX, 1 << 53)
+    s.j.rr(true, X_CMP, RDX, RCX)
+    s.leave(CC_A)
+    s.j.mov(RCX, RAX)
+    s.j.r(FSUB, 0, 1)
+    s.num(1, .K(Value.float(0.5)))
+    s.j.r(FCMP, 0, 1)
+    s.j.jcc(CC_B, low)
+    s.j.ri(true, X_ADD, RCX, 1)
+    s.j.jmp(done)
+    s.j.bind(low)
+    s.num(1, .K(Value.float(-0.5)))
+    s.j.r(FCMP, 0, 1)
+    s.j.jcc(CC_A, set)
+    s.j.ri(true, X_SUB, RCX, 1)
+    s.j.jmp(done)
+    s.j.bind(set)
+    s.j.test(true, RCX)
+    s.j.jcc(CC_NE, done)
+    // 0 from what is not above 0: it may have to be -0.
+    s.num(1, .K(Value.float(0.0)))
+    s.j.r(FCMP, 0, 1)
+    s.leave(CC_BE)
+    s.j.bind(done)
+    s.put_int(a, RCX)
+    s.j.bind(all)
+}
 /// The type that `natives` gives the result of a call, if it has code for it.
 priv fn Gen.call_type(mut s: Gen, i: u64, a: u64, t: Vec<u8>) -> u8 {
     if !s.guessing || i_c(i) != 2 { return ANY }
@@ -2620,6 +2740,10 @@ priv fn Gen.call_type(mut s: Gen, i: u64, a: u64, t: Vec<u8>) -> u8 {
         N_SQRT | N_SIN | N_COS | N_TAN | N_ASIN | N_ACOS | N_EXP | N_LOG => if i_b(i) == 2 { FLT.to_u8() } else { ANY },
         N_ATAN => if i_b(i) == 2 || i_b(i) == 3 { FLT.to_u8() } else { ANY },
         N_ATAN2 => if i_b(i) == 3 { FLT.to_u8() } else { ANY },
+        id if id >= N_L_MATH && id < N_L_UTF8 && luau_math_fits(id, i_b(i)) => {
+            let k = t[a + 1]
+            if id == N_L_MATH + 12 { FLT.to_u8() } else if id != N_L_MATH { INT.to_u8() } else if number(k) && t[a + 2] == k && t[a + 3] == k { k } else { ANY }
+        }
         N_RANDOM => if i_b(i) == 1 { FLT.to_u8() } else if i_b(i) == 2 || i_b(i) == 3 { INT.to_u8() } else { ANY },
         N_FLOOR | N_CEIL | N_MODF => if i_b(i) == 2 { INT.to_u8() } else { ANY },
         N_ABS => if i_b(i) == 2 && number(t[a + 1]) { t[a + 1] } else { ANY },
@@ -3267,7 +3391,7 @@ priv fn Gen.fixed(s: Gen, r: u64, from: u64, to: u64) -> bool {
 /// Built-in functions that `natives` has code for, which runs no other function.
 priv fn inlined(id: u32) -> bool { is_math(id) || id == N_RANDOM || id == N_BYTE || id == N_SUB || id == N_INSERT || id == N_REMOVE || id == N_SELECT || id == N_TYPE || id == N_SETMETATABLE || id == N_L_BIT + 12 || is_buffer(id) }
 /// The ones that at most call a C function, and use no other machine registers than rax, rcx and rdx.
-priv fn is_math(id: u32) -> bool { (id >= N_ABS && id <= N_MTYPE) || is_bit(id) || is_bit32(id) }
+priv fn is_math(id: u32) -> bool { (id >= N_ABS && id <= N_MTYPE) || is_bit(id) || is_bit32(id) || id == N_L_MATH || id == N_L_MATH + 16 || id == N_L_MATH + 17 }
 /// The functions of Luau's `bit32` that give a number, and of `buffer` that read or write one, or give the size.
 priv fn is_bit32(id: u32) -> bool { id >= N_L_BIT && id < N_L_BUFFER && id != N_L_BIT + 4 && id != N_L_BIT + 12 }
 priv fn is_buffer(id: u32) -> bool { id == N_L_BUFFER + 4 || (id >= N_L_BUFFER && id < N_L_END && luau_access(id - N_L_BUFFER).is_some()) }
@@ -3284,7 +3408,7 @@ priv fn bit32_fits(id: u32, b: u64) -> bool {
 priv fn is_bit(id: u32) -> bool { id >= N_BIT && id < N_BIT + 11 }
 /// Whether `natives` has code for that function of `bit` with so many arguments, less 1 as in OP_CALL.
 priv fn bit_fits(id: u32, b: u64) -> bool { let f = id - N_BIT; if f < 2 || f == 10 { b == 2 } else if f < 5 { b >= 3 && b <= 9 } else { b == 3 } }
-priv fn calls_c(id: u32) -> bool { id == N_SIN || id == N_COS || id == N_TAN || id == N_ASIN || id == N_ACOS || id == N_ATAN || id == N_ATAN2 || id == N_EXP || id == N_LOG }
+priv fn calls_c(id: u32) -> bool { id == N_L_MATH + 12 || id == N_SIN || id == N_COS || id == N_TAN || id == N_ASIN || id == N_ACOS || id == N_ATAN || id == N_ATAN2 || id == N_EXP || id == N_LOG }
 priv fn enters(id: u32) -> bool { id == N_PCALL || id == N_YIELD || id == N_RESUME }
 
 /// Instructions whose machine code leaves in no other way than by `way_out`.
@@ -5616,6 +5740,7 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
         N_SELECT => b != 1 && want == 1 && !tail,
         N_PCALL => b != 1 && !tail,
         k if is_bit(k) => want == 1 && bit_fits(k, b) && s.saw(a + 1).tag != UDATA,
+        k if k >= N_L_MATH && k < N_L_UTF8 => want == 1 && luau_math_fits(k, b) && (k != N_L_MATH + 12 || s.libm[LM_POW] != 1),
         k if k >= N_L_BIT && k < N_L_BUFFER => want == 1 && bit32_fits(k, b),
         k if k >= N_L_BUFFER && k < N_L_BUFFER + 15 => want == 1 && single(k, b),
         k if k != NONE && k > N_L_BUFFER + 15 && is_buffer(k) => b == 4 && (want == 0 || want == 1) && !tail,
@@ -5646,6 +5771,7 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
             s.c_call(LM_ATAN2)
             s.put_float(a)
         }
+        k if k >= N_L_MATH && k < N_L_UTF8 => s.luau_math(k - N_L_MATH, a),
         N_RANDOM if s.tausworthe => {
             if b > 1 { s.need(a + 1, INT) }
             if b > 2 { s.need(a + 2, INT) }

@@ -41,6 +41,7 @@ priv extern service C {
     priv fn b_skip(at: u64, n: i64) -> u64 = "opp_b_skip";
     priv fn b_reset(at: u64) -> u64 = "opp_b_reset";
     priv fn b_at(which: u32) -> u64 = "opp_w_at";
+    priv fn noise(x: f64, y: f64, z: f64) -> f64 = "opp_b_noise";
 }
 
 priv layer PageStdio: std.sys.Stdio needs { Page } {
@@ -110,6 +111,7 @@ priv layer Web: opp.Native needs { opp.Native, Page, C } {
     fn b_skip(at: u64, n: i64) -> u64 { C.b_skip(at, n) }
     fn b_reset(at: u64) -> u64 { C.b_reset(at) }
     fn b_at(which: u32) -> u64 { C.b_at(which) }
+    fn noise(x: f64, y: f64, z: f64) -> f64 { C.noise(x, y, z) }
     ..
 }
 

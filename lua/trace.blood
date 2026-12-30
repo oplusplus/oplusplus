@@ -95,6 +95,8 @@ pub const IR_DEPTH: u8 = 57
 pub const IR_ROOMY: u8 = 91
 /// `k` of `IR_CDATA` for such a buffer.
 pub const LUAU_DATA: u64 = 1 << 32
+/// Which of `opp_b_at` is `math.noise`.
+priv const B_NOISE: u32 = 25
 /// Whether there is room for `k` & 0xffff more frames, the last of which begins at slot `k` >> 16.
 pub const IR_ROOM: u8 = 90
 /// Where table `a`'s node with key `b` is, whose type is `k`; the place before its first node, and the one after its last.
@@ -2019,6 +2021,106 @@ fn Vm.rec_num(mut vm: Vm, op: u8, i: u64, o: u64, abs: u64, k: Value) {
     let r = if !k.is_nil() && i_op(i) != OP_ADDI && i_x(i) & 0x80 != 0 { vm.rec_nums(op, w, y, v, x) } else { vm.rec_nums(op, v, x, w, y) }
     vm.tr.set(o + i_a(i).to_u64(), r)
 }
+/// Function `op` of Luau's `math`, whose arguments are the registers from `at` on. As `Vm.l_math`, which gives results of the same types.
+fn Vm.rec_luau_math(mut vm: Vm, op: u32, at: u64, args: Vec<u32>) -> u32 needs { Native } {
+    let need: u64 = match op { 0 | 7 => 3, 9 => 5, 12 => 2, 2 | 4 | 5 | 6 | 8 | 11 | 13 | 16 | 17 => 1, _ => 99 }
+    let n = args.len()
+    if n < need || (op == 11 && n > 3) { vm.tr.stop("math function $op"); return 0 }
+    let v: [f64; 5] = [0.0; 5]
+    let x: [u32; 5] = [0; 5]
+    let many = if op == 11 { n } else { need }
+    for i in 0..many { let y = vm.at(at + i); if !y.is_num() { vm.tr.stop("no number"); return 0 }; v[i] = to_float(y); x[i] = args[i] }
+    let zero = vm.tr.k(Value.int(0))
+    match op {
+        0 => {
+            if !(v[1] <= v[2]) { vm.tr.stop("math.clamp"); return 0 }
+            vm.rec_cmp(IR_LE, x[1], x[2], true)
+            let under = v[0] < v[1]
+            vm.rec_cmp(IR_LT, x[0], x[1], under)
+            let r = if under { x[1] } else { x[0] }
+            let over = (if under { v[1] } else { v[0] }) > v[2]
+            vm.rec_cmp(IR_GT, r, x[2], over)
+            if over { x[2] } else { r }
+        }
+        2 | 13 => {
+            let a = vm.rec_float(x[0])
+            let k = vm.tr.k(Value.float(std.f64.PI / 180.0))
+            vm.tr.emit(if op == 2 { IR_DIV } else { IR_MUL }, FLT, a, k, 0)
+        }
+        4 | 5 | 6 => {
+            let a = vm.rec_float(x[0])
+            let yes = if op == 6 { v[0] != v[0] } else if op == 5 { std.f64.abs(v[0]) == std.f64.INFINITY } else { v[0] - v[0] == 0.0 }
+            if op == 6 { vm.rec_cmp(IR_EQ, a, a, !yes) }
+            else if op == 5 { let b = vm.tr.emit(IR_ABS, FLT, a, 0, 0); let k = vm.tr.k(Value.float(std.f64.INFINITY)); vm.rec_cmp(IR_EQ, b, k, yes) }
+            else { let b = vm.tr.emit(IR_ABS, FLT, a, 0, 0); let k = vm.tr.k(Value.float(std.f64.INFINITY)); vm.rec_cmp(IR_LT, b, k, yes) }
+            vm.tr.k(Value.bool(yes))
+        }
+        7 => {
+            let one = vm.tr.k(Value.int(1))
+            vm.rec_cmp(IR_EQ, x[2], one, v[2] == 1.0)
+            if v[2] == 1.0 { return x[1] }
+            let a = vm.rec_float(x[0]); let b = vm.rec_float(x[1]); let t = vm.rec_float(x[2])
+            let d = vm.tr.emit(IR_SUB, FLT, b, a, 0)
+            let m = vm.tr.emit(IR_MUL, FLT, d, t, 0)
+            vm.tr.emit(IR_ADD, FLT, a, m, 0)
+        }
+        8 | 12 => {
+            let c = vm.libm_at(if op == 8 { LM_LOG10 } else { LM_POW })
+            if c == 1 { vm.tr.stop("no C library"); return 0 }
+            let a = vm.rec_float(x[0])
+            if op == 8 { return vm.tr.emit(IR_CMATH, FLT, a, 0, c) }
+            // As `Vm.pow`.
+            let two = vm.tr.k(Value.int(2))
+            vm.rec_cmp(IR_EQ, x[1], two, v[1] == 2.0)
+            if v[1] == 2.0 { return vm.tr.emit(IR_MUL, FLT, a, a, 0) }
+            let b = vm.rec_float(x[1])
+            vm.tr.emit(IR_CMATH, FLT, a, b, c)
+        }
+        9 => {
+            let f: [u32; 5] = [0; 5]
+            for i in 0..5 { f[i] = vm.rec_float(x[i]) }
+            let a = vm.tr.emit(IR_SUB, FLT, f[0], f[1], 0)
+            let b = vm.tr.emit(IR_SUB, FLT, f[4], f[3], 0)
+            let m = vm.tr.emit(IR_MUL, FLT, a, b, 0)
+            let c = vm.tr.emit(IR_SUB, FLT, f[2], f[1], 0)
+            let q = vm.tr.emit(IR_DIV, FLT, m, c, 0)
+            vm.tr.emit(IR_ADD, FLT, f[3], q, 0)
+        }
+        11 => {
+            let f: [u32; 3] = [0; 3]
+            for i in 0..3 { f[i] = if i < n { vm.rec_float(x[i]) } else { vm.tr.k(Value.float(0.0)) } }
+            for i in 0..3 { let _ = vm.tr.emit(IR_CARG, 0, f[i], 0, i + 1) }
+            vm.tr.emit(IR_CCALL, FLT, 0, 0, Native.b_at(B_NOISE))
+        }
+        16 => {
+            if vm.at(at).tag == INT { return x[0] }
+            let less = v[0] < 0.0
+            let size = std.f64.abs(v[0])
+            let whole = std.f64.floor(size)
+            let up = size - whole >= 0.5
+            // The interpreter's result is -0 for these, or a float.
+            if !(size < 4503599627370496.0) || (v[0].to_bits() >> 63 != 0 && whole == 0.0 && !up) { vm.tr.stop("math.round"); return 0 }
+            vm.rec_cmp(IR_LT, x[0], zero, less)
+            let y = if less { vm.tr.emit(IR_NEG, FLT, x[0], 0, 0) } else { x[0] }
+            let top = vm.tr.k(Value.float(4503599627370496.0))
+            vm.rec_cmp(IR_LT, y, top, true)
+            let f = vm.tr.emit(IR_FLOOR, INT, y, 0, 5)
+            let g = vm.tr.emit(IR_FLOAT, FLT, f, 0, 0)
+            let rest = vm.tr.emit(IR_SUB, FLT, y, g, 0)
+            let half = vm.tr.k(Value.float(0.5))
+            vm.rec_cmp(IR_GE, rest, half, up)
+            let one = vm.tr.k(Value.int(1))
+            if up { f = vm.tr.emit(IR_ADD, INT, f, one, 0) } else if less { vm.rec_cmp(IR_GT, f, zero, true) }
+            if less { vm.tr.emit(IR_SUB, INT, zero, f, 0) } else { f }
+        }
+        _ => {
+            let s: i64 = if v[0] > 0.0 { 1 } else if v[0] < 0.0 { -1 } else { 0 }
+            vm.rec_cmp(IR_GT, x[0], zero, s == 1)
+            if s != 1 { vm.rec_cmp(IR_LT, x[0], zero, s == -1) }
+            vm.tr.k(Value.int(s))
+        }
+    }
+}
 /// `//` with a float: the floor of the quotient, which has to be less than 2^53 and not -0. `k` is the second one if it is constant.
 fn Vm.rec_floor_div(mut vm: Vm, i: u64, o: u64, abs: u64, k: Value) {
     let v = vm.at(abs + i_rb(i).to_u64())
@@ -2992,6 +3094,10 @@ fn Vm.rec_call(mut vm: Vm, i: u64, f: Frame, o: u64, abs: u64) needs { Native } 
             v = vm.rec_ffi(id - N_FFI, abs + a + 1, args)
             if vm.tr.on { vm.rec_result(o + a, want, v) }
             return
+        }
+        if vm.mode.luau && id >= N_L_MATH && id < N_L_UTF8 {
+            v = vm.rec_luau_math(id - N_L_MATH, abs + a + 1, args)
+            if !vm.tr.on { return }
         }
         if vm.mode.luau && id >= N_L_BIT && id < N_L_END {
             v = if id < N_L_BUFFER { vm.rec_bit32(id - N_L_BIT, abs + a + 1, args) } else { vm.rec_buffer_luau(id - N_L_BUFFER, abs + a + 1, args, want) }
