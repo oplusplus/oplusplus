@@ -47,11 +47,14 @@ pub fn Vm.vec_key(mut vm: Vm, k: Value, store: bool) -> Value {
     let id = vm.vec_ids.get(at) ?? NONE
     // One that the collector is about to free is in no table.
     if id != NONE && (vm.t.phase != GC_SWEEP || vm.uds[id].mark == vm.gc.mark) { return Value.obj(UDATA, id) }
-    if store { vm.vec_ids.insert(at, k.bits.to_u32()) }
+    // `fin` says that a vector is in there; they have no finalizer.
+    if store { vm.vec_ids.insert(at, k.bits.to_u32()); vm.uds[k.bits].fin = true }
     k
 }
 /// Vector `id` is freed.
 pub fn Vm.drop_vec(mut vm: Vm, id: u64) {
+    if !vm.uds[id].fin { return }
+    vm.uds[id].fin = false
     let at = vm.vec_content(id)
     if (vm.vec_ids.get(at) ?? NONE).to_u64() == id { let _ = vm.vec_ids.remove(at) }
 }

@@ -231,7 +231,7 @@ pub fn Vm.new_udata(mut vm: Vm, kind: u32, data: u64, meta: u32) -> Value {
         vm.uds.push(move u)
     }
     let v = Value.obj(UDATA, id)
-    if kind != UD_CDATA { vm.watch_gc(v, meta) }
+    if kind != UD_CDATA && kind != UD_VEC { vm.watch_gc(v, meta) }
     v
 }
 
