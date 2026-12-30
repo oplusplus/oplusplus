@@ -19,6 +19,7 @@ pub const N_L_UTF8: u32 = N_L_MATH + 20
 /// The iterator of `utf8.codes`, which has no name.
 pub const N_L_CODES: u32 = N_L_UTF8 + 5
 pub const N_L_OS: u32 = N_L_CODES + 1
+pub const N_L_TYPEOF: u32 = N_LUAU + 4
 pub const N_L_CO: u32 = N_L_OS + 3
 pub const N_L_DEBUG: u32 = N_L_CO + 5
 pub const N_L_BIT: u32 = N_L_DEBUG + 2

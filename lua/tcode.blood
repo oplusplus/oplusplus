@@ -2,9 +2,9 @@
 /// it is made to where it is last needed. A guard that fails saves the registers there; `Vm.trace_exit` then puts the
 /// stack, the frames and the tables that were never made in order, and the program goes on at that instruction.
 namespace opp
-// Places: 0 is none, 1 to 15 a general register, 16 to 31 an xmm one, 40 and up a slot of `area`.
+// Places: 0 is none, 1 to 15 a general register, 16 to 31 an xmm one, 40 and up a slot of `area`, see `in_area`.
 priv const SPILL: u8 = 40
-priv const SPILLS: u64 = 56
+priv const SPILLS: u64 = 212
 /// The last two belong to the function around the loop: `area` keeps what they had.
 priv const GPRS: [u8; 9] = [RSI, RDI, R8, R9, R10, R11, R15, R14, R13]
 priv const KEEP: u64 = 36
@@ -15,6 +15,9 @@ priv const KEEP: u64 = 36
 /// `near` is from `Trace.near` and `soon` from `Trace.soon`. `saved` has the value that each register's place in memory has since the last call of a C function, 0 if none. `whole_ones` has loads that find a whole number: where from, where to, which, and its register.
 struct Out { j: Asm, ir: Vec<Ins>, at: Vec<u8>, last: Vec<u32>, full: Vec<bool>, outs: Vec<(u32, u32)>, cold: Vec<(u32, u32, u64, bool, u8, u8, u32)>, pool: Vec<(u32, u64)>, whole: Vec<(u32, u64, u64)>, kept: u64, packed: bool, ways: Vec<u32>, goes: Vec<bool>, given: Vec<u8>, near: Vec<bool>, soon: Vec<u32>, saved: [u32; 32], modulo: u64, loose: bool, newer: bool, whole_ones: Vec<(u32, u32, u64, u8)> }
 
+/// Where a value with place `p` is in memory: the last of them are at the end of `area`.
+fn in_area(p: u8) -> u64 { if p < 96 { p.to_u64() } else { p.to_u64() + 376 } }
+fn spot(p: u8) -> i64 { area(in_area(p)) }
 fn area(x: u64) -> i64 { VM_AREA + x.to_i64() * 8 }
 /// 1 / `k` for the bits of a float that is a power of two, or 0: multiplying by that is as exact as dividing.
 fn inverse(k: u64) -> u64 { let e = k >> 52; if k << 12 == 0 && e > 0 && e < 2046 { (2046 - e) << 52 } else { 0 } }
@@ -231,7 +234,7 @@ priv fn Out.gpr(mut o: Out, r: u32, temp: u8) -> u8 {
     if o.ir[r].op == IR_K { o.j.movi(temp, o.ir[r].k); return temp }
     let p = o.at[r]
     if p < 16 && p != 0 { return p }
-    o.j.ld(temp, RBX, area(p.to_u64()))
+    o.j.ld(temp, RBX, spot(p))
     temp
 }
 /// Where float `k` is, after the code.
@@ -249,7 +252,7 @@ priv fn Out.xmm(mut o: Out, r: u32, temp: u8) -> u8 {
     }
     let p = o.at[r]
     if p >= 16 && p < 32 { return p - 16 }
-    o.j.m(FLD, temp, RBX, area(p.to_u64()))
+    o.j.m(FLD, temp, RBX, spot(p))
     temp
 }
 /// The register to make value `i` in, and `keep` after that.
@@ -257,7 +260,7 @@ priv fn Out.dest(o: Out, i: u64, temp: u8) -> u8 { let p = o.at[i]; if p >= 16 &
 fn Out.keep(mut o: Out, i: u64, reg: u8, float: bool) {
     let p = o.at[i]
     if p < SPILL { return }
-    if float { o.j.m(FST, reg, RBX, area(p.to_u64())) } else { o.j.st(RBX, area(p.to_u64()), reg) }
+    if float { o.j.m(FST, reg, RBX, spot(p)) } else { o.j.st(RBX, spot(p), reg) }
 }
 priv fn Out.leave(mut o: Out, cc: u8, snap: u32) { let l = o.way(snap); o.j.jcc(cc, l) }
 /// Each round has the same ways out.
@@ -864,7 +867,7 @@ fn Out.one(mut o: Out, i: u64) {
             let y = o.ir[x.b]
             let p = o.at[x.a]
             let q = o.at[x.b]
-            if p >= SPILL && q != 0 && q < 16 { o.j.rm(true, X_CMP, q, RBX, area(p.to_u64())); o.leave(CC_AE, x.snap); return }
+            if p >= SPILL && q != 0 && q < 16 { o.j.rm(true, X_CMP, q, RBX, spot(p)); o.leave(CC_AE, x.snap); return }
             let n = o.gpr(x.a, RAX)
             if y.op == IR_K && y.k < 1 << 31 { o.j.ri(true, X_CMP, n, y.k.to_i64()); o.leave(CC_BE, x.snap) }
             else { let b = o.gpr(x.b, RCX); o.j.rr(true, X_CMP, b, n); o.leave(CC_AE, x.snap) }
@@ -1488,11 +1491,11 @@ priv fn Out.floor_div(mut o: Out, by: u64, mod: bool) {
 
 priv fn Out.move_to(mut o: Out, to: u8, from: u8) {
     if to == from { return }
-    if to < 16 { if from < 16 { o.j.mov(to, from) } else { o.j.ld(to, RBX, area(from.to_u64())) } }
-    else if to < 32 { if from < 32 { o.j.r(QMOV, to - 16, from - 16) } else { o.j.m(FLD, to - 16, RBX, area(from.to_u64())) } }
-    else if from < 16 { o.j.st(RBX, area(to.to_u64()), from) }
-    else if from < 32 { o.j.m(FST, from - 16, RBX, area(to.to_u64())) }
-    else { o.j.ld(RAX, RBX, area(from.to_u64())); o.j.st(RBX, area(to.to_u64()), RAX) }
+    if to < 16 { if from < 16 { o.j.mov(to, from) } else { o.j.ld(to, RBX, spot(from)) } }
+    else if to < 32 { if from < 32 { o.j.r(QMOV, to - 16, from - 16) } else { o.j.m(FLD, to - 16, RBX, spot(from)) } }
+    else if from < 16 { o.j.st(RBX, spot(to), from) }
+    else if from < 32 { o.j.m(FST, from - 16, RBX, spot(to)) }
+    else { o.j.ld(RAX, RBX, spot(from)); o.j.st(RBX, spot(to), RAX) }
 }
 
 /// Every value that goes round takes its new place at once.
@@ -1526,7 +1529,7 @@ priv fn Out.shuffle(mut o: Out) {
         if x.op != IR_PHI || o.at[x.a] == 0 || o.ir[x.b].op != IR_K { continue }
         o.j.movi(RAX, o.ir[x.b].k)
         let p = o.at[x.a]
-        if p < 16 { o.j.mov(p, RAX) } else if p < 32 { o.j.r(G2F, p - 16, RAX) } else { o.j.st(RBX, area(p.to_u64()), RAX) }
+        if p < 16 { o.j.mov(p, RAX) } else if p < 32 { o.j.r(G2F, p - 16, RAX) } else { o.j.st(RBX, spot(p), RAX) }
     }
 }
 

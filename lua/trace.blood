@@ -97,6 +97,7 @@ pub const IR_ROOMY: u8 = 91
 pub const LUAU_DATA: u64 = 1 << 32
 /// Which of `opp_b_at` is `math.noise`.
 priv const B_NOISE: u32 = 25
+priv const B_RANDOM: u32 = 26
 /// Whether there is room for `k` & 0xffff more frames, the last of which begins at slot `k` >> 16.
 pub const IR_ROOM: u8 = 90
 /// Where table `a`'s node with key `b` is, whose type is `k`; the place before its first node, and the one after its last.
@@ -273,7 +274,7 @@ fn Trace.raw(mut t: Trace, op: u8, ty: u32, a: u32, b: u32, k: u64) -> u32 {
     t.prev.push(t.last[op])
     t.last[op] = t.ir.len().to_u32()
     t.ir.push(Ins { op, t: ty.to_u8(), a, b, k, snap })
-    if t.ir.len() > 2000 { t.stop("too long") }
+    if t.ir.len() > 4000 { t.stop("too long") }
     (t.ir.len() - 1).to_u32()
 }
 
@@ -1678,11 +1679,21 @@ pub fn Vm.record(mut vm: Vm, fi: u64) needs { Native } {
             vm.tr.set(o + a + 2, y)
         }
         OP_TFORPREP => {
-            if vm.mode.luau && !vm.at(abs + a).is_func() { vm.tr.stop("loop over a table"); return }
+            let own = vm.mode.luau && !vm.at(abs + a).is_func()
+            if own && (vm.at(abs + a).tag != TAB || vm.t.v[vm.at(abs + a).bits].meta != 0) { vm.tr.stop("loop over a table"); return }
             if vm.tr.from == 0 {
-                let t = vm.at(abs + a + 1)
+                let t = vm.at(if own { abs + a } else { abs + a + 1 })
                 if t.tag != TAB || vm.t.v[t.bits].slots() + vm.t.v[t.bits].nodes.len() > SHORT_LOOP { vm.stop_long(); return }
                 vm.tr.inner.push(pc.to_u32() + 1)
+            }
+            if own {
+                // As `Vm.iter_prep`.
+                let t = vm.tr.get(o + a, vm.at(abs + a))
+                let _ = vm.tr.emit(IR_META, 0, t, 0, 0)
+                let next = vm.tr.k(Value.obj(NAT, N_NEXT))
+                let none = vm.tr.k(VNIL)
+                vm.tr.set(o + a, next); vm.tr.set(o + a + 1, t); vm.tr.set(o + a + 2, none); vm.tr.set(o + a + 3, none)
+                return
             }
             let (v, k) = (vm.at(abs + a + 3), vm.at(abs + a + 2))
             if v.tag > FALSE { vm.tr.stop("closing value"); return }
@@ -2023,13 +2034,33 @@ fn Vm.rec_num(mut vm: Vm, op: u8, i: u64, o: u64, abs: u64, k: Value) {
 }
 /// Function `op` of Luau's `math`, whose arguments are the registers from `at` on. As `Vm.l_math`, which gives results of the same types.
 fn Vm.rec_luau_math(mut vm: Vm, op: u32, at: u64, args: Vec<u32>) -> u32 needs { Native } {
-    let need: u64 = match op { 0 | 7 => 3, 9 => 5, 12 => 2, 2 | 4 | 5 | 6 | 8 | 11 | 13 | 16 | 17 => 1, _ => 99 }
+    let need: u64 = match op { 0 | 7 => 3, 9 => 5, 12 => 2, 14 => 0, 2 | 4 | 5 | 6 | 8 | 11 | 13 | 16 | 17 => 1, _ => 99 }
     let n = args.len()
-    if n < need || (op == 11 && n > 3) { vm.tr.stop("math function $op"); return 0 }
+    if n < need || (op == 11 && n > 3) || (op == 14 && n > 2) { vm.tr.stop("math function $op"); return 0 }
     let v: [f64; 5] = [0.0; 5]
     let x: [u32; 5] = [0; 5]
-    let many = if op == 11 { n } else { need }
+    let many = if op == 11 || op == 14 { n } else { need }
     for i in 0..many { let y = vm.at(at + i); if !y.is_num() { vm.tr.stop("no number"); return 0 }; v[i] = to_float(y); x[i] = args[i] }
+    if op == 14 {
+        let lo = if n == 2 { x[0] } else { vm.tr.k(Value.int(1)) }
+        for i in 0..n { if vm.at(at + i).tag != INT { vm.tr.stop("math.random"); return 0 } }
+        if n > 0 {
+            let size = v[n - 1] - (if n == 2 { v[0] } else { 1.0 })
+            if size < 0.0 || size >= 4294967295.0 || v[n - 1] >= 2147483648.0 || (n == 2 && v[0] < -2147483648.0) { vm.tr.stop("math.random"); return 0 }
+            let d = vm.tr.emit(IR_SUB, INT, x[n - 1], lo, 0)
+            let none = vm.tr.k(Value.int(0)); let most = vm.tr.k(Value.int(0xffffffff))
+            vm.rec_cmp(IR_GE, d, none, true)
+            vm.rec_cmp(IR_LT, d, most, true)
+            // Others are cut to 32 bits first.
+            let low = vm.tr.k(Value.int(-2147483648)); let high = vm.tr.k(Value.int(2147483648))
+            vm.rec_cmp(IR_LT, x[n - 1], high, true)
+            vm.rec_cmp(IR_GE, lo, low, true)
+        }
+        let many = vm.tr.k(Value.int(n.to_i64()))
+        let _ = vm.tr.emit(IR_CARG, 0, many, 0, 1)
+        if n > 0 { let _ = vm.tr.emit(IR_CARG, 0, lo, 0, 2); let _ = vm.tr.emit(IR_CARG, 0, x[n - 1], 0, 3) }
+        return vm.tr.emit(IR_CCALL, if n == 0 { FLT } else { INT }, 0, 0, Native.b_at(B_RANDOM))
+    }
     let zero = vm.tr.k(Value.int(0))
     match op {
         0 => {
@@ -3164,8 +3195,8 @@ fn Vm.rec_call(mut vm: Vm, i: u64, f: Frame, o: u64, abs: u64) needs { Native } 
             vm.rec_result(o + a, want, r)
             return
         }
-        if id == N_TYPE && n >= 1 && x.tag == UDATA && vm.mode.binary { vm.tr.stop("type of C data"); return }
-        if id == N_TYPE && n >= 1 {
+        if (id == N_TYPE || id == N_L_TYPEOF) && n >= 1 && x.tag == UDATA && (vm.mode.binary || vm.mode.luau) { vm.tr.stop("type of userdata"); return }
+        if (id == N_TYPE || id == N_L_TYPEOF) && n >= 1 {
             // The type is a guard already.
             let name = vm.str(type_name(x.tag))
             if vm.t.phase == GC_MARK { vm.mark(name) }
@@ -3523,27 +3554,37 @@ fn Trace.hoist(mut t: Trace) {
 /// one of these becomes, as when two variables swap.
 pub fn Trace.needed(t: Trace, sub: Vec<u32>, n: u64) -> Vec<bool> {
     let need: Vec<bool> = Vec.filled<bool>(n, false)
+    let used = t.used(n)
     for i in 1..n {
-        if sub[i] == 0 || need[i] || !t.used(i.to_u32(), n) { continue }
+        if sub[i] == 0 || need[i] || !used[i] { continue }
         let r = i
         while r < n && sub[r] != 0 && !need[r] { need[r] = true; r = sub[r].to_u64() }
     }
     need
 }
-/// Whether the repeated part reads instruction `r` of the first round.
-pub fn Trace.used(t: Trace, r: u32, n: u64) -> bool {
+/// Which instructions of the first round, those before `n`, the repeated part reads.
+fn Trace.used(t: Trace, n: u64) -> Vec<bool> {
+    let used: Vec<bool> = Vec.filled<bool>(t.ir.len(), false)
     for i in n..t.ir.len() {
         let x = t.ir[i]
         if x.op == IR_PHI { continue }
         if x.op == IR_LOAD || x.op == IR_STORE || x.op == IR_THERE {
             let y = t.ir[x.a]
-            if (y.op == IR_NODE || y.op == IR_ELEM || y.op == IR_HERE) && (y.a == r || (y.op == IR_ELEM && y.b == r)) { return true }
+            if y.op == IR_NODE || y.op == IR_ELEM || y.op == IR_HERE { used[y.a] = true; if y.op == IR_ELEM { used[y.b] = true } }
         }
-        if x.a == r || (x.b == r && x.op != IR_NODE && x.op != IR_CAP) { return true }
-        if x.snap != NONE { for k in 0..t.snaps[x.snap].slots.len() { if t.snaps[x.snap].slots[k].1 == r { return true } } }
+        used[x.a] = true
+        if x.op != IR_NODE && x.op != IR_CAP { used[x.b] = true }
+        if x.snap != NONE { for (_, r) in t.snaps[x.snap].slots { used[r] = true } }
     }
-    for i in 1..n { let x = t.ir[i]; if x.op == IR_CNEW && x.a == r && t.used(i.to_u32(), n) { return true } }
-    // Part of a table that goes round without being made.
-    for i in 1..n { let x = t.ir[i]; if x.op == IR_STORE && x.b == r && t.ir[x.a].op == IR_NEWKEY && t.used(t.ir[x.a].a, n) { return true } }
-    false
+    let more = true
+    while more {
+        more = false
+        for i in 1..n {
+            let x = t.ir[i]
+            if x.op == IR_CNEW && used[i] && !used[x.a] { used[x.a] = true; more = true }
+            // Part of a table that goes round without being made.
+            if x.op == IR_STORE && t.ir[x.a].op == IR_NEWKEY && used[t.ir[x.a].a] && !used[x.b] { used[x.b] = true; more = true }
+        }
+    }
+    used
 }

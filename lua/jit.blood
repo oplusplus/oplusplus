@@ -64,13 +64,13 @@ pub const SPOTS: u64 = 310
 pub const BOXES: u64 = 438
 /// In `Vm.area`: a node of no table, for a nil that is stored where nothing is.
 priv const NOWHERE: i64 = VM_AREA + 275 * 8
-pub const VM_CONT: i64 = 4464
-pub const VM_HITS: i64 = 4488
-pub const VM_SIDE: i64 = 4512
+pub const VM_CONT: i64 = 5744
+pub const VM_HITS: i64 = 5768
+pub const VM_SIDE: i64 = 5792
 /// The userdata, of 64 bytes each.
-pub const VM_UDS: i64 = 4560
-pub const VM_ENTS: i64 = 4608
-pub const VM_BLOB: i64 = 4632
+pub const VM_UDS: i64 = 5840
+pub const VM_ENTS: i64 = 5888
+pub const VM_BLOB: i64 = 5912
 pub const VM_DONE: i64 = 32
 /// The highest `rbp` and `r14` that leave room.
 pub const VM_STACK_LIMIT: i64 = 16
@@ -1734,6 +1734,7 @@ priv fn single(id: u32, b: u64) -> bool {
     if id >= N_L_BIT && id < N_L_BUFFER { return bit32_fits(id, b) }
     if id >= N_L_MATH && id < N_L_UTF8 { return luau_math_fits(id, b) }
     if id >= N_L_BUFFER && id < N_L_BUFFER + 15 { return is_buffer(id) && b == if id == N_L_BUFFER + 4 { 2 } else { 3 } }
+    if id == N_L_TYPEOF { return b == 2 }
     match id {
         N_SQRT | N_FLOOR | N_CEIL | N_SIN | N_COS | N_TAN | N_ASIN | N_ACOS | N_EXP | N_LOG | N_TOINT | N_ABS => b == 2,
         N_MAX | N_MIN => b >= 2 && b <= 9,
@@ -1764,7 +1765,7 @@ priv fn closed(i: u64, f: Value, a: u64, open: u64) -> (u64, u64) {
 priv fn plain_call(id: u32, i: u64) -> bool {
     let b = i_b(i)
     let one = i_op(i) == OP_TAILCALL || i_c(i) == 2
-    match id {
+    match plain_type(id) {
         N_SETMETATABLE => b == 3 && (one || i_c(i) == 1),
         N_PAIRS | N_EACH => b >= 2 && i_op(i) == OP_CALL && i_c(i) >= 2 && i_c(i) <= 5,
         N_ASSERT => b >= 2 && i_op(i) == OP_CALL && (i_c(i) == 1 || i_c(i) == 2),
@@ -2220,7 +2221,7 @@ pub fn Vm.jit_compile(mut vm: Vm, p: u64, base: u64, cl: u64, guess: bool) needs
     }
     gen.j.join = true
     for f in 0..12 { gen.libm[f] = vm.libm_at(f) }
-    for k in 0u32..25 { gen.helpers.push(Native.b_at(k)) }
+    for k in 0u32..27 { gen.helpers.push(Native.b_at(k)) }
     for i in 0..n { gen.code.push(vm.code[gen.first + i]); gen.redone.push(vm.code[gen.first + i]); gen.orig.push(i); gen.way_in.push(true); gen.call.push(0); gen.was.push(NO_VALUES) }
     // The function itself.
     gen.inl.push(Inl { up: 0, at: 0, a: 0, n: 0, want: 0, proto: p, first: gen.first, kb: 0, cl, exact: true, ups: [], tail: false, from: 0 })
@@ -2733,13 +2734,16 @@ priv fn Gen.luau_math(mut s: Gen, op: u32, a: u64) {
     s.put_int(a, RCX)
     s.j.bind(all)
 }
+/// Luau's `typeof` is `type` for all but userdata.
+priv fn plain_type(id: u32) -> u32 { if id == N_L_TYPEOF { N_TYPE } else { id } }
 /// The type that `natives` gives the result of a call, if it has code for it.
 priv fn Gen.call_type(mut s: Gen, i: u64, a: u64, t: Vec<u8>) -> u8 {
     if !s.guessing || i_c(i) != 2 { return ANY }
-    let r = match s.guess(a) {
+    let r = match plain_type(s.guess(a)) {
         N_SQRT | N_SIN | N_COS | N_TAN | N_ASIN | N_ACOS | N_EXP | N_LOG => if i_b(i) == 2 { FLT.to_u8() } else { ANY },
         N_ATAN => if i_b(i) == 2 || i_b(i) == 3 { FLT.to_u8() } else { ANY },
         N_ATAN2 => if i_b(i) == 3 { FLT.to_u8() } else { ANY },
+        id if id == N_L_MATH + 14 && i_b(i) >= 1 && i_b(i) <= 3 => if i_b(i) == 1 { FLT.to_u8() } else { INT.to_u8() },
         id if id >= N_L_MATH && id < N_L_UTF8 && luau_math_fits(id, i_b(i)) => {
             let k = t[a + 1]
             if id == N_L_MATH + 12 { FLT.to_u8() } else if id != N_L_MATH { INT.to_u8() } else if number(k) && t[a + 2] == k && t[a + 3] == k { k } else { ANY }
@@ -3389,7 +3393,7 @@ priv fn Gen.fixed(s: Gen, r: u64, from: u64, to: u64) -> bool {
 }
 
 /// Built-in functions that `natives` has code for, which runs no other function.
-priv fn inlined(id: u32) -> bool { is_math(id) || id == N_RANDOM || id == N_BYTE || id == N_SUB || id == N_INSERT || id == N_REMOVE || id == N_SELECT || id == N_TYPE || id == N_SETMETATABLE || id == N_L_BIT + 12 || is_buffer(id) }
+priv fn inlined(id: u32) -> bool { is_math(id) || id == N_RANDOM || id == N_BYTE || id == N_SUB || id == N_INSERT || id == N_REMOVE || id == N_SELECT || id == N_TYPE || id == N_L_TYPEOF || id == N_SETMETATABLE || id == N_L_BIT + 12 || is_buffer(id) }
 /// The ones that at most call a C function, and use no other machine registers than rax, rcx and rdx.
 priv fn is_math(id: u32) -> bool { (id >= N_ABS && id <= N_MTYPE) || is_bit(id) || is_bit32(id) || id == N_L_MATH || id == N_L_MATH + 16 || id == N_L_MATH + 17 }
 /// The functions of Luau's `bit32` that give a number, and of `buffer` that read or write one, or give the size.
@@ -5704,7 +5708,8 @@ priv fn Gen.called(s: Gen, a: u64) -> Value {
 priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
     let sure = s.sure[s.pc] != NONE
     let id = if sure { s.sure[s.pc] } else { s.guess(a) }
-    let fits = match id {
+    let kind = plain_type(id)
+    let fits = match kind {
         N_SQRT | N_FLOOR | N_CEIL | N_ABS => b == 2 && want == 1,
         // `return math.modf(x)` gives both results.
         N_MODF => b == 2 && want == 1 && !tail,
@@ -5740,6 +5745,7 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
         N_SELECT => b != 1 && want == 1 && !tail,
         N_PCALL => b != 1 && !tail,
         k if is_bit(k) => want == 1 && bit_fits(k, b) && s.saw(a + 1).tag != UDATA,
+        k if k == N_L_MATH + 14 => b >= 1 && b <= 3 && want == 1,
         k if k >= N_L_MATH && k < N_L_UTF8 => want == 1 && luau_math_fits(k, b) && (k != N_L_MATH + 12 || s.libm[LM_POW] != 1),
         k if k >= N_L_BIT && k < N_L_BUFFER => want == 1 && bit32_fits(k, b),
         k if k >= N_L_BUFFER && k < N_L_BUFFER + 15 => want == 1 && single(k, b),
@@ -5754,7 +5760,7 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
         s.j.mi(true, X_CMP, RBP, rb(a), id.to_i64())
         s.leave(CC_NE)
     }
-    match id {
+    match kind {
         N_SQRT => {
             s.num(0, .Reg(a + 1))
             s.j.r(FSQRT, 0, 0)
@@ -5770,6 +5776,23 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
             if b == 3 { s.num(1, .Reg(a + 2)) } else { s.num(1, .K(Value.float(1.0))) }
             s.c_call(LM_ATAN2)
             s.put_float(a)
+        }
+        k if k == N_L_MATH + 14 => {
+            s.pass_k(1, b.to_i64() - 1)
+            if b > 1 {
+                s.need(a + 1, INT)
+                if b == 3 { s.need(a + 2, INT); s.get(RAX, a + 2); s.get(RCX, a + 1) } else { s.get(RAX, a + 1); s.j.movi(RCX, 1) }
+                s.pass_r(3, RAX); s.pass_r(2, RCX)
+                // Others are cut to 32 bits first.
+                for reg in [RAX, RCX] { s.j.mov(RDX, reg); s.j.ri(true, X_SUB, RDX, -2147483648); s.j.shift(true, 5, RDX, 32); s.j.test(true, RDX); s.leave(CC_NE) }
+                s.j.rr(true, X_SUB, RAX, RCX)
+                // Leaves for what is an error, and that is below 0 here.
+                s.j.movi(RCX, 0xffffffff)
+                s.j.rr(true, X_CMP, RAX, RCX)
+                s.leave(CC_AE)
+            }
+            s.helper(26)
+            if b == 1 { s.j.m(FLD, 0, RBX, VM_AREA + CALL.to_i64() * 8); s.put_float(a) } else { s.j.ld(RAX, RBX, VM_AREA + CALL.to_i64() * 8); s.put_int(a, RAX) }
         }
         k if k >= N_L_MATH && k < N_L_UTF8 => s.luau_math(k - N_L_MATH, a),
         N_RANDOM if s.tausworthe => {
@@ -7753,7 +7776,19 @@ priv fn Gen.one(mut s: Gen, i: u64) {
         OP_TFORPREP => {
             if a + 4 >= 256 { s.stop(); return }
             if s.luau {
-                // Something else than a function takes more.
+                // A table without a metatable, as in `Vm.iter_prep`. Something else than a function takes more.
+                let func = s.j.label()
+                s.j.mi(false, X_CMP, RBP, rt(a), TAB.to_i64())
+                s.j.jcc(CC_NE, func)
+                s.j.ld(RCX, RBP, rb(a)); s.j.mov(RAX, RCX)
+                s.j.table(RAX)
+                s.j.mi(false, X_CMP, RAX, T_META, 0)
+                s.leave(CC_NE)
+                s.j.st(RBP, rb(a + 1), RCX); s.j.stwi(RBP, rt(a + 1), TAB.to_i64())
+                s.j.sti(RBP, rb(a), N_NEXT.to_i64()); s.j.stwi(RBP, rt(a), NAT.to_i64())
+                for r in a + 2..a + 4 { s.j.sti(RBP, rb(r), 0); s.j.stwi(RBP, rt(r), NIL.to_i64()) }
+                s.goto((s.pc.to_i64() + 1 + i_sbx(i)).to_u64())
+                s.j.bind(func)
                 s.j.ldw(RAX, RBP, rt(a)); s.j.ri(false, X_SUB, RAX, FN.to_i64()); s.j.ri(false, X_CMP, RAX, 1)
                 s.leave(CC_A)
             }

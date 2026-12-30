@@ -858,8 +858,20 @@ double opp_b_noise(double x0, double y0, double z0) {
 }
 /* The same for the numbers at `c[1]` to `c[3]`. */
 static void loop_noise(uint64_t *c) { double x[4]; memcpy(x, c, sizeof x); x[0] = opp_b_noise(x[1], x[2], x[3]); memcpy(c, x, 8); }
+/* `math.random` of Luau for `c[1]` arguments, or from `c[2]` to `c[3]`. `c` is `CALL` of `Vm.area`, where its generator is VM_AREA + CALL * 8 - VM_RNG bytes before. As `Vm.luau_random`. */
+static uint64_t loop_draw(uint64_t *rng) {
+  uint64_t old = *rng;
+  *rng = old * 6364136223846793005ull + 105;
+  uint32_t x = (uint32_t)(((old >> 18) ^ old) >> 27), r = (uint32_t)(old >> 59);
+  return (uint32_t)(x >> r | x << ((32 - r) & 31));
+}
+static void loop_random(uint64_t *c) {
+  uint64_t *rng = c - (688 + 115 * 8 - 656) / 8;
+  if (!c[1]) { uint64_t low = loop_draw(rng); double x = (double)(low | loop_draw(rng) << 32) / 18446744073709551616.0; memcpy(c, &x, 8); return; }
+  c[0] = c[2] + ((c[3] - c[2] + 1) * loop_draw(rng) >> 32);
+}
 uint64_t opp_b_at(uint32_t which) {
-  static void (*const all[])(uint64_t *) = { loop_put, loop_int, loop_skip, loop_reset, loop_text, loop_num, loop_join, loop_rep, loop_key, loop_case, loop_tonumber, loop_find, loop_concat, loop_format, loop_base, loop_chars, loop_move, loop_spot, loop_order, loop_shift, loop_match, loop_got, loop_gsub, loop_ctext, loop_bytes, loop_noise };
+  static void (*const all[])(uint64_t *) = { loop_put, loop_int, loop_skip, loop_reset, loop_text, loop_num, loop_join, loop_rep, loop_key, loop_case, loop_tonumber, loop_find, loop_concat, loop_format, loop_base, loop_chars, loop_move, loop_spot, loop_order, loop_shift, loop_match, loop_got, loop_gsub, loop_ctext, loop_bytes, loop_noise, loop_random };
   return (uint64_t)(uintptr_t)all[which];
 }
 

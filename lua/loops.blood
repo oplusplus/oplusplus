@@ -885,7 +885,7 @@ fn Trace.take_snaps(mut t: Trace) -> Vec<Snap> { let s: Vec<Snap> = []; std.mem.
 fn Vm.left_in(vm: Vm, id: u64, r: u32) -> u64 needs { Native } {
     if (std.os.target() is .Wasm && vm.jit.web) { return if vm.traces[id].ir[r].t.to_u32() <= TRUE { 0 } else { Native.f_peek(vm.jit.held + r.to_u64() * 8, 7) } }
     let at = vm.traces[id].at[r]
-    if at == 0 { 0 } else { vm.area[at] }
+    if at == 0 { 0 } else { vm.area[in_area(at)] }
 }
 /// The value that instruction `r` had when guard number `limit` failed; makes the tables that the loop did without.
 fn Vm.trace_value(mut vm: Vm, id: u64, r: u32, limit: u32, mut made: Vec<(u32, u32)>) -> Value needs { Native } {

@@ -322,7 +322,7 @@ pub struct Vm {
     pub rng: [u64; 4]
     /// The loop and guard at which `trace.blood`'s code left, plus one, the registers then, and values that found none.
     /// From 96 on it is `Asm.switch_code`'s.
-    pub area: [u64; 472]
+    pub area: [u64; 632]
     /// For each of `traces`, where the function's own code for that loop is, after the jump to the loop's; or 0.
     pub cont: Vec<u32>
     /// How often each way out of each of `traces` was taken, from `Done.hits` on.
@@ -463,7 +463,7 @@ pub fn Vm.blank(stack: u64) -> Vm {
     Vm {
         jc: [0; 8]
         jat: [], jit: Jit.new()
-        rng: [1, 2, 3, 4], area: [0; 472], cont: [], hits: [], side: [], side_tries: [], backs: [], heads: [], libm: [0; 12]
+        rng: [1, 2, 3, 4], area: [0; 632], cont: [], hits: [], side: [], side_tries: [], backs: [], heads: [], libm: [0; 12]
         x: Exec.new(stack)
         code: [], k: [], hot: []
         clos: []

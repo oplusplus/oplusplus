@@ -150,7 +150,7 @@ STEP(step_list) {
 STEP(step_len) {
   Val *v = V(y);
   uint64_t n;
-  if (v->t == STR) n = PTR(Ent, 4608)[v->b].len;
+  if (v->t == STR) n = PTR(Ent, 5888)[v->b].len;
   else {
     if (v->t != TAB) return 0;
     Table *t = PTR(Table, 336) + v->b;
@@ -218,7 +218,7 @@ STEP(step_dots_first) {
   return h->entry;
 }
 #define CALL_AT (&AT(uint64_t, 688 + 115 * 8))
-#define STRS (&AT(Strs, 4608))
+#define STRS (&AT(Strs, 5888))
 /* The `y` values from `x` on as one string, in `x`. */
 STEP(step_join) {
   Val *v = V(x);
@@ -271,9 +271,9 @@ STEP2(step_minus) (void)b; return a->t == FLT ? give(to, FLT, a->b ^ (uint64_t)1
 STEP(step_less) {
   Val *a = V(x), *b = V(y);
   if (a->t == STR && b->t == STR) {
-    Ent *p = PTR(Ent, 4608) + a->b, *q = PTR(Ent, 4608) + b->b;
+    Ent *p = PTR(Ent, 5888) + a->b, *q = PTR(Ent, 5888) + b->b;
     uint64_t n = p->len < q->len ? p->len : q->len;
-    int r = n ? memcmp(PTR(uint8_t, 4632) + p->off, PTR(uint8_t, 4632) + q->off, n) : 0;
+    int r = n ? memcmp(PTR(uint8_t, 5912) + p->off, PTR(uint8_t, 5912) + q->off, n) : 0;
     if (!r) r = p->len < q->len ? -1 : p->len > q->len;
     return 1 + (z ? r <= 0 : r < 0);
   }
@@ -339,11 +339,11 @@ STEP(step_native) {
   }
   case 24: case 31: case 36: {
     if (a->t != STR) return 0;
-    Ent *e = PTR(Ent, 4608) + a->b;
+    Ent *e = PTR(Ent, 5888) + a->b;
     int64_t len = e->len, i = 1, j = len;
     if (id == 31) return give(f, INT, (uint64_t)len);
     if (y > 1) { if (b->t != INT) return 0; i = (int64_t)b->b; }
-    const uint8_t *d = PTR(uint8_t, 4632) + e->off;
+    const uint8_t *d = PTR(uint8_t, 5912) + e->off;
     if (id == 24) return y < 3 && i >= 1 && i <= len ? give(f, INT, d[i - 1]) : 0;
     if (y > 2) { if (b[1].t != INT) return 0; j = (int64_t)b[1].b; }
     if (y > 3 || y < 2 || PHASE == 2 || i < -len || j < -len) return 0;
