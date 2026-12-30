@@ -1474,6 +1474,7 @@ pub fn Vm.record(mut vm: Vm, fi: u64) needs { Native } {
         OP_MODK | OP_IDIVK => {
             let k = vm.k[kb + i_c(i)]
             if i_op(i) == OP_MODK && k.is_num() && i_x(i) & 0x80 == 0 && vm.jit.modulo != 0 && (vm.at(abs + b).tag == FLT || k.tag == FLT) { vm.rec_num(IR_MOD, i, o, abs, k); return }
+            if i_op(i) == OP_IDIVK && i_x(i) & 0x80 == 0 && (vm.at(abs + b).tag == FLT || k.tag == FLT) { vm.rec_floor_div(i, o, abs, k); return }
             if vm.at(abs + b).tag != INT || k.tag != INT || k.bits.to_i64() <= 0 || i_x(i) & 0x80 != 0 { vm.tr.stop("modulo"); return }
             vm.rec_num(if i_op(i) == OP_MODK { IR_MOD } else { IR_IDIV }, i, o, abs, k)
         }
@@ -1484,6 +1485,7 @@ pub fn Vm.record(mut vm: Vm, fi: u64) needs { Native } {
         OP_MOD if vm.jit.modulo != 0 && (vm.at(abs + b).tag == FLT || vm.at(abs + c).tag == FLT) => { let v = vm.at(abs + c); let _ = vm.tr.get(o + c, v); vm.rec_num(IR_MOD, i, o, abs, VNIL) }
         OP_MOD | OP_IDIV => {
             let v = vm.at(abs + c)
+            if i_op(i) == OP_IDIV && (vm.at(abs + b).tag == FLT || v.tag == FLT) { vm.rec_floor_div(i, o, abs, VNIL); return }
             if vm.at(abs + b).tag != INT || v.tag != INT || v.bits.to_i64() <= 0 { vm.tr.stop("modulo"); return }
             let r = vm.tr.get(o + c, v)
             let zero = vm.tr.k(Value.int(0))
@@ -2015,6 +2017,23 @@ fn Vm.rec_num(mut vm: Vm, op: u8, i: u64, o: u64, abs: u64, k: Value) {
     let w = if k.is_nil() { vm.at(abs + i_rc(i).to_u64()) } else { k }
     // `2 * x` was compiled as `x * 2`.
     let r = if !k.is_nil() && i_op(i) != OP_ADDI && i_x(i) & 0x80 != 0 { vm.rec_nums(op, w, y, v, x) } else { vm.rec_nums(op, v, x, w, y) }
+    vm.tr.set(o + i_a(i).to_u64(), r)
+}
+/// `//` with a float: the floor of the quotient, which has to be less than 2^53 and not -0. `k` is the second one if it is constant.
+fn Vm.rec_floor_div(mut vm: Vm, i: u64, o: u64, abs: u64, k: Value) {
+    let v = vm.at(abs + i_rb(i).to_u64())
+    let w = if k.is_nil() { vm.at(abs + i_rc(i).to_u64()) } else { k }
+    if !v.is_num() || !w.is_num() { vm.tr.stop("operator on something else"); return }
+    let q = std.f64.floor(to_float(v) / to_float(w))
+    if !(std.f64.abs(q) < 9007199254740990.0) || q.to_bits() == 1 << 63 { vm.tr.stop("quotient"); return }
+    let x0 = vm.tr.get(o + i_rb(i).to_u64(), v)
+    let y0 = if k.is_nil() { vm.tr.get(o + i_rc(i).to_u64(), w) } else { vm.tr.k(k) }
+    let x = vm.rec_float(x0)
+    let y = vm.rec_float(y0)
+    let d = vm.tr.emit(IR_DIV, FLT, x, y, 0)
+    let f = vm.tr.emit(IR_FLOOR, INT, d, 0, 5)
+    // As the interpreter: in Luau it is an integer then.
+    let r = if vm.mode.luau { f } else { vm.tr.emit(IR_FLOAT, FLT, f, 0, 0) }
     vm.tr.set(o + i_a(i).to_u64(), r)
 }
 /// `v op w` for two numbers, which are `x0` and `y0`.

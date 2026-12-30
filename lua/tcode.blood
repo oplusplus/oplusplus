@@ -1726,7 +1726,7 @@ pub fn Vm.trace_compile(mut vm: Vm) needs { Native } {
         o.j.bind(l)
         for r in vm.tr.held(snap) { if o.near[r] { o.j.mov(o.at[r], RAX); o.j.shift(true, 5, o.at[r], 6) } }
         // Straight to the function's own code, if nothing has to be made for that.
-        let first = vm.tr.snaps[snap].pc == vm.tr.head && !(vm.tr.from != 0 && !vm.traced(vm.tr.head.to_u64()))
+        let first = vm.tr.snaps[snap].pc == vm.tr.head && (vm.tr.from == 0 || vm.leads_back())
         if vm.tr.ir[vm.tr.snaps[snap].at].op == IR_POP {
             let pc = vm.tr.snaps[snap].pc
             for n in 0..vm.tr.snaps[snap].slots.len() {
@@ -1885,6 +1885,14 @@ pub fn Vm.trace_compile(mut vm: Vm) needs { Native } {
     if vm.tr.from == 0 { let pc = vm.tr.head.to_u64(); vm.begins[pc / 64 % 64] |= 1 << (pc % 64) }
     let places = o.at.clone()
     vm.keep_code(parent, after, hits, from.to_u32(), move places, turn)
+}
+/// Whether who goes to the head of what was recorded gets to a loop's own code: also to one that is to be made anew, as that stays
+/// the one to use if the function's new code has none for that place.
+fn Vm.leads_back(vm: Vm) -> bool {
+    let to = vm.jat[vm.tr.head]
+    if to == 0 { return false }
+    for t in vm.traces { if t.root && t.head == vm.tr.head && t.code == to { return true } }
+    false
 }
 /// The code of what was recorded is installed at `code`.
 fn Vm.keep_code(mut vm: Vm, parent: u64, after: u32, hits: u32, code: u32, move at: Vec<u8>, turn: u32) {

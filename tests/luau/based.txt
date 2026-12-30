@@ -1,0 +1,3 @@
+5257	nilnil	1844674407370955200018446744073709552000	63	2	36	nil	false	invalid argument #2 to 'tonumber' (base out of range)
+5257	nilnil	1844674407370955200018446744073709552000	63	2	36	nil	false	invalid argument #2 to 'tonumber' (base out of range)
+5257	nilnil	1844674407370955200018446744073709552000	63	2	36	nil	false	invalid argument #2 to 'tonumber' (base out of range)

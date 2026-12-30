@@ -1481,6 +1481,8 @@ struct Gen {
     /// For each instruction that looks up a built-in function, or the table with it, what it found when compilation
     /// started, or nil; `known` has those that the loop's check, whose label is in `checks`, makes sure of.
     found: Vec<Value>
+    /// The built-in function that instruction gets, by way of the table that Luau's globals inherit from; it may have changed since.
+    hint: Vec<Value>
     known: Vec<Value>
     checks: Vec<u32>
     /// For each call, the built-in function that it is sure to call, or `NONE`.
@@ -2008,6 +2010,7 @@ priv fn Gen.clear(mut s: Gen) {
     s.out = Vec.filled<u32>(n, UNSET)
     s.loops = Vec.filled<u32>(n, NONE)
     s.found = Vec.filled<Value>(n, VNIL)
+    s.hint = Vec.filled<Value>(n, VNIL)
     s.known = Vec.filled<Value>(n, VNIL)
     s.sure = Vec.filled<u32>(n, NONE)
     s.steady = Vec.filled<u32>(n, 0)
@@ -2085,6 +2088,10 @@ priv fn Vm.find(vm: Vm, mut gen: Gen) {
         } else if i_op(c) == OP_GETTABUP && i_c(c) < gen.ks.len() {
             let t = gen.up_at(i, i_b(c))
             if t.tag == TAB { v = vm.t.v[t.bits].get_str(gen.ks[i_c(c)].bits) }
+            if vm.mode.luau && t.tag == TAB && v.is_nil() { gen.hint[i] = vm.t.chain(t.bits, gen.ks[i_c(c)].bits) }
+        } else if i_op(c) == OP_GETFIELD && i > 0 && gen.hint[i - 1].tag == TAB && i_a(gen.code[i - 1]) == i_a(c) && i_rb(c) == i_a(c) && i_c(c) < gen.ks.len() {
+            gen.hint[i] = vm.t.v[gen.hint[i - 1].bits].get_str(gen.ks[i_c(c)].bits)
+            if gen.hint[i].tag != NAT { gen.hint[i] = VNIL }
         } else if i_op(c) == OP_GETFIELD && i > 0 && gen.found[i - 1].tag == TAB && i_a(gen.code[i - 1]) == i_a(c) && i_rb(c) == i_a(c) && i_c(c) < gen.ks.len() {
             v = vm.t.v[gen.found[i - 1].bits].get_str(gen.ks[i_c(c)].bits)
             if v.tag == TAB { v = VNIL }
@@ -2205,7 +2212,7 @@ pub fn Vm.jit_compile(mut vm: Vm, p: u64, base: u64, cl: u64, guess: bool) needs
         params: h.params.to_u64(), flags: h.flags
         body: [], out: [], nups: vm.protos[p].nups.to_u64(), kids: [], spots: [], bad: false
         guessing: guess, guessed: false, loops: [], homes: [], lead: [], libm: [1; 12], helpers: [], has_c: vm.types_of_c() != 0
-        found: [], known: [], checks: [], sure: [], steady: [], env: [], globals: vm.globals.to_i64(), spans: [], ix: vm.t.ix.to_u64()
+        found: [], hint: [], known: [], checks: [], sure: [], steady: [], env: [], globals: vm.globals.to_i64(), spans: [], ix: vm.t.ix.to_u64()
         lazy: [], made: [], lost: [], final: false, edges: [], raw: [], stops: [], early: false, cold: [], misses: []
     }
     gen.j.join = true
@@ -4300,11 +4307,11 @@ priv fn Gen.whole_div(mut s: Gen, op: u8, a: u64, b: u64, c: Src) {
     match c {
         .K(k) => {
             if k.bits.to_i64() <= 0 { s.stop(); return }
-            if k.bits & (k.bits - 1) == 0 && k.bits <= 1 << 30 {
+            if k.bits & (k.bits - 1) == 0 && k.bits <= 1 << 52 {
                 s.get(RAX, b)
                 let n: u8 = 0
                 while (1u64 << n) < k.bits { n += 1 }
-                if op == MOD { s.j.ri(true, X_AND, RAX, (k.bits - 1).to_i64()) } else if n > 0 { s.j.shift(true, 7, RAX, n) }
+                if op == MOD && n > 31 { s.j.movi(RDX, k.bits - 1); s.j.rr(true, X_AND, RAX, RDX) } else if op == MOD { s.j.ri(true, X_AND, RAX, (k.bits - 1).to_i64()) } else if n > 0 { s.j.shift(true, 7, RAX, n) }
                 s.put_int(a, RAX)
                 return
             }
@@ -5558,6 +5565,7 @@ priv fn Gen.called(s: Gen, a: u64) -> Value {
         if i_a(i).to_u64() != a || !sets_a(i_op(i)) { continue }
         return match i_op(i) {
             OP_GETFIELD | OP_GETTABUP if s.found[at].tag == NAT => s.found[at],
+            OP_GETFIELD | OP_GETTABUP if s.hint[at].tag == NAT => s.hint[at],
             OP_GETFIELD | OP_GETTABUP | OP_SELF => if i_c(i) < s.names.len() && s.names[i_c(i)] != NONE { Value.obj(NAT, s.names[i_c(i)]) } else { VNIL },
             OP_MOVE => s.saw_at(at, i_rb(i).to_u64()),
             OP_GETUPVAL => s.up_at(at, i_b(i)),
@@ -5593,7 +5601,8 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
         N_SUB => (b == 3 || b == 4) && want == 1,
         N_TYPE | N_GETMETATABLE | N_TOSTRING | N_UPPER | N_LOWER => b == 2 && want == 1,
         N_CHAR => b >= 2 && b <= 7 && want == 1,
-        N_TONUMBER => (b == 2 || b == 3) && want == 1,
+        // With a base it is another function in Luau (helper 14 does not know its rules).
+        N_TONUMBER => (b == 2 || (b == 3 && !s.luau)) && want == 1,
         N_RAWGET | N_REP => b == 3 && want == 1,
         N_FIND => b >= 3 && !tail && ((b <= 5 && (want == 1 || want == 2)) || (b <= 4 && want > 2 && want <= 8 && a + 8 < 256)),
         N_MATCH => (b == 3 || b == 4) && want >= 1 && want <= 8 && !tail && a + 8 < 256,
@@ -6070,7 +6079,6 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
             s.j.bind(done)
         }
         N_TONUMBER if b == 3 => {
-            if s.luau { s.stop(); return }
             s.need(a + 1, STR)
             s.need(a + 2, INT)
             s.get(RAX, a + 1)

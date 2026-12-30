@@ -645,6 +645,7 @@ fn Asm.arm_finish(mut j: Asm) -> bool {
     for n in 0..j.fixes.len() {
         let (at0, l) = j.fixes[n]
         let at = at0.to_u64()
+        if j.labels[l] == UNSET { j.give_up(17); return false }
         let x = j.buf[at].to_u32() | j.buf[at + 1].to_u32() << 8 | j.buf[at + 2].to_u32() << 16 | j.buf[at + 3].to_u32() << 24
         let d = j.labels[l].to_i64() - at0.to_i64()
         if x & 0x1f000000 == 0x10000000 {
