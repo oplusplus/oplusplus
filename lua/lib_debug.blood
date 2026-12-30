@@ -107,7 +107,7 @@ fn Vm.getinfo(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
                 let src = std.bytes.Bytes.new()
                 if !lua { src.push_str("=[C]") } else if vm.protos[p].source == 0 { src.push_str("=?") } else { src.push_bytes(vm.s.view(vm.protos[p].source.to_u64())) }
                 let short = std.bytes.Bytes.new()
-                push_chunk_id(mut short, src)
+                push_chunk_id(mut short, src, vm.mode.id_size())
                 let v = vm.str(src)
                 vm.set_field(r, "source", v)
                 v = vm.str(short)

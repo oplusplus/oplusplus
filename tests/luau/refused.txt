@@ -1,0 +1,386 @@
+s:1: Incomplete statement: expected assignment or a function call
+s:1: Expected <eof>, got 'end'
+s:1: Expected <eof>, got 'end'
+s:1: break statement must be inside a loop
+s:1: continue statement must be inside a loop
+ok
+s:1: Expected 'end' (to close 'do' at column 12), got 'print'
+s:1: Expected 'end' (to close 'do' at column 12), got 'print'
+ok
+ok
+ok
+ok
+s:1: Expected <eof>, got ';'
+s:1: Expected identifier when parsing expression, got ';'
+s:1: Expected identifier when parsing expression, got ';'
+s:1: Expected '(', '{' or <string> when parsing function call, got '='
+s:1: Expected identifier when parsing expression, got '='
+s:1: Expected identifier when parsing expression, got '+='
+s:1: Expected identifier when parsing expression, got ','
+s:1: Assigned expression must be a variable or a field
+s:1: Assigned expression must be a variable or a field
+ok
+s:1: Incomplete statement: expected assignment or a function call
+s:1: Incomplete statement: expected assignment or a function call
+s:1: Expected identifier when parsing expression, got ','
+s:1: Expected '=' when parsing assignment, got '+='
+s:1: Expected identifier when parsing expression, got <eof>
+s:1: Expected identifier when parsing expression, got unfinished comment
+s:1: Expected identifier when parsing expression, got unfinished comment
+s:1: Malformed string; did you forget to finish it?
+s:1: Malformed string; did you forget to finish it?
+s:1: Malformed string; did you forget to finish it?
+s:1: Malformed string; did you forget to finish it?
+s:1: String literal contains malformed escape sequence
+s:1: String literal contains malformed escape sequence
+s:1: String literal contains malformed escape sequence
+s:1: String literal contains malformed escape sequence
+ok
+s:1: Malformed number
+s:1: Malformed number
+s:1: Malformed number
+ok
+s:1: Malformed number
+s:1: Malformed number
+s:1: Malformed number
+ok
+s:1: Malformed number
+ok
+s:1: Malformed number
+ok
+ok
+s:1: Malformed interpolated string, expected expression inside '{}'
+s:1: Malformed interpolated string; did you forget to add a '}'?
+s:1: Malformed interpolated string, got '2'
+s:1: Double braces are not permitted within interpolated strings; did you mean '\{'?
+s:1: Double braces are not permitted within interpolated strings; did you mean '\{'?
+s:1: Malformed string; did you forget to finish it?
+s:1: Malformed interpolated string; did you forget to add a '`'?
+s:1: Expected ')' (to close '(' at column 8), got }`
+s:1: Double braces are not permitted within interpolated strings; did you mean '\{'?
+s:1: Malformed interpolated string, got '.'
+ok
+s:1: Incomplete statement: expected assignment or a function call
+s:1: Incomplete statement: expected assignment or a function call
+ok
+s:1: String literal contains malformed escape sequence
+s:1: Interpolated string literal contains malformed escape sequence
+s:1: Malformed interpolated string; did you forget to add a '}'?
+s:1: Expected ')' (to close '(' at column 9), got malformed string
+ok
+s:1: Expected type, got '='
+ok
+s:1: Mixing union and intersection types is not allowed; consider wrapping in parentheses.
+ok
+ok
+ok
+s:1: Expected '->' when parsing function type, got <eof>
+s:1: Expected '->' after '()' when parsing function type; did you mean 'nil'?
+ok
+ok
+ok
+s:1: Expected '->' when parsing function type, got <eof>
+ok
+s:1: Expected '->' when parsing function type, got <eof>
+s:1: Return types in function type annotations are written after '->' instead of ':'
+ok
+s:1: Expected '}' (to close '{' at column 10), got ','
+ok
+s:1: Cannot have more than one table indexer
+ok
+ok
+s:1: Expected '}' (to close '{' at column 10), got <eof>
+s:1: Expected '}' (to close '{' at column 10), got 'number'
+ok
+s:1: Expected '(' when parsing typeof type, got 'f'
+ok
+s:1: Expected identifier when parsing expression, got '.'
+s:1: Unexpected '...' after type name; type pack is not allowed in this context
+s:1: Expected type, got '...'
+ok
+s:1: Interpolated string literals cannot be used as types
+s:1: Interpolated string literals cannot be used as types
+s:1: Using 'function' as a type annotation is not supported, consider replacing with a function type annotation e.g. '(...any) -> ...any'
+s:1: Expected type, got '5'
+s:1: attributes are not allowed in declaration context
+s:1: Unexpected '...' after type name; type pack is not allowed in this context
+ok
+ok
+s:1: Expected type, got '>'
+ok
+ok
+ok
+ok
+ok
+ok
+ok
+ok
+s:1: Expected '=' when parsing type alias, got <eof>
+ok
+ok
+ok
+ok
+s:1: Expected default type after type name
+ok
+s:1: Expected type pack after '=', got type
+ok
+s:1: Generic types come before generic type packs
+s:1: Expected identifier, got '>'
+ok
+s:1: Incomplete statement: expected assignment or a function call
+s:1: Expected identifier when parsing type name, got <eof>
+ok
+ok
+ok
+s:1: Type function cannot reference outer local 'y'
+s:1: Expected identifier when parsing type function name, got '='
+ok
+ok
+s:1: Expected type, got ')'
+s:1: Function return type annotations are written after ':' instead of '->'
+s:1: Expected a statement, got ','; did you forget to wrap the list of return types in parentheses?
+ok
+ok
+s:1: Expected '->' when parsing function type, got 'end'
+s:1: Expected identifier when parsing variable name, got ')'
+s:1: Expected ')' (to close '(' at column 11), got ','
+s:1: Expected ')' (to close '(' at column 11), got 'y'
+s:1: Expected identifier when parsing variable name, got '1'
+s:1: Expected identifier when parsing variable name, got <eof>
+s:1: Expected identifier when parsing function name, got '('
+ok
+s:1: Expected '(' when parsing function, got '.'
+s:1: Expected '(' when parsing function, got '['
+s:1: Expected '(' when parsing function, got '.'
+ok
+s:1: Expected identifier when parsing expression, got '<'
+s:1: Expected identifier when parsing variable name, got '1'
+s:1: Expected identifier when parsing expression, got <eof>
+s:1: Expected identifier when parsing expression, got '2'
+ok
+s:1: Missing initializer in const declaration
+s:1: Missing initializer in const declaration
+ok
+ok
+s:1: Variable 'x' is constant and may not be reassigned
+s:1: Variable 'x' is constant and may not be reassigned
+ok
+s:1: Variable 'x' is constant and may not be reassigned
+ok
+s:1: Variable 'f' is constant and may not be reassigned
+s:1: Variable 'x' is constant and may not be reassigned
+s:1: Variable 'x' is constant and may not be reassigned
+ok
+ok
+s:1: Expected ',' when parsing index range, got 'do'
+s:1: Expected 'do' when parsing for loop, got 'end'
+s:1: Expected 'do' when parsing for loop, got ','
+ok
+s:1: Expected 'do' when parsing for loop, got <eof>
+s:1: Expected identifier when parsing variable name, got 'do'
+s:1: Expected 'in' when parsing for loop, got '='
+ok
+ok
+s:1: Expected identifier when parsing variable name, got '1'
+s:1: Expected 'in' when parsing for loop, got 'do'
+s:1: Expected 'in' when parsing for loop, got '.'
+s:1: Expected 'end' (to close 'then' at column 6), got <eof>
+s:1: Expected 'then' when parsing if statement, got 'else'
+ok
+s:1: Expected 'end' (to close 'else' at column 11), got 'elseif'
+s:3: Expected 'end' (to close 'then' at line 1), got <eof>; did you forget to close 'then' at line 2?
+s:5: Expected 'end' (to close 'do' at line 1), got <eof>; did you forget to close 'do' at line 4?
+s:4: Expected 'end' (to close 'do' at line 1), got <eof>; did you forget to close 'do' at line 2?
+ok
+s:1: Expected 'until' (to close 'repeat' at column 1), got <eof>
+s:1: Expected identifier when parsing expression, got <eof>
+s:1: Local b used in the repeat..until condition is undefined because continue statement on line 1 jumps over it
+ok
+ok
+ok
+s:1: Local c used in the repeat..until condition is undefined because continue statement on line 1 jumps over it
+s:1: Local b used in the repeat..until condition is undefined because continue statement on line 1 jumps over it
+ok
+ok
+s:1: Expected 'else' when parsing if then else expression, got <eof>
+ok
+s:1: Expected 'else' when parsing if then else expression, got <eof>
+s:1: Expected 'then' when parsing if then else expression, got 'b'
+ok
+ok
+ok
+s:1: Expected '=' after variable name in 'if local', got ','; only a single binding is allowed
+s:1: Expected '=' when parsing if local declaration, got 'then'
+s:1: Variable 'x' is constant and may not be reassigned
+ok
+ok
+s:1: Variable 'x' is constant and may not be reassigned
+ok
+s:1: Expected '}' (to close '{' at column 5), got '2'
+s:1: Expected ',' after table constructor element
+s:1: Expected '}' (to close '{' at column 5), got <eof>
+s:1: Expected '=' when parsing table field, got '2'
+s:1: Expected ']' (to close '[' at column 6), got '='
+s:1: Expected ')' (to close '(' at column 5), got '='; did you mean to use '{' when defining a table?
+s:1: Expected ')' (to close '(' at column 5), got <eof>
+s:1: Expected ')' (to close '(' at column 6), got <eof>
+s:1: Expected expression after ',' but got ')' instead
+s:1: Expected ')' (to close '(' at column 6), got '2'
+s:1: Expected ']' (to close '[' at column 6), got <eof>
+s:1: Expected '(', '{' or <string> when parsing function call, got <eof>
+s:1: Expected '(', '{' or <string> when parsing function call, got '.'
+s:1: Expected identifier when parsing method name, got '1'
+s:1: Incomplete statement: expected assignment or a function call
+s:1: Expected identifier, got <eof>
+s:1: Expected identifier, got 'end'
+s:2: Ambiguous syntax: this looks like an argument list for a function call, but could also be a start of new statement; use ';' to separate statements
+s:2: Ambiguous syntax: this looks like an argument list for a function call, but could also be a start of new statement; use ';' to separate statements
+s:2: Ambiguous syntax: this looks like an argument list for a function call, but could also be a start of new statement; use ';' to separate statements
+ok
+ok
+ok
+s:1: Expected identifier when parsing expression, got ':'
+s:1: Expected identifier when parsing expression, got '!'
+s:1: Unexpected '!'; did you mean 'not'?
+s:1: Unexpected '!='; did you mean '~='?
+s:1: Unexpected '&&'; did you mean 'and'?
+s:1: Unexpected '||'; did you mean 'or'?
+s:1: Expected identifier when parsing expression, got '&'
+s:1: Expected identifier when parsing expression, got '|'
+s:1: Expected '>' (to close '<' at column 8), got <eof>
+s:1: Expected identifier when parsing expression, got '>'
+s:1: Expected identifier when parsing expression, got '~'
+s:1: Expected identifier when parsing expression, got '~'
+ok
+ok
+ok
+ok
+ok
+s:1: Expected identifier when parsing expression, got '::'
+ok
+ok
+ok
+ok
+s:1: Expected identifier when parsing expression, got '::'
+ok
+s:1: Incomplete statement: expected assignment or a function call
+ok
+ok
+ok
+s:1: Incomplete statement: expected assignment or a function call
+ok
+ok
+ok
+s:1: Expected '>' (to close '<' at column 9), got <eof>
+ok
+ok
+s:1: Expected 'function' after local declaration with attribute, but got 'x' instead
+s:1: Expected 'function', 'local function', 'const function', 'declare function' or a function type declaration after attribute, but got 'x' instead
+s:1: Invalid attribute '@foo'
+s:1: Cannot duplicate attribute '@native'
+ok
+s:1: Cannot duplicate attribute '@native'
+s:1: Attribute list cannot be empty
+s:1: Attribute name is missing
+ok
+ok
+s:1: Unknown argument type for @deprecated
+s:1: Only literals can be passed as arguments for attributes
+s:1: Expected ']' (to close '@[' at column 1), got <eof>
+ok
+ok
+s:1: Expected 'function' declaration after attribute, but got '5' instead
+ok
+s:1: Expected 'function', 'local function', 'const function', 'declare function' or a function type declaration after attribute, but got <eof> instead
+ok
+ok
+s:1: Missing initializer in const declaration
+ok
+s:1: 'export' must be followed by an identifier or 'function'; try removing 'local'
+s:1: 'export' must be followed by an identifier or 'function'
+s:1: Incomplete statement: expected assignment or a function call
+s:1: Exporting values is not compatible with top-level return (export/return conflict)
+s:1: Expected <eof>, got 'local'
+s:1: Duplicate exported identifier 'x'
+s:1: 'export' may only be applied to top-level statements
+s:1: Exporting values is not compatible with top-level return (export/return conflict)
+s:1: Variable 'x' is constant and may not be reassigned
+s:1: Variable 'f' is constant and may not be reassigned
+s:1: Exporting values is not compatible with top-level return (export/return conflict)
+ok
+ok
+ok
+s:1: Cannot use '...' outside of a vararg function
+s:1: Cannot use '...' outside of a vararg function
+ok
+s:1: Expected identifier when parsing expression, got '$'
+s:1: Expected identifier when parsing expression, got Unicode character U+e9
+ok
+s:1: Expected identifier when parsing expression, got '?'
+s:1: Expected identifier when parsing expression, got '?'
+ok
+ok
+ok
+ok
+ok
+s:1: Expected '(' when parsing function, got 'end'
+ok
+s:1: Expected '(' when parsing function, got 'f'
+s:1: Incomplete statement: expected assignment or a function call
+s:1: Incomplete statement: expected assignment or a function call
+s:1: Incomplete statement: expected assignment or a function call
+ok
+s:1: Incomplete statement: expected assignment or a function call
+s:1: Expected identifier when parsing expression, got '='
+s:1: Expected identifier when parsing expression, got 'and'
+s:1: Expected identifier when parsing expression, got '.'
+ok
+s:1: Expected identifier when parsing expression, got '.'
+s:1: Expected identifier when parsing expression, got '.'
+ok
+s:1: Expected identifier when parsing expression, got '#'
+s:1: Expected identifier when parsing expression, got '#'
+s:2: Expected identifier when parsing expression, got '='
+s:3: Expected identifier when parsing expression, got '='
+s:1: Expected identifier when parsing expression, got '::'
+s:1: Expected identifier when parsing expression, got '<'
+s:1: Expected identifier when parsing expression, got ';'
+s:1: Incomplete statement: expected assignment or a function call
+s:1: Expected <eof>, got 'until'
+s:1: Expected <eof>, got 'else'
+s:1: Expected identifier when parsing expression, got 'end'
+s:1: Expected identifier when parsing expression, got <eof>
+s:1: Expected ')' (to close '(' at column 2), got 'end'
+s:3: Expected identifier when parsing expression, got ')'
+s:4: Expected identifier when parsing expression, got ','
+s:4: Expected ',' after table constructor element
+ok
+ok
+ok
+ok
+ok
+ok
+ok
+ok
+ok
+s:1: Exceeded allowed recursion depth; simplify your type annotation to make the code compile
+ok
+ok
+s:1: Exceeded allowed recursion depth; simplify your expression to make the code compile
+s:1: Exceeded allowed recursion depth; simplify your block to make the code compile
+s:1: Exceeded allowed recursion depth; simplify your expression to make the code compile
+s:1: Exceeded allowed recursion depth; simplify your type annotation to make the code compile
+s:1: Exceeded allowed type length; simplify your type annotation to make the code compile
+s:1: Exceeded allowed recursion depth; simplify your expression to make the code compile
+[string "x = = 1 --aaaaaaaaaa"]:1: Expected identifier when parsing expression, got '='
+x = = 1 --aaaaaaaaaa:1: Expected identifier when parsing expression, got '='
+x = = 1 --aaaaaaaaaa:1: Expected identifier when parsing expression, got '='
+[string "a..."]:2: Expected identifier when parsing expression, got '='
+[string "x = = 1 --aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]:1: Expected identifier when parsing expression, got '='
+x = = 1 --aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:1: Expected identifier when parsing expression, got '='
+x = = 1 --aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:1: Expected identifier when parsing expression, got '='
+[string "a..."]:2: Expected identifier when parsing expression, got '='
+[string "x = = 1 --aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa..."]:1: Expected identifier when parsing expression, got '='
+x = = 1 --aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:1: Expected identifier when parsing expression, got '='
+...aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:1: Expected identifier when parsing expression, got '='
+[string "a..."]:2: Expected identifier when parsing expression, got '='

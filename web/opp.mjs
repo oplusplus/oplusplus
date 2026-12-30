@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs Lua files in the playground's module. OPP_WASM names another module.
-// node web/opp.mjs [--lua51 | --luajit] [-joff] [-m IGNORED] FILE ARGUMENTS...: as `opp` would, with LUA_INIT=@FILE and the Lua files of LUA_PATH, or of this folder.
+// node web/opp.mjs [--lua51 | --luajit | --luau] [-joff] [-m IGNORED] FILE ARGUMENTS...: as `opp` would, with LUA_INIT=@FILE and the Lua files of LUA_PATH, or of this folder.
 // node web/opp.mjs --browser COMMAND: a browser runs what standard input lists, a JSON list of such lists of arguments; prints [code, output, ms] of each.
 import { readFileSync, readdirSync, writeSync, existsSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -15,11 +15,14 @@ function job(args) {
   for (; args[i]?.[0] === '-'; i++) {
     if (args[i] === '--lua51') how = how & 4 | 1;
     else if (args[i] === '--luajit') how = how & 4 | 2;
+    else if (args[i] === '--luau') how |= 3;
     else if (args[i] === '-joff') how |= 4;
     else if (args[i] === '-m') i++;
   }
   const [file, ...rest] = args.slice(i);
+  if (file.endsWith('.luau')) how |= 3;
   let source = readFileSync(file);
+  if ((how & 3) === 3) return { source, how, name: ['@' + file, ...rest].join('\0') }; // no files there, and no `arg`
   // All in the first line, so that line numbers stay. The script itself is not there, only a file for `arg[0]`.
   let first = `arg = { [0] = "/tmp/script", ${rest.map(a => quoted(Buffer.from(a)))} } do local f = io.open(arg[0], "w") f:write("script") f:close() end `;
   for (const p of (process.env.LUA_PATH ?? './?.lua').split(';')) if (p.endsWith('/?.lua') && existsSync(p.slice(0, -6))) for (const f of readdirSync(p.slice(0, -6), { recursive: p !== './?.lua' }))

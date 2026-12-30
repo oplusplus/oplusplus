@@ -392,7 +392,7 @@ pub fn Vm.traceback(mut vm: Vm, thr: u32, msg: Option<Value>, level0: u64) -> Va
         let main = false
         if f.kind == K_LUA && !lib {
             let p = vm.proto_of(f)
-            if vm.protos[p].source == 0 { out.push_byte('?') } else { push_chunk_id(mut out, vm.s.view(vm.protos[p].source.to_u64())) }
+            if vm.protos[p].source == 0 { out.push_byte('?') } else { push_chunk_id(mut out, vm.s.view(vm.protos[p].source.to_u64()), vm.mode.id_size()) }
             let line = vm.line_of(f)
             if line > 0 { out.push_byte(':'); out.push_i64(line) }
             main = vm.protos[p].line == 0
@@ -407,7 +407,7 @@ pub fn Vm.traceback(mut vm: Vm, thr: u32, msg: Option<Value>, level0: u64) -> Va
         else if f.kind == K_LUA && !lib {
             let p = vm.proto_of(f)
             out.push_str("function <")
-            if vm.protos[p].source == 0 { out.push_byte('?') } else { push_chunk_id(mut out, vm.s.view(vm.protos[p].source.to_u64())) }
+            if vm.protos[p].source == 0 { out.push_byte('?') } else { push_chunk_id(mut out, vm.s.view(vm.protos[p].source.to_u64()), vm.mode.id_size()) }
             out.push_byte(':')
             out.push_i64(vm.protos[p].line.to_i64())
             out.push_byte('>')

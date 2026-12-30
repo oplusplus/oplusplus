@@ -42,8 +42,11 @@ priv fn compile_as(mut s: Strs, mut st: Store, mut src: std.bytes.Bytes, source:
         labels: []
         spare: []
         st: std.mem.replace(mut st, Store.new())
-        depth
+        // Luau counts the levels of its own, and allows more.
+        depth: if mode.luau { 0 } else { depth }
         env, brk, glb, mode, copies, again: false, no_colon: false, nav: -1
+        place: Place { from: 0, to: 0, line: 1, col: 1 }, mark: Place { from: 0, to: 0, line: 1, col: 1 }, braces: [], suspect: Open { t: 0, line: 0, col: 0 }
+        exports: [], export_type: false, returned: false, bol: 0, type_level: 0, quiet: NO_LEVEL, skipped: (0, 0), missed: 0, late: "", late_line: 0
     }
     let r = try c.main_func()
     let Comp { s: pool, msg: text2, st: into, again: retry, src: text, .. } = move c
@@ -64,13 +67,14 @@ priv fn Comp.main_func(mut c: Comp) fails { Refused } {
     c.f.p.ups.push(UpDesc { name: c.env, in_stack: true, idx: 0, kind: VAR_REG, fixed: 0 })
     c.next()?
     c.stat_list()?
-    c.check(TK_EOS)?
+    if c.mode.luau { c.end_chunk()? } else { c.check(TK_EOS)? }
     c.f.p.source = c.source
     let main = c.close_func()?
     if !c.env_set { c.st.fix(main, 0, true) }
 }
 
 priv fn Comp.enter(mut c: Comp) fails { Refused } {
+    if c.mode.luau { return c.deeper("expression")? }
     c.depth += 1
     if c.depth > MAX_DEPTH { fail c.lex_error("C stack overflow", 0) }
 }
@@ -100,7 +104,7 @@ priv fn Comp.name(mut c: Comp) -> u32 fails { Refused } {
     id
 }
 
-priv fn Comp.show(c: Comp, id: u32) -> str { std.text.from_utf8_lossy(c.s.view(id.to_u64())) }
+pub fn Comp.show(c: Comp, id: u32) -> str { std.text.from_utf8_lossy(c.s.view(id.to_u64())) }
 
 // Variables and scopes.
 
@@ -109,7 +113,7 @@ priv fn Comp.show(c: Comp, id: u32) -> str { std.text.from_utf8_lossy(c.s.view(i
 /// shortcut: `debug.getlocal` and error messages show the space, a name of its own for the hidden one would need all that looks for `_ENV`.
 priv fn Comp.own_name(mut c: Comp, name: u32) -> u32 { if c.mode.old && name == c.env { c.s.intern(b"_ENV ") } else { name } }
 
-priv fn Comp.new_var(mut c: Comp, name0: u32, kind: u8) -> i64 {
+pub fn Comp.new_var(mut c: Comp, name0: u32, kind: u8) -> i64 {
     let name = c.own_name(name0)
     c.vars.push(Var { name, kind, reg: 0, info: 0, v: VNIL, set: false, taken: false, named_const: false })
     c.vars.len().to_i64() - 1 - c.f.first_var
@@ -121,7 +125,7 @@ priv fn Comp.fresh(mut c: Comp) -> u32 fails { Refused } {
     if c.mode.jit() { for v in c.vars { if v.name == id && v.named_const { fail c.semantic("attempt to re-declare const variable '${c.show(id)}'") } } }
     id
 }
-priv fn Comp.new_internal(mut c: Comp, name: str) { let id = c.s.intern(name); let _ = c.new_var(id, VAR_REG) }
+pub fn Comp.new_internal(mut c: Comp, name: str) { let id = c.s.intern(name); let _ = c.new_var(id, VAR_REG) }
 
 /// The first register free of the function's first `nact` variables.
 priv fn reg_level(vars: Vec<Var>, first: i64, nact: i64) -> i64 {
@@ -137,7 +141,7 @@ priv fn reg_level(vars: Vec<Var>, first: i64, nact: i64) -> i64 {
 pub fn Comp.vars_top(c: Comp) -> i64 { reg_level(c.vars, c.f.first_var, c.f.nact) }
 
 /// Starts the scope of the last `n` new variables.
-priv fn Comp.activate(mut c: Comp, n: i64) fails { Refused } {
+pub fn Comp.activate(mut c: Comp, n: i64) fails { Refused } {
     let reg = c.vars_top()
     for _i in 0..n.to_u64() {
         let at = (c.f.first_var + c.f.nact).to_u64()
@@ -146,6 +150,7 @@ priv fn Comp.activate(mut c: Comp, n: i64) fails { Refused } {
         reg += 1
         c.vars[at].info = c.f.p.locs.len().to_i64()
         c.f.p.locs.push(LocVar { name: c.vars[at].name, from: c.pc().to_u32(), to: 0 })
+        if reg > 200 && c.mode.luau { fail c.bad(c.last_line, "Out of local registers when trying to allocate ${c.show(c.vars[at].name)}: exceeded limit 200") }
         c.limit(reg, 200, "local variables")?
     }
 }
@@ -155,7 +160,7 @@ priv fn Comp.remove_vars(mut c: Comp, level: i64) {
         c.f.nact -= 1
         let at = (c.f.first_var + c.f.nact).to_u64()
         let v = c.vars[at]
-        if v.kind <= VAR_CLOSE { c.f.p.locs[v.info.to_u64()].to = c.pc().to_u32() }
+        if v.kind <= VAR_CLOSE && v.info >= 0 { c.f.p.locs[v.info.to_u64()].to = c.pc().to_u32() }
         if v.taken { c.decide(v) }
         c.vars.truncate(at)
     }
@@ -192,6 +197,7 @@ priv fn Comp.search_var(c: Comp, level: u64, n: u32, mut var: Exp) -> bool {
     while i > first {
         i -= 1
         let v = c.vars[i.to_u64()]
+        if v.kind >= VAR_EXPORT && v.name != n { continue }
         if v.kind >= VAR_GLOBAL {
             if v.name == 0 {
                 if var.info < 0 { var.info = i }
@@ -222,7 +228,7 @@ priv fn mark_upval(mut f: Func, vidx: i64) {
     f.needs_close = true
 }
 
-priv fn Comp.mark_tbc(mut c: Comp) {
+pub fn Comp.mark_tbc(mut c: Comp) {
     let i = c.f.blocks.len() - 1
     c.f.blocks[i].upval = true
     c.f.blocks[i].in_tbc = true
@@ -234,28 +240,31 @@ priv fn find_up(ups: Vec<UpDesc>, n: u32) -> i64 {
     -1
 }
 
-priv fn Comp.find_name(mut c: Comp, level: u64, n: u32, mut var: Exp, base: bool) fails { Refused } {
+pub fn Comp.find_name(mut c: Comp, level: u64, n: u32, mut var: Exp, base: bool) fails { Refused } {
     let is_top = level == c.outer.len()
     if c.search_var(level, n, mut var) {
         if !base {
             // Only an enclosing function gets here.
             if var.k == V_VARARG_VAR { c.outer[level].p.flags |= F_VATAB; var.k = V_LOCAL }
-            if var.k == V_LOCAL { mark_upval(mut c.outer[level], var.info) }
+            if var.k == V_LOCAL && level != c.quiet { mark_upval(mut c.outer[level], var.info) }
         }
+        if c.mode.luau { c.look_at(level, n, var)? }
         return
     }
     let idx = if is_top { find_up(c.f.p.ups, n) } else { find_up(c.outer[level].p.ups, n) }
+    if idx >= 0 && c.mode.luau { c.look_at(level, n, Exp.new(V_CONST, 0))? }
     if idx < 0 {
         if level > 0 { c.find_name(level - 1, n, mut var, false)? }
         if var.k != V_LOCAL && var.k != V_UPVAL { return }
         let d = if var.k == V_LOCAL {
             let at = (c.outer[level - 1].first_var + var.info).to_u64()
-            c.vars[at].taken = true
+            if level - 1 != c.quiet { c.vars[at].taken = true }
             UpDesc { name: n, in_stack: true, idx: var.tab.to_u8(), kind: c.vars[at].kind, fixed: UNDECIDED }
         } else {
             UpDesc { name: n, in_stack: false, idx: var.info.to_u8(), kind: c.outer[level - 1].p.ups[var.info.to_u64()].kind, fixed: 0 }
         }
         if is_top {
+            if c.mode.luau && c.f.p.ups.len() >= 200 { fail c.bad(c.last_line, "Out of upvalue registers when trying to allocate ${c.show(n)}: exceeded limit 200") }
             c.limit(c.f.p.ups.len().to_i64() + 1, 255, "upvalues")?
             c.f.p.ups.push(d)
             idx = c.f.p.ups.len().to_i64() - 1
@@ -278,19 +287,20 @@ priv fn Comp.global_var(mut c: Comp, name: u32) -> Exp fails { Refused } {
 }
 
 priv fn Comp.single_var(mut c: Comp) -> Exp fails { Refused } { let name = c.name()?; c.named_var(name)? }
-priv fn Comp.named_var(mut c: Comp, name: u32) -> Exp fails { Refused } {
+pub fn Comp.named_var(mut c: Comp, name: u32) -> Exp fails { Refused } {
     let var = Exp.new(V_GLOBAL, -1)
     let own = c.own_name(name)
     c.find_name(c.outer.len(), own, mut var, true)?
     if var.k != V_GLOBAL { return var }
     let info = var.info
+    if info >= 0 && c.vars[info.to_u64()].kind >= VAR_EXPORT { return c.exported(name, c.vars[info.to_u64()].kind)? }
     if info == -2 { fail c.semantic("variable '${c.show(name)}' not declared") }
     var = c.global_var(name)?
     if info != -1 && c.vars[info.to_u64()].kind == VAR_GLOBAL_CONST { var.ro = true }
     var
 }
 
-priv fn Comp.check_writable(mut c: Comp, e: Exp) fails { Refused } {
+pub fn Comp.check_writable(mut c: Comp, e: Exp) fails { Refused } {
     let name: u32 = match e.k {
         V_CONST => c.vars[e.info.to_u64()].name,
         V_LOCAL | V_VARARG_VAR => {
@@ -306,10 +316,11 @@ priv fn Comp.check_writable(mut c: Comp, e: Exp) fails { Refused } {
         _ => if e.ro { c.f.p.k[e.key_str.to_u64()].bits.to_u32() } else { 0 },
     }
     if name != 0 && c.mode.old && !c.copies { c.again = true }
+    if name != 0 && c.mode.luau { fail c.bad(c.last_line, "Variable '${c.show(name)}' is constant and may not be reassigned") }
     if name != 0 { fail c.semantic("attempt to assign to const variable '${c.show(name)}'") }
 }
 
-priv fn Comp.adjust_assign(mut c: Comp, nvars: i64, nexps: i64, mut e: Exp) fails { Refused } {
+pub fn Comp.adjust_assign(mut c: Comp, nvars: i64, nexps: i64, mut e: Exp) fails { Refused } {
     let needed = nvars - nexps
     c.check_regs(needed)?
     if needed > 0 && e.k == V_REG && c.nav >= 0 && c.nav == c.pc() - 1 {
@@ -349,27 +360,27 @@ priv fn Comp.find_label(c: Comp, name: u32, from: u64) -> Option<u64> {
     .None
 }
 
-priv fn Comp.new_goto(mut c: Comp, name: u32, line: i64) {
+pub fn Comp.new_goto(mut c: Comp, name: u32, line: i64) {
     let pc = c.jump()
     // Room for a CLOSE; the two swap if the jump turns out to need it.
     let _ = c.abc(OP_CLOSE, 0, 1, 0)
     c.gotos.push(Label { name, pc, line, nact: c.f.nact, top: c.vars_top(), close: false })
 }
 
-priv fn Comp.new_label(mut c: Comp, name: u32, line: i64, last: bool) {
+pub fn Comp.new_label(mut c: Comp, name: u32, line: i64, last: bool) {
     let pc = c.label_here()
     let nact = if last { c.f.blocks[c.f.blocks.len() - 1].nact } else { c.f.nact }
     let top = reg_level(c.vars, c.f.first_var, nact)
     c.labels.push(Label { name, pc, line, nact, top, close: false })
 }
 
-priv fn Comp.enter_block(mut c: Comp, looping: u8) {
+pub fn Comp.enter_block(mut c: Comp, looping: u8) {
     let n = c.f.blocks.len()
     let in_tbc = n > 0 && c.f.blocks[n - 1].in_tbc
     c.f.blocks.push(Block { first_label: c.labels.len(), first_goto: c.gotos.len(), nact: c.f.nact, upval: false, looping, in_tbc })
 }
 
-priv fn Comp.leave_block(mut c: Comp) fails { Refused } {
+pub fn Comp.leave_block(mut c: Comp) fails { Refused } {
     let last = c.f.blocks.len() - 1
     let b = c.f.blocks[last]
     let level = reg_level(c.vars, c.f.first_var, b.nact)
@@ -379,7 +390,7 @@ priv fn Comp.leave_block(mut c: Comp) fails { Refused } {
     for g in b.first_goto..c.gotos.len() {
         let gt = c.gotos[g]
         let .Some(l) = c.find_label(gt.name, b.first_label) else { continue }
-        if gt.nact < c.labels[l].nact {
+        if gt.nact < c.labels[l].nact && !c.mode.luau {
             let v = c.vars[(c.f.first_var + gt.nact).to_u64()].name
             let shown = if v == 0 { "*" } else { c.show(v) }
             fail c.semantic("<goto ${c.show(gt.name)}> at line ${gt.line} jumps into the scope of '$shown'")
@@ -406,7 +417,7 @@ priv fn Comp.leave_block(mut c: Comp) fails { Refused } {
     c.f.blocks.truncate(last)
 }
 
-priv fn Comp.open_func(mut c: Comp, line: i64) {
+pub fn Comp.open_func(mut c: Comp, line: i64) {
     let f = c.spare.pop() ?? Func.new(c.source)
     f.p.line = line.to_u32()
     f.p.source = c.source
@@ -417,7 +428,7 @@ priv fn Comp.open_func(mut c: Comp, line: i64) {
 }
 
 /// Ends the current function and returns its number.
-priv fn Comp.close_func(mut c: Comp) -> u32 fails { Refused } {
+pub fn Comp.close_func(mut c: Comp) -> u32 fails { Refused } {
     c.ret(c.vars_top(), 0)
     c.leave_block()?
     c.finish_code()
@@ -435,7 +446,7 @@ priv fn Comp.close_func(mut c: Comp) -> u32 fails { Refused } {
 
 // Expressions.
 
-priv fn Comp.block_follow(c: Comp, with_until: bool) -> bool {
+pub fn Comp.block_follow(c: Comp, with_until: bool) -> bool {
     match c.t.t {
         TK_ELSE | TK_ELSEIF | TK_END | TK_EOS => true,
         TK_UNTIL => with_until,
@@ -443,7 +454,8 @@ priv fn Comp.block_follow(c: Comp, with_until: bool) -> bool {
     }
 }
 
-priv fn Comp.stat_list(mut c: Comp) fails { Refused } {
+pub fn Comp.stat_list(mut c: Comp) fails { Refused } {
+    if c.mode.luau { return c.stats()? }
     while !c.block_follow(true) {
         let ret = c.t.t == TK_RETURN
         c.statement()?
@@ -458,11 +470,12 @@ priv fn Comp.field_sel(mut c: Comp, mut v: Exp) fails { Refused } {
     c.indexed(mut v, Exp.str_lit(Value.string(name)))?
 }
 
-priv fn Comp.bracket(mut c: Comp) -> Exp fails { Refused } {
+pub fn Comp.bracket(mut c: Comp) -> Exp fails { Refused } {
+    let open = c.here()
     c.next()?
     let e = c.expr()?
     c.to_val(mut e)?
-    c.need(93)?
+    if c.mode.luau { c.closes(93, open, "")? } else { c.need(93)? }
     e
 }
 
@@ -482,7 +495,7 @@ priv fn Comp.const_key(c: Comp, e: Exp) -> Value {
 /// LuaJIT begins with a copy of a table with all constant items, and then stores the others in their order. So a constant
 /// must not replace another value here: `loose` tells which list items are no constants, and `keys` has such keys.
 /// shortcut: a constant does replace what a key that is no constant stored before it, as in `{ [k] = 5, 7 }` with `k` = 1.
-priv fn Comp.constructor(mut c: Comp) -> Exp fails { Refused } {
+pub fn Comp.constructor(mut c: Comp) -> Exp fails { Refused } {
     let line = c.line
     let pc = c.abc(OP_NEWTABLE, 0, 0, 0)
     let t = Exp.new(V_REG, c.f.free)
@@ -491,6 +504,7 @@ priv fn Comp.constructor(mut c: Comp) -> Exp fails { Refused } {
     let nh: i64 = 0
     let pending: i64 = 0
     let jit = c.mode.binary
+    let open = c.here()
     let loose: Vec<bool> = []
     let keys: Vec<Value> = []
     let v = Exp.new(V_VOID, 0)
@@ -510,7 +524,7 @@ priv fn Comp.constructor(mut c: Comp) -> Exp fails { Refused } {
         }
         if c.t.t == 91 || (c.t.t == TK_NAME && c.look_ahead()? == 61) {
             let reg = c.f.free
-            if jit && c.t.t == 91 && pending > 0 {
+            if (jit || c.mode.luau) && c.t.t == 91 && pending > 0 {
                 c.set_list(t.info, na, pending)
                 na += pending
                 pending = 0
@@ -519,7 +533,7 @@ priv fn Comp.constructor(mut c: Comp) -> Exp fails { Refused } {
             let key = if c.t.t == TK_NAME { Exp.str_lit(Value.string(c.name()?)) } else { c.bracket()? }
             let id = if jit { c.const_key(key) } else { VNIL }
             nh += 1
-            c.need(61)?
+            c.needs(61, "table field")?
             let slot = t
             c.indexed(mut slot, key)?
             let val = c.expr()?
@@ -546,9 +560,12 @@ priv fn Comp.constructor(mut c: Comp) -> Exp fails { Refused } {
                 v.k = V_VOID
             } else { pending += 1 }
         }
-        if !c.accept(44)? && !c.accept(59)? { break }
+        if !c.accept(44)? && !c.accept(59)? {
+            if c.mode.luau && (c.t.t == 91 || c.t.t == TK_NAME) { fail c.bad(c.place.line, "Expected ',' after table constructor element") }
+            break
+        }
     }
-    c.need_match(125, 123, line)?
+    if c.mode.luau { c.closes(125, open, "")? } else { c.need_match(125, 123, line)? }
     if pending > 0 {
         if v.multi() {
             c.set_returns_multi(v)?
@@ -567,15 +584,15 @@ priv fn Comp.constructor(mut c: Comp) -> Exp fails { Refused } {
 }
 
 /// Leaves the call or `...` open: it yields every value it has.
-priv fn Comp.set_returns_multi(mut c: Comp, e: Exp) fails { Refused } { c.set_returns(e, -1)? }
+pub fn Comp.set_returns_multi(mut c: Comp, e: Exp) fails { Refused } { c.set_returns(e, -1)? }
 
-priv fn Comp.set_vararg(mut c: Comp) {
+pub fn Comp.set_vararg(mut c: Comp) {
     c.f.p.flags |= F_VARARG
     let _ = c.abc(OP_VARARGPREP, 0, 0, 0)
 }
 
 /// What the variable is called that a variable the program can assign to is a copy of.
-priv const COPIED: [u8] = b"(copied)"
+pub const COPIED: [u8] = b"(copied)"
 
 /// Declares `name` with the value of the last variable called `COPIED`.
 priv fn Comp.copy_var(mut c: Comp, name: u32) fails { Refused } {
@@ -623,6 +640,11 @@ priv fn Comp.body(mut c: Comp, method: bool, line: i64) -> Exp fails { Refused }
     c.f.p.source = c.source
     c.need_match(TK_END, TK_FUNCTION, line)?
     // The child's last instruction and the closure both carry this line.
+    c.closure()?
+}
+
+/// Ends the current function and makes a closure of it in the one around it.
+pub fn Comp.closure(mut c: Comp) -> Exp fails { Refused } {
     let id = c.close_func()?
     c.f.p.kids.push(id)
     let e = Exp.new(V_RELOC, c.emit(mkx(OP_CLOSURE, 0, c.f.p.kids.len().to_i64() - 1)))
@@ -630,10 +652,11 @@ priv fn Comp.body(mut c: Comp, method: bool, line: i64) -> Exp fails { Refused }
     e
 }
 
-priv fn Comp.expr_list(mut c: Comp, mut e: Exp) -> i64 fails { Refused } {
+pub fn Comp.expr_list(mut c: Comp, mut e: Exp) -> i64 fails { Refused } {
     let n: i64 = 1
     e = c.expr()?
     while c.accept(44)? {
+        if c.t.t == 41 && c.mode.luau { fail c.bad(c.place.line, "Expected expression after ',' but got ')' instead") }
         c.next_reg(mut e)?
         e = c.expr()?
         n += 1
@@ -641,8 +664,9 @@ priv fn Comp.expr_list(mut c: Comp, mut e: Exp) -> i64 fails { Refused } {
     n
 }
 
-priv fn Comp.call_args(mut c: Comp, mut f: Exp) fails { Refused } {
-    let line = c.line
+pub fn Comp.call_args(mut c: Comp, mut f: Exp) fails { Refused } {
+    let line = if c.mode.luau { c.place.line } else { c.line }
+    let open = c.here()
     let args = Exp.new(V_VOID, 0)
     if c.t.t == 40 {
         c.next()?
@@ -650,12 +674,11 @@ priv fn Comp.call_args(mut c: Comp, mut f: Exp) fails { Refused } {
             let _ = c.expr_list(mut args)?
             if args.multi() { c.set_returns_multi(args)? }
         }
-        c.need_match(41, 40, line)?
+        if c.mode.luau { c.closes(41, open, "")? } else { c.need_match(41, 40, line)? }
     } else if c.t.t == 123 {
         args = c.constructor()?
     } else if c.t.t == TK_STRING {
-        args = Exp.str_lit(c.t.v)
-        c.next()?
+        if c.mode.luau { args = c.text_lit()? } else { args = Exp.str_lit(c.t.v); c.next()? }
     } else {
         fail c.syntax("function arguments expected")
     }
@@ -704,11 +727,7 @@ priv fn Comp.short_func(mut c: Comp, first: u32) -> Exp fails { Refused } {
         c.f.p.last_line = c.last_line.to_u32()
         c.f.p.source = c.source
     }
-    let id = c.close_func()?
-    c.f.p.kids.push(id)
-    let e = Exp.new(V_RELOC, c.emit(mkx(OP_CLOSURE, 0, c.f.p.kids.len().to_i64() - 1)))
-    c.next_reg(mut e)?
-    e
+    c.closure()?
 }
 
 /// For `primary`: a statement, where nil in `a?.b = c` skips it all; and where there can be no `?.`.
@@ -820,11 +839,14 @@ priv fn binary(t: i64) -> (u8, u8, u8) {
 /// The same for the current token, in the language that is read.
 priv fn Comp.operator(c: Comp) -> (u8, u8, u8) {
     let (op, left, right) = binary(c.t.t)
+    if c.mode.luau { return if op >= BAND && op <= SHR { (B_NONE, 0, 0) } else { (op, left, right) } }
     if c.mode.narrow() && (op == IDIV || !c.mode.binary && op >= BAND && op <= SHR) { (B_NONE, 0, 0) } else { (op, left, right) }
 }
 
 priv fn Comp.sub_expr(mut c: Comp, limit: u8) -> Exp fails { Refused } {
+    let depth = c.depth
     c.enter()?
+    if c.t.t == 33 && c.mode.luau { fail c.bad(c.place.line, "Unexpected '!'; did you mean 'not'?") }
     let un: u8 = match c.t.t { TK_NOT => U_NOT, 45 => U_MINUS, 126 if !c.mode.narrow() || c.mode.binary => U_BNOT, 35 => U_LEN, 33 if c.mode.jit() => U_NOT, _ => 9 }
     let v = Exp.new(V_VOID, 0)
     if un != 9 {
@@ -833,12 +855,13 @@ priv fn Comp.sub_expr(mut c: Comp, limit: u8) -> Exp fails { Refused } {
         v = c.sub_expr(12)?
         c.prefix(un, mut v, line)?
     } else {
-        v = c.simple()?
+        v = if c.mode.luau { c.asserted()? } else { c.simple()? }
     }
     loop {
         let (op, left, right) = c.operator()
+        if op == B_NONE && c.mode.luau { c.confused(limit)? }
         if op == B_NONE || left <= limit { break }
-        let line = c.line
+        let line = if c.mode.luau { c.place.line } else { c.line }
         c.next()?
         if op == B_COAL {
             c.next_reg(mut v)?
@@ -853,12 +876,13 @@ priv fn Comp.sub_expr(mut c: Comp, limit: u8) -> Exp fails { Refused } {
         c.infix(op, mut v)?
         let v2 = c.sub_expr(right)?
         c.postfix(op, mut v, mut v2, line)?
+        if c.mode.luau { c.enter()? }
     }
-    c.depth -= 1
+    c.depth = depth
     v
 }
 
-priv fn Comp.expr(mut c: Comp) -> Exp fails { Refused } { if c.mode.binary { c.expr_as(false)? } else { c.sub_expr(0)? } }
+pub fn Comp.expr(mut c: Comp) -> Exp fails { Refused } { if c.mode.binary { c.expr_as(false)? } else { c.sub_expr(0)? } }
 /// An expression in LuaJIT, which may be `a ? b : c`.
 priv fn Comp.expr_as(mut c: Comp, no_colon: bool) -> Exp fails { Refused } {
     let before = c.no_colon
@@ -888,7 +912,7 @@ priv fn Comp.expr_as(mut c: Comp, no_colon: bool) -> Exp fails { Refused } {
 
 // Statements.
 
-priv fn Comp.block(mut c: Comp) fails { Refused } {
+pub fn Comp.block(mut c: Comp) fails { Refused } {
     c.enter_block(0)
     c.stat_list()?
     c.leave_block()?
@@ -917,14 +941,18 @@ priv fn Comp.check_conflict(mut c: Comp, mut targets: Vec<Exp>, v: Exp) fails { 
 }
 
 /// Where `continue` goes on: the end of the block.
-priv const CONTINUE: [u8] = b"(continue)"
-priv fn Comp.continue_here(mut c: Comp, last: bool) { if c.mode.jit() { let id = c.s.intern(CONTINUE); c.new_label(id, c.line, last) } }
+pub const CONTINUE: [u8] = b"(continue)"
+pub fn Comp.continue_here(mut c: Comp, last: bool) { if c.mode.jit() || c.mode.luau { let id = c.s.intern(CONTINUE); c.new_label(id, c.line, last) } }
 
 /// `v += e` and the like, if the token is such an operator with a `=` right after it.
-priv fn Comp.compound(mut c: Comp, v: Exp) -> bool fails { Refused } {
-    if !c.mode.jit() || !v.is_var() { return false }
+pub fn Comp.compound(mut c: Comp, v: Exp) -> bool fails { Refused } {
     let (op, _, _) = c.operator()
-    if op == B_NE { if !c.t.v.is_nil() { return false }; op = BXOR }
+    if c.mode.luau {
+        op = c.compound_op()
+        if op == B_NONE { return false }
+        if !v.is_var() { fail c.bad(c.last_line, "Assigned expression must be a variable or a field") }
+    } else if !c.mode.jit() || !v.is_var() { return false }
+    else if op == B_NE { if !c.t.v.is_nil() { return false }; op = BXOR }
     else if op == POW || op > B_CONCAT && op != B_SAR || c.cur() != 61 { return false }
     else { c.pos += 1 }
     c.check_writable(v)?
@@ -942,26 +970,36 @@ priv fn Comp.compound(mut c: Comp, v: Exp) -> bool fails { Refused } {
     true
 }
 
-priv fn Comp.assignment(mut c: Comp, first: Exp) fails { Refused } {
+pub fn Comp.assignment(mut c: Comp, first: Exp) fails { Refused } {
     let targets: Vec<Exp> = [first]
     let depth = c.depth
     loop {
         let last = targets[targets.len() - 1]
-        if !last.is_var() { fail c.syntax("syntax error") }
+        if !last.is_var() { fail if c.mode.luau { c.bad(c.last_line, "Assigned expression must be a variable or a field") } else { c.syntax("syntax error") } }
         c.check_writable(last)?
         if !c.accept(44)? { break }
         let none = NO_JUMP
+        if c.mode.luau { let n = targets.len() - 1; targets[n] = c.held(last)?; targets.push(c.chain()?); continue }
         let v = c.primary(NO_NAV, mut none)?
         if !v.is_indexed() { c.check_conflict(mut targets, v)? }
         targets.push(v)
         c.enter()?
     }
     c.depth = depth
-    c.need(61)?
+    c.needs(61, "assignment")?
     let e = Exp.new(V_VOID, 0)
     let nexps = c.expr_list(mut e)?
     let n = targets.len()
     let nv = n.to_i64()
+    if c.mode.luau && n > 1 {
+        // From left to right, but variables last: other targets may still need their old values.
+        c.adjust_assign(nv, nexps, mut e)?
+        let base = c.f.free - nv
+        for vars in [false, true] {
+            for i in 0..n { if (targets[i].k == V_LOCAL) == vars { let from = Exp.new(V_REG, base + i.to_i64()); c.store(targets[i], mut from)? } }
+        }
+        return
+    }
     if nexps == nv {
         c.set_one(mut e)
         c.store(targets[n - 1], mut e)?
@@ -977,7 +1015,7 @@ priv fn Comp.assignment(mut c: Comp, first: Exp) fails { Refused } {
 }
 
 /// Reads a condition; returns the jumps to take when it is false.
-priv fn Comp.cond(mut c: Comp) -> i64 fails { Refused } {
+pub fn Comp.cond(mut c: Comp) -> i64 fails { Refused } {
     let v = c.expr()?
     if v.k == V_NIL { v.k = V_FALSE }
     c.go_if_true(mut v)?
@@ -1008,6 +1046,14 @@ priv fn Comp.repeat_stat(mut c: Comp, line: i64) fails { Refused } {
     c.need_match(TK_UNTIL, TK_REPEAT, line)?
     c.continue_here(false)
     let exit = c.cond()?
+    exit = c.close_round(exit)
+    c.patch(exit, start)
+    c.leave_block()?
+    c.leave_block()?
+}
+/// Closes what inner functions took from the round that ends with the jumps `exit`: gives the jumps after that.
+pub fn Comp.close_round(mut c: Comp, exit0: i64) -> i64 {
+    let exit = exit0
     let b = c.f.blocks[c.f.blocks.len() - 1]
     if b.upval {
         let done = c.jump()
@@ -1016,18 +1062,16 @@ priv fn Comp.repeat_stat(mut c: Comp, line: i64) fails { Refused } {
         exit = c.jump()
         c.patch_here(done)
     }
-    c.patch(exit, start)
-    c.leave_block()?
-    c.leave_block()?
+    exit
 }
 
-priv fn Comp.one_exp(mut c: Comp) fails { Refused } {
+pub fn Comp.one_exp(mut c: Comp) fails { Refused } {
     let e = c.expr()?
     c.next_reg(mut e)?
 }
 
-priv fn Comp.for_body(mut c: Comp, first: u32, base: i64, line: i64, nvars: i64, generic: bool) fails { Refused } {
-    c.need(TK_DO)?
+pub fn Comp.for_body(mut c: Comp, first: u32, base: i64, line: i64, nvars: i64, generic: bool) fails { Refused } {
+    c.needs(TK_DO, "for loop")?
     let prep = c.emit(mkx(if generic { OP_TFORPREP } else { OP_FORPREP }, base, 0))
     c.f.free -= 1
     c.enter_block(0)
@@ -1048,10 +1092,11 @@ priv fn Comp.for_body(mut c: Comp, first: u32, base: i64, line: i64, nvars: i64,
     c.fix_line(line)
 }
 
-priv fn Comp.for_stat(mut c: Comp, line: i64) fails { Refused } {
+pub fn Comp.for_stat(mut c: Comp, line: i64) fails { Refused } {
     c.enter_block(1)
     c.next()?
-    let first = c.fresh()?
+    let first = if c.mode.luau { c.binding()? } else { c.fresh()? }
+    let open = c.here()
     let control = if c.copies { c.s.intern(COPIED) } else { first }
     let base = c.f.free
     if c.t.t == 61 {
@@ -1060,24 +1105,25 @@ priv fn Comp.for_stat(mut c: Comp, line: i64) fails { Refused } {
         let _ = c.new_var(control, VAR_CONST)
         c.next()?
         c.one_exp()?
-        c.need(44)?
+        c.needs(44, "index range")?
         c.one_exp()?
         if c.accept(44)? { c.one_exp()? } else {
             c.load_int(c.f.free, 1)
             c.reserve(1)?
         }
         c.activate(2)?
+        open = c.here()
         c.for_body(first, base, line, 1, false)?
-    } else if c.t.t == 44 || c.t.t == TK_IN {
+    } else if c.t.t == 44 || c.t.t == TK_IN || c.mode.luau {
         for _i in 0..3 { c.new_internal("(for state)") }
         let _ = c.new_var(control, VAR_CONST)
         let nvars: i64 = 1
         while c.accept(44)? {
-            let id = c.fresh()?
+            let id = if c.mode.luau { c.binding()? } else { c.fresh()? }
             let _ = c.new_var(id, VAR_REG)
             nvars += 1
         }
-        c.need(TK_IN)?
+        c.needs(TK_IN, "for loop")?
         let at = c.line
         let e = Exp.new(V_VOID, 0)
         let n = c.expr_list(mut e)?
@@ -1085,11 +1131,12 @@ priv fn Comp.for_stat(mut c: Comp, line: i64) fails { Refused } {
         c.activate(3)?
         c.mark_tbc()
         c.check_regs(2)?
+        open = c.here()
         c.for_body(first, base, at, nvars, true)?
     } else {
         fail c.syntax("'=' or 'in' expected")
     }
-    c.need_match(TK_END, TK_FOR, line)?
+    if c.mode.luau { c.ends(TK_END, open)? } else { c.need_match(TK_END, TK_FOR, line)? }
     c.leave_block()?
 }
 
@@ -1123,7 +1170,7 @@ priv fn Comp.attribute(mut c: Comp, default_kind: u8) -> u8 fails { Refused } {
 }
 
 /// The value of an expression that is a compile-time constant.
-priv fn Comp.const_value(c: Comp, e: Exp) -> Option<Value> {
+pub fn Comp.const_value(c: Comp, e: Exp) -> Option<Value> {
     if e.t != e.f { return .None }
     match e.k {
         V_NIL => .Some(VNIL),
@@ -1228,7 +1275,7 @@ priv fn Comp.global_stat(mut c: Comp, line: i64) fails { Refused } {
     c.f.nact += n.to_i64()
 }
 
-priv fn Comp.func_stat(mut c: Comp, line: i64) fails { Refused } {
+pub fn Comp.func_stat(mut c: Comp, line: i64) fails { Refused } {
     c.next()?
     let v = c.single_var()?
     while c.t.t == 46 { c.field_sel(mut v)? }
@@ -1248,13 +1295,14 @@ priv fn Comp.return_stat(mut c: Comp) fails { Refused } {
     let _ = c.accept(59)?
 }
 /// Returns `n` values, of which `e` is the last.
-priv fn Comp.return_list(mut c: Comp, mut e: Exp, n0: i64) fails { Refused } {
+pub fn Comp.return_list(mut c: Comp, mut e: Exp, n0: i64) fails { Refused } {
     let first = c.vars_top()
     let n = n0
     if n > 0 {
         if e.multi() {
             c.set_returns_multi(e)?
-            if e.k == V_CALL && n == 1 && !c.f.blocks[c.f.blocks.len() - 1].in_tbc {
+            // Luau has no tail calls: each call is there in a traceback, and endless ones end.
+            if e.k == V_CALL && n == 1 && !c.mode.luau && !c.f.blocks[c.f.blocks.len() - 1].in_tbc {
                 let at = e.info.to_u64()
                 c.f.p.code[at] = (c.f.p.code[at] & ~0xffu64) | OP_TAILCALL.to_u64()
             }
@@ -1265,7 +1313,7 @@ priv fn Comp.return_list(mut c: Comp, mut e: Exp, n0: i64) fails { Refused } {
             c.next_reg(mut e)?
         }
     }
-    c.limit(n + 1, 255, "returns")?
+    c.limit(n + 1, 255, if c.mode.luau { "return count" } else { "returns" })?
     c.ret(first, n)
 }
 

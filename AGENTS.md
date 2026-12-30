@@ -750,6 +750,16 @@ Started 2026-12-28. The interpreter, C modules, the FFI and callbacks work on AR
   Left, furthest behind x86-64's ratio: recursive-ack 0.53, queen 0.56, life 0.65, euler14-bit 0.68, array3d 0.69; looked at the first two: ordinary calls, checks and stores, no single cause. `times` always works out the overflow, also where nobody asks.
 - GitHub's ARM64 machines have different processors (parts 0xd84 and 0xd49; the second took 1.3 times as long for everything), so never compare two runs. On 0xd49 the same build is at 0.88 of LuaJIT (two runs, 0.881 and 0.893), not 0.946. `BASES` in the `speed` job builds older commits and measures them in the same run.
 
+## Luau
+
+`--luau`, a file that ends in `.luau`, or a link with such a name (`LUAU` in `lua/mode.blood`): the rules of 5.1, with Luau 0.751's syntax and library. Its program and its source decide.
+- Syntax (2026-12-29): `lua/luau.blood` has the scanner, the statements, types (read and forgotten) and the messages; expressions, tables, `for` and assignments are shared with `lua/parse.blood`, which asks for `mode.luau`.
+- `tests/fuzz/luausyntax.py` damages sources and compares what both compilers say, also the words: 32,000 were the same. Set `LUAU` for `tests/fuzz.sh`, or O++ is its own reference.
+- Not the same: Luau names the ASCII character that some others look like; it takes more than 200 variables if few are in use at a time; which of several mistakes in an attribute's arguments comes first;
+  how many registers were missing; and `until` may use a constant that `continue` jumped over in an inner function.
+- A variable declared in a condition (`if local x = ...`) is not at the next register in an expression, so its scope is started by hand (`Comp.bind`), without an entry for the debugger.
+- There are no tail calls: `return f(x)` is a normal call, so an endless recursion ends with an error.
+
 ## WebAssembly
 
 The playground's module (`web/`). `web/opp.mjs` runs it as `opp`, in Node or in a browser, and `tests/web.sh` tests it against the normal build's interpreter (also on GitHub, job `web`).
