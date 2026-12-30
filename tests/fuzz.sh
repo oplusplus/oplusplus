@@ -25,7 +25,7 @@ one() { # kind, number, interpreters
 export -f one
 echo "random programs from seed $seed"
 export ref=$1; shift; export builds="$*"
-kinds=(general coroutines numbers inline methods format changes loops walks ffi carray big mixed made sums recurse varargs classes joins keys patterns clears objects constructors closures copies descend stacks nested order ccalls luausyntax luau luaunest)
+kinds=(general coroutines numbers inline methods format changes loops walks ffi carray big mixed made sums recurse varargs classes joins keys patterns clears objects constructors closures copies descend stacks nested order ccalls luausyntax luau luaunest luaubits)
 results=$(for kind in "${kinds[@]}"; do for ((i = 0; i < count; i++)); do echo $kind $((seed + i)); done; done |
   xargs -P 6 -L 1 bash -c 'one "$0" "$1" "$ref" $builds' | sort | uniq -c)
 echo "$results"
