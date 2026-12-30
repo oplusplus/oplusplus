@@ -20,6 +20,7 @@ pub const N_L_UTF8: u32 = N_L_MATH + 20
 pub const N_L_CODES: u32 = N_L_UTF8 + 5
 pub const N_L_OS: u32 = N_L_CODES + 1
 pub const N_L_TYPEOF: u32 = N_LUAU + 4
+pub const N_L_ASSERT: u32 = N_LUAU + 7
 pub const N_L_CO: u32 = N_L_OS + 3
 pub const N_L_DEBUG: u32 = N_L_CO + 5
 pub const N_L_BIT: u32 = N_L_DEBUG + 2
@@ -416,7 +417,7 @@ fn Vm.l_table(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw }
             vm.put(a.base - 1, Value.obj(TAB, t))
             vm.t.reserve(t.to_u64(), n.to_u64(), 0)
             // Its places are there, and empty.
-            if v.none_or_nil() { vm.t.v[t].widen_to(n.to_u64()) } else { vm.t.hold(v); for i in 0..n { vm.t.fresh += vm.t.v[t].set_int(i + 1, v) } }
+            if v.none_or_nil() { vm.t.v[t].widen_to(n.to_u64()) } else { vm.t.hold(v); vm.t.v[t].fill(n.to_u64(), v) }
             1
         }
         3 => {
@@ -1019,6 +1020,7 @@ fn Vm.l_buffer(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw 
 /// `table.move` once its limits are checked: `n` elements of `src` from `f` on to `t` in `dst`.
 pub fn Vm.l_move(mut vm: Vm, src: u64, dst: u64, f: i64, n: i64, t: i64) needs { Sys } fails { Throw } {
     if vm.t.v[dst].bits & T_FROZEN != 0 { fail vm.frozen_error() }
+    if f > 0 && t > 0 && vm.t.copy_list(mut vm.gc, src, dst, f.to_u64() - 1, n.to_u64(), t.to_u64() - 1) { return }
     let size = vm.t.v[dst].slots().to_i64()
     let most = std.num.max(size.to_u64() + vm.t.v[dst].nodes.len(), vm.t.v[src].slots() + vm.t.v[src].nodes.len()).to_i64()
     if t > 0 && t - 1 <= size && t - 1 + n > 1 << 26 { fail vm.rt_error("table overflow") }
