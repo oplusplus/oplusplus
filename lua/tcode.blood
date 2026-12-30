@@ -61,7 +61,7 @@ priv fn Trace.soon(t: Trace, at: Vec<u8>) -> Vec<u32> {
         if x.snap == NONE { continue }
         for r in t.held(x.snap) {
             let op = t.ir[r].op
-            if op == IR_NEW || op == IR_CNEW || op == IR_SNEW { read = ~0 }
+            if unmade(op) { read = ~0 }
             if at[r] < 32 { read |= 1u32 << at[r].to_u32() }
         }
     }
@@ -72,7 +72,7 @@ priv fn has_place(x: Ins) -> bool {
     match x.op {
         IR_SLOT | IR_LOAD | IR_UP => x.t.to_u32() != NIL && x.t.to_u32() != TRUE && x.t.to_u32() != FALSE
         IR_ADD | IR_SUB | IR_MUL | IR_DIV | IR_MOD | IR_FLOAT => true
-        _ => x.op >= IR_ELEM && x.op != IR_LINK && x.op != IR_FROM && x.op != IR_POP && x.op != IR_BOUND && x.op != IR_AMONG && x.op != IR_FITS && x.op != IR_GONE && x.op != IR_UPIS && x.op != IR_KEYED && x.op != IR_CLEAR && x.op != IR_THERE && x.op != IR_ELEM && x.op != IR_WITHIN && x.op != IR_SPAN && x.op != IR_SNEW && x.op != IR_CNEW && x.op != IR_POKE && x.op != IR_CARG && x.op != IR_QUIET && (x.op != IR_CCALL || x.t.to_u32() != NIL) && x.op != IR_BASE && x.op != IR_DEPTH && x.op != IR_ROOM && x.op != IR_NOMORE && x.op != IR_HERE && x.op != IR_BACK
+        _ => x.op >= IR_ELEM && x.op != IR_LINK && x.op != IR_FROM && x.op != IR_POP && x.op != IR_BOUND && x.op != IR_AMONG && x.op != IR_FITS && x.op != IR_GONE && x.op != IR_UPIS && x.op != IR_KEYED && x.op != IR_CLEAR && x.op != IR_THERE && x.op != IR_ELEM && x.op != IR_WITHIN && x.op != IR_SPAN && x.op != IR_SNEW && x.op != IR_CNEW && x.op != IR_VNEW && x.op != IR_PAIR && x.op != IR_POKE && x.op != IR_CARG && x.op != IR_QUIET && (x.op != IR_CCALL || x.t.to_u32() != NIL) && x.op != IR_BASE && x.op != IR_DEPTH && x.op != IR_ROOM && x.op != IR_NOMORE && x.op != IR_HERE && x.op != IR_BACK
     }
 }
 
@@ -85,7 +85,7 @@ priv fn Trace.lives(mut t: Trace, mut last: Vec<u32>, mut full: Vec<bool>) -> st
         let i = n - back
         let x = t.ir[i]
         // Nothing needs it.
-        if last[i] == 0 && x.op >= IR_ADD && x.op <= IR_FLOAT && x.snap == NONE { continue }
+        if last[i] == 0 && ((x.op >= IR_ADD && x.op <= IR_FLOAT) || x.op == IR_VNEW || x.op == IR_VPART || x.op == IR_F32) && x.snap == NONE { continue }
         let at = if x.op == IR_PHI { end } else { i.to_u32() }
         // Bit library calls only read the low 32 bits. Unchecked integer sums and
         // bitwise operations propagate that demand; exits need the entire value.
@@ -114,10 +114,11 @@ priv fn Trace.lives(mut t: Trace, mut last: Vec<u32>, mut full: Vec<bool>) -> st
         let x = t.ir[i]
         for r in [x.a, if x.op == IR_NODE || x.op == IR_CAP { 0u32 } else { x.b }] {
             if r != 0 && t.ir[r].op == IR_CNEW { return "C data is needed" }
+            if r != 0 && t.ir[r].op == IR_VNEW { return "a vector is needed" }
             if r != 0 && t.ir[r].op == IR_SNEW && !(x.op == IR_STORE && t.ir[x.a].op == IR_NEWKEY) { return "a string is needed" }
         }
         if x.op == IR_CNEW && last[x.a] < last[i] { last[x.a] = last[i] }
-        if x.op != IR_SNEW { continue }
+        if x.op != IR_SNEW && x.op != IR_VNEW { continue }
         for r in [x.a, t.ir[x.b].a, t.ir[x.b].b] { if last[r] < last[i] { last[r] = last[i] } }
     }
     for i in 1..t.loop_at.to_u64() { if last[i] > t.loop_at { last[i] = end } }
@@ -144,7 +145,7 @@ fn Trace.places(t: Trace, last: Vec<u32>, given: Vec<u8>) -> Option<Vec<u8>> {
         let x = t.ir[i]
         if x.op == IR_STORE && t.ir[x.a].op == IR_NEWKEY { read[x.b] = std.num.max(read[x.b], read[t.ir[x.a].a]) }
         if x.op == IR_CNEW { read[x.a] = std.num.max(read[x.a], read[i]) }
-        if x.op == IR_SNEW { for r in [x.a, t.ir[x.b].a, t.ir[x.b].b] { read[r] = std.num.max(read[r], read[i]) } }
+        if x.op == IR_SNEW || x.op == IR_VNEW { for r in [x.a, t.ir[x.b].a, t.ir[x.b].b] { read[r] = std.num.max(read[r], read[i]) } }
     }
     // How often each is used, a round of the loop counting for more, and for how long it is kept.
     let uses: Vec<u32> = Vec.filled<u32>(n, 0)
@@ -1053,6 +1054,47 @@ fn Out.one(mut o: Out, i: u64) {
             let d = o.dest(i, RDX)
             if d != RDX { o.j.mov(d, RDX) }
             o.keep(i, d, false)
+        }
+        IR_VBOX => {
+            if o.at[i] == 0 { return }
+            let none = o.way(x.snap | UNCOUNTED)
+            o.j.new_box(none)
+            o.j.stwi(RCX, 0, UD_VEC.to_i64())
+            o.j.stwi(RCX, 24, (x.k & 0xffffffff).to_i64())
+            let two = o.ir[x.b]
+            let v = o.xmm(x.a, 0); o.j.poke(8, v, RCX, 8)
+            let v = o.xmm(two.a, 0); o.j.poke(8, v, RCX, 12)
+            let v = o.xmm(two.b, 0); o.j.poke(8, v, RCX, 16)
+            let d = o.dest(i, RDX)
+            if d != RDX { o.j.mov(d, RDX) }
+            o.keep(i, d, false)
+        }
+        IR_VPART => {
+            if o.at[i] == 0 { return }
+            let a = o.gpr(x.a, RAX)
+            o.j.mov(RCX, a)
+            o.j.shift(true, 4, RCX, 6)
+            o.j.rm(true, X_ADD, RCX, RBX, VM_UDS)
+            let d = o.dest(i, 0)
+            o.j.peek(8, d, RCX, x.k.to_i64())
+            o.keep(i, d, true)
+        }
+        IR_F32 => {
+            if o.at[i] == 0 { return }
+            let a = o.xmm(x.a, 0)
+            o.j.r(F2S, 1, a)
+            let d = o.dest(i, 0)
+            o.j.r(FZERO, d, d)
+            o.j.r(S2F, d, 1)
+            o.keep(i, d, true)
+        }
+        IR_CDATA if x.k == VEC_DATA => {
+            let a = o.gpr(x.a, RAX)
+            o.j.mov(RCX, a)
+            o.j.shift(true, 4, RCX, 6)
+            o.j.rm(true, X_ADD, RCX, RBX, VM_UDS)
+            o.j.mi(false, X_CMP, RCX, 0, UD_VEC.to_i64())
+            o.leave(CC_NE, x.snap)
         }
         IR_CDATA => {
             let a = o.gpr(x.a, RAX)

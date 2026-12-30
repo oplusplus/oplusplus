@@ -177,3 +177,122 @@ pub fn Vm.open_vectors(mut vm: Vm, buffer: u64) {
     vm.add_lib("vector", t)
     for (name, x) in [("zero", 0.0f32), ("one", 1.0f32)] { let v = vm.new_vec(x, x, x); vm.set_field(t, name, v) }
 }
+
+// Vectors in loops: three floats that are rounded to 32 bits after each step, which gives what 32-bit arithmetic gives. An object is only
+// made of them where something needs one, as with C data.
+
+/// The parts of vector `v`, which is `r`.
+fn Vm.rec_vec(mut vm: Vm, v: Value, r: u32) -> [u32; 3] {
+    let x = vm.tr.ir[r]
+    if x.op == IR_VNEW || x.op == IR_VBOX { let y = vm.tr.ir[x.b]; return [x.a, y.a, y.b] }
+    let r3: [u32; 3] = [0; 3]
+    let _ = vm.tr.emit(IR_CDATA, 0, r, 0, VEC_DATA)
+    let at: [u64; 3] = [8, 12, 16]
+    for i in 0..3 { if vm.tr.on { r3[i] = vm.tr.emit(IR_VPART, FLT, r, 0, at[i]) } }
+    r3
+}
+fn Vm.rec_new_vec(mut vm: Vm, x: u32, y: u32, z: u32) -> u32 {
+    if !vm.tr.on { return 0 }
+    let two = vm.tr.emit(IR_PAIR, 0, y, z, 0)
+    vm.tr.emit(IR_VNEW, UDATA, x, two, vm.vec_meta.to_u64())
+}
+priv fn Vm.rec_f32(mut vm: Vm, r: u32) -> u32 { if vm.tr.on { vm.tr.emit(IR_F32, FLT, r, 0, 0) } else { 0 } }
+/// `a op b`, rounded.
+priv fn Vm.rec_step(mut vm: Vm, op: u8, a: u32, b: u32) -> u32 { if !vm.tr.on { return 0 }; let r = vm.tr.emit(op, FLT, a, b, 0); vm.rec_f32(r) }
+/// `x` rounded down, or up; the interpreter does what does not fit a whole number, and -0.
+priv fn Vm.rec_round(mut vm: Vm, op: u8, r: u32, x: f64) -> u32 {
+    let q = if op == IR_FLOOR { std.f64.floor(x) } else { std.f64.ceil(x) }
+    if !(std.f64.abs(q) < 9007199254740990.0) || q.to_bits() == 1 << 63 { vm.tr.stop("rounding of a vector"); return 0 }
+    let n = vm.tr.emit(op, INT, r, 0, 5)
+    let y = vm.rec_float(n)
+    vm.rec_f32(y)
+}
+priv fn list(p: V3) -> [f32; 3] { [p.x, p.y, p.z] }
+/// `x op y` where one of them is a vector.
+fn Vm.rec_vec_arith(mut vm: Vm, op: u8, x: Value, rx: u32, y: Value, ry: u32) -> u32 {
+    let (p, q) = (vm.is_vec(x), vm.is_vec(y))
+    let known = op == MUL || op == DIV || op == IDIV || (p && q && (op == ADD || op == SUB || op == UNM))
+    if !known || !(p || x.is_num()) || !(q || y.is_num()) { vm.tr.stop("operator on a vector"); return 0 }
+    let one = if p { vm.rec_vec(x, rx) } else { let f = vm.rec_float(rx); let r = vm.rec_f32(f); [r, r, r] }
+    let two = if q { vm.rec_vec(y, ry) } else { let f = vm.rec_float(ry); let r = vm.rec_f32(f); [r, r, r] }
+    let u = list(if p { vm.vec(x) } else { all_of(to_float(x).to_f32()) })
+    let v = list(if q { vm.vec(y) } else { all_of(to_float(y).to_f32()) })
+    let r: [u32; 3] = [0; 3]
+    for i in 0..3 {
+        if !vm.tr.on { return 0 }
+        r[i] = match op {
+            UNM => vm.tr.emit(IR_NEG, FLT, one[i], 0, 0),
+            IDIV => { let d = vm.tr.emit(IR_DIV, FLT, one[i], two[i], 0); vm.rec_round(IR_FLOOR, d, u[i].to_f64() / v[i].to_f64()) }
+            _ => vm.rec_step(match op { ADD => IR_ADD, SUB => IR_SUB, MUL => IR_MUL, _ => IR_DIV }, one[i], two[i]),
+        }
+    }
+    vm.rec_new_vec(r[0], r[1], r[2])
+}
+/// Whether two vectors are equal, as they are now.
+fn Vm.rec_vec_eq(mut vm: Vm, x: Value, rx: u32, y: Value, ry: u32) {
+    let (one, two) = (vm.rec_vec(x, rx), vm.rec_vec(y, ry))
+    let (u, v) = (list(vm.vec(x)), list(vm.vec(y)))
+    for i in 0..3 { if !vm.tr.on { return }; vm.rec_cmp(IR_EQ, one[i], two[i], u[i] == v[i]); if u[i] != v[i] { return } }
+}
+priv fn Vm.rec_dot(mut vm: Vm, a: [u32; 3], b: [u32; 3]) -> u32 {
+    let x = vm.rec_step(IR_MUL, a[0], b[0]); let y = vm.rec_step(IR_MUL, a[1], b[1]); let z = vm.rec_step(IR_MUL, a[2], b[2])
+    let s = vm.rec_step(IR_ADD, x, y)
+    vm.rec_step(IR_ADD, s, z)
+}
+priv fn Vm.rec_length(mut vm: Vm, a: [u32; 3]) -> u32 { let d = vm.rec_dot(a, a); if !vm.tr.on { return 0 }; let r = vm.tr.emit(IR_SQRT, FLT, d, 0, 0); vm.rec_f32(r) }
+/// Function `op` of `vector` with the arguments `args`, the first of which is in slot `at`.
+fn Vm.rec_vector(mut vm: Vm, op: u32, at: u64, args: Vec<u32>) -> u32 {
+    let n = args.len()
+    if op == 4 {
+        if n < 2 { vm.tr.stop("vector"); return 0 }
+        let r: [u32; 3] = [0; 3]
+        for i in 0..3 {
+            if i == 2 && n == 2 { r[2] = vm.tr.k(Value.float(0.0)); break }
+            if !vm.at(at + i).is_num() { vm.tr.stop("no number"); return 0 }
+            let f = vm.rec_float(args[i]); r[i] = vm.rec_f32(f)
+        }
+        return vm.rec_new_vec(r[0], r[1], r[2])
+    }
+    let vecs: u64 = match op { 0 | 2 | 7 | 9 | 12 | 13 => 1, 5 | 6 | 8 => 2, 3 => 3, 10 | 11 => n, _ => 99 }
+    if n < vecs || vecs == 0 || vecs > 3 || (op == 8 && (n < 3 || !vm.at(at + 2).is_num())) { vm.tr.stop("vector function $op"); return 0 }
+    let v: [[u32; 3]; 3] = [[0; 3]; 3]
+    let x: [[f32; 3]; 3] = [[0.0; 3]; 3]
+    for i in 0..vecs { let y = vm.at(at + i); if !vm.is_vec(y) { vm.tr.stop("no vector"); return 0 }; x[i] = list(vm.vec(y)); v[i] = vm.rec_vec(y, args[i]) }
+    if !vm.tr.on { return 0 }
+    if op == 6 { return vm.rec_dot(v[0], v[1]) }
+    if op == 9 { return vm.rec_length(v[0]) }
+    let r: [u32; 3] = [0; 3]
+    let k: u32 = 0
+    if op == 12 { let one = vm.tr.k(Value.float(1.0)); let l = vm.rec_length(v[0]); k = vm.rec_step(IR_DIV, one, l) }
+    if op == 3 { for i in 0..3 { if !(x[1][i] <= x[2][i]) { vm.tr.stop("vector.clamp"); return 0 }; vm.rec_cmp(IR_LE, v[1][i], v[2][i], true) } }
+    let whole = false
+    if op == 8 {
+        let t = vm.at(at + 2)
+        let f = vm.rec_float(args[2]); k = vm.rec_f32(f)
+        whole = to_float(t).to_f32() == 1.0
+        let one = vm.tr.k(Value.float(1.0))
+        vm.rec_cmp(IR_EQ, k, one, whole)
+    }
+    for i in 0..3 {
+        if !vm.tr.on { return 0 }
+        let a = v[0][i]; let b = v[1][i]
+        r[i] = match op {
+            0 => vm.tr.emit(IR_ABS, FLT, a, 0, 0),
+            2 => vm.rec_round(IR_CEIL, a, x[0][i].to_f64()),
+            7 => vm.rec_round(IR_FLOOR, a, x[0][i].to_f64()),
+            3 => { let m = vm.tr.emit(IR_MAX, FLT, a, b, 0); vm.tr.emit(IR_MIN, FLT, m, v[2][i], 0) }
+            5 => { let (j, l) = ((i + 1) % 3, (i + 2) % 3); let p = vm.rec_step(IR_MUL, v[0][j], v[1][l]); let q = vm.rec_step(IR_MUL, v[0][l], v[1][j]); vm.rec_step(IR_SUB, p, q) }
+            8 => if whole { b } else { let d = vm.rec_step(IR_SUB, b, a); let m = vm.rec_step(IR_MUL, d, k); vm.rec_step(IR_ADD, a, m) },
+            10 | 11 => { let m = a; for j in 1..vecs { m = vm.tr.emit(if op == 10 { IR_MAX } else { IR_MIN }, FLT, m, v[j][i], 0) }; m }
+            12 => vm.rec_step(IR_MUL, a, k),
+            _ => {
+                let zero = vm.tr.k(Value.float(0.0))
+                let s = sign_of(x[0][i])
+                vm.rec_cmp(IR_GT, a, zero, s > 0.0)
+                if s <= 0.0 { vm.rec_cmp(IR_LT, a, zero, s < 0.0) }
+                vm.tr.k(Value.float(s.to_f64()))
+            }
+        }
+    }
+    vm.rec_new_vec(r[0], r[1], r[2])
+}

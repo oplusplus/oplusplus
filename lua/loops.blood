@@ -23,7 +23,8 @@ pub struct Done { pub ir: Vec<Ins>, pub snaps: Vec<Snap>, pub at: Vec<u8>, pub h
 
 /// The values that `x` needs. An element or a node is no value: what uses it needs where the list or the nodes are.
 fn Trace.reads(t: Trace, x: Ins) -> [u32; 4] {
-    if x.op == IR_BACK { return [0; 4] }
+    if x.op == IR_BACK || x.op == IR_PAIR { return [0; 4] }
+    if x.op == IR_VNEW || x.op == IR_VBOX { return [x.a, t.ir[x.b].a, t.ir[x.b].b, 0] }
     let rs: [u32; 4] = [x.a, if x.op == IR_NODE || x.op == IR_CAP { 0 } else { x.b }, 0, 0]
     if x.op != IR_LOAD && x.op != IR_STORE && x.op != IR_THERE { return rs }
     let y = t.ir[x.a]
@@ -826,7 +827,7 @@ fn parts(ir: Vec<Ins>, snaps: Vec<Snap>, snap: u32) -> Vec<u32> {
         let x = ir[r]
         let has: Vec<u32> = []
         if x.op == IR_CNEW { has.push(x.a) }
-        else if x.op == IR_SNEW { has.push(x.a); has.push(ir[x.b].a); has.push(ir[x.b].b) }
+        else if x.op == IR_SNEW || x.op == IR_VNEW { has.push(x.a); has.push(ir[x.b].a); has.push(ir[x.b].b) }
         else { for i in r + 1..snaps[snap].at { let y = ir[i]; if y.op == IR_STORE && ir[y.a].op == IR_NEWKEY && ir[y.a].a == r { has.push(y.b) } } }
         for h in has {
             let to_make = unmade(ir[h].op)
@@ -836,7 +837,7 @@ fn parts(ir: Vec<Ins>, snaps: Vec<Snap>, snap: u32) -> Vec<u32> {
     }
     all
 }
-fn unmade(op: u8) -> bool { op == IR_NEW || op == IR_SNEW || op == IR_CNEW }
+fn unmade(op: u8) -> bool { op == IR_VNEW || op == IR_NEW || op == IR_SNEW || op == IR_CNEW }
 /// `r` of loop `t`, which has to be made for the way out at `limit`, once more for the code after it, or one of its `parts`.
 fn Vm.again(mut vm: Vm, t: u64, limit: u32, r: u32, parts: Vec<u32>, mut made: Vec<(u32, u32)>) -> u32 {
     for (was, is) in made { if was == r { return is } }
@@ -850,6 +851,13 @@ fn Vm.again(mut vm: Vm, t: u64, limit: u32, r: u32, parts: Vec<u32>, mut made: V
     } else if x.op == IR_CNEW {
         let v = vm.again(t, limit, x.a, parts, mut made)
         c = vm.tr.raw(IR_CNEW, UDATA, v, 0, x.k)
+    } else if x.op == IR_VNEW {
+        let two = vm.traces[t].ir[x.b]
+        let p = vm.again(t, limit, x.a, parts, mut made)
+        let q = vm.again(t, limit, two.a, parts, mut made)
+        let r = vm.again(t, limit, two.b, parts, mut made)
+        let y = vm.tr.emit(IR_PAIR, 0, q, r, 0)
+        c = vm.tr.raw(IR_VNEW, UDATA, p, y, x.k)
     } else if x.op == IR_SNEW {
         let span = vm.traces[t].ir[x.b]
         let s = vm.again(t, limit, x.a, parts, mut made)
@@ -873,7 +881,7 @@ fn Vm.again(mut vm: Vm, t: u64, limit: u32, r: u32, parts: Vec<u32>, mut made: V
 }
 /// Whether something has to be made for snapshot `snap`.
 fn makes(ir: Vec<Ins>, snaps: Vec<Snap>, snap: u32) -> bool {
-    for i in 0..snaps[snap].slots.len() { let op = ir[snaps[snap].slots[i].1].op; if op == IR_NEW || op == IR_SNEW || op == IR_CNEW { return true } }
+    for i in 0..snaps[snap].slots.len() { let op = ir[snaps[snap].slots[i].1].op; if unmade(op) { return true } }
     false
 }
 fn simple(ir: Vec<Ins>, snaps: Vec<Snap>, snap: u32) -> bool {
@@ -900,6 +908,16 @@ fn Vm.trace_value(mut vm: Vm, id: u64, r: u32, limit: u32, mut made: Vec<(u32, u
         // In two variables it is one object.
         for k in 0..made.len() { if made[k].0 == r { return Value.obj(UDATA, made[k].1) } }
         let v = vm.new_udata(UD_CDATA, vm.trace_value(id, x.a, limit, mut made).bits, x.k.to_u32())
+        made.push((r, v.bits.to_u32()))
+        return v
+    }
+    if x.op == IR_VNEW {
+        for k in 0..made.len() { if made[k].0 == r { return Value.obj(UDATA, made[k].1) } }
+        let y = vm.traces[id].ir[x.b]
+        let p = [0.0f32; 3]
+        let from: [u32; 3] = [x.a, y.a, y.b]
+        for k in 0..3 { p[k] = std.f64.from_bits(vm.trace_value(id, from[k], limit, mut made).bits).to_f32() }
+        let v = vm.new_vec(p[0], p[1], p[2])
         made.push((r, v.bits.to_u32()))
         return v
     }
@@ -963,7 +981,7 @@ pub fn Vm.trace_exit(mut vm: Vm, n: u64) needs { Native } {
     let base = vm.x.frames[fi].base.to_u64()
     let made: Vec<(u32, u32)> = []
     let limit = vm.traces[id].snaps[snap].at
-    if vm.traces[id].ir[limit].op == IR_BOX { vm.more_boxes() }
+    if vm.traces[id].ir[limit].op == IR_BOX || vm.traces[id].ir[limit].op == IR_VBOX { vm.more_boxes() }
     // The interpreter goes on with `vm.real`, which may ask for larger ones by now, and would never get more of these.
     if vm.traces[id].ir[limit].op == IR_MAKE { let k = vm.traces[id].ir[limit].k; vm.t.refill(k >> 8 & 0xffffff, k & 255) }
     let calls = vm.traces[id].snaps[snap].levels.len()
@@ -972,7 +990,7 @@ pub fn Vm.trace_exit(mut vm: Vm, n: u64) needs { Native } {
     let slots = std.mem.replace(mut vm.traces[id].snaps[snap].slots, [])
     for (slot, r) in slots {
         let x = vm.traces[id].ir[r]
-        let plain = x.op != IR_K && x.op != IR_BACK && x.op != IR_CNEW && x.op != IR_SNEW && x.op != IR_NEW
+        let plain = x.op != IR_K && x.op != IR_BACK && !unmade(x.op)
         let v = if x.op == IR_K { Value { tag: x.t.to_u32(), bits: x.k } } else if plain {
             Value { tag: x.t.to_u32(), bits: vm.left_in(id, r) }
         } else { vm.trace_value(id, r, limit, mut made) }

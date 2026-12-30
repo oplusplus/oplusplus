@@ -908,7 +908,8 @@ pub fn Vm.machine(mut vm: Vm, at: u64, from: u64) -> u32 needs { Sys } fails { T
 /// The same, and a collection if one is due: where a loop makes C data nothing else may look.
 fn Vm.left_loop(mut vm: Vm) -> u32 needs { Sys } fails { Throw } {
     let out = vm.area[0] - 1
-    let boxes = out >> 40 == 0 && vm.traces[out >> 16].ir[vm.traces[out >> 16].snaps[out & 0xffff].at].op == IR_BOX
+    let last = if out >> 40 == 0 { vm.traces[out >> 16].ir[vm.traces[out >> 16].snaps[out & 0xffff].at].op } else { 0u8 }
+    let boxes = last == IR_BOX || last == IR_VBOX
     let how = vm.machine_event()
     vm.widen()
     if boxes && how == 0 && vm.t.fresh > vm.t.limit { vm.collect_at(vm.scratch())? }
