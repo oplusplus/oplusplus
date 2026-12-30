@@ -226,7 +226,7 @@ pub fn Vm.os(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw } 
     match op {
         0 => {
             // Luau counts the time that went by.
-            if vm.mode.luau { return vm.ret(a, Value.float(std.perf.now_ns().to_f64() / 1e9)) }
+            if vm.mode.luau && !(std.os.target() is .Wasm) { return vm.ret(a, Value.float(std.perf.now_ns().to_f64() / 1e9)) }
             // Without FFI there is only the time since the start.
             let us = Native.clock()
             vm.ret(a, Value.float(if us < 0 { (std.perf.now_ns() - vm.lib.started).to_f64() / 1e9 } else { us.to_f64() / 1e6 }))

@@ -211,8 +211,9 @@ fn Vm.luau_random(mut vm: Vm) -> u64 {
     let r = old >> 59
     (x >> r | x << (32 - r) % 32) & 0xffffffff
 }
+/// `math.randomseed` of Luau.
 @overflow(wrap)
-fn Vm.luau_seed(mut vm: Vm, seed: u64) {
+pub fn Vm.luau_seed(mut vm: Vm, seed: u64) {
     vm.rng[0] = 0
     let _ = vm.luau_random()
     vm.rng[0] += seed

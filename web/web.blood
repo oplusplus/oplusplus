@@ -135,6 +135,8 @@ pub fn opp_run(source: [u8], how: u32, name: [u8]) -> i32 {
         let words = std.text.split(std.text.from_utf8_lossy(name), "\0")
         let ok = try {
             vm.use_mode(if how & 3 == 1 { opp.LUA51 } else if how & 3 == 2 { opp.LUAJIT } else if how & 3 == 3 { opp.LUAU } else { opp.LUA55 })?
+            // The engine's own start for this is a clock that does not exist here.
+            if vm.mode.luau { vm.luau_seed((Page.page_wall_ms() * 1000.0).to_u64()) }
             let text = std.bytes.Bytes.with_capacity(source.len())
             text.push_bytes(source)
             let name = if words[0] == "" { "=playground" } else { words[0].clone() }
