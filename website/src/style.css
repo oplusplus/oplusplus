@@ -57,13 +57,13 @@ small { display:block; margin-top:18px }
 .terminal { min-width:0; background:#111; border:1px solid var(--line); border-radius:6px }
 .tabs { border-bottom:1px solid var(--line); gap:24px; padding:0 22px; font-size:14px }
 .tabs button { padding:13px 0 }
+.tabs select { font:inherit; color:inherit; background:#111; border:1px solid var(--line); border-radius:5px; padding:5px 8px; margin-left:auto }
 [aria-pressed=true] { box-shadow:0 1px var(--accent); color:var(--accent) }
 #copy { margin-left:auto }
 .sample { padding:22px; font-size:15px }
 .sample p { margin:0 0 15px }
 pre { white-space:pre-wrap; overflow-wrap:anywhere }
 code,pre { font:inherit }
-#share { margin-left:auto }
 #run { color:var(--accent) }
 .play { border-top:1px solid var(--line); padding:64px 0 74px }
 .play>p { color:#bcbcbc; margin:21px 0 28px; line-height:1.75; max-width:75ch }
@@ -82,6 +82,7 @@ code,pre { font:inherit }
   .full .tabs { flex-direction:column; align-items:stretch; gap:0; padding:12px 0; border:0; border-right:1px solid var(--line) }
   .full .tabs button { margin:0; padding:9px 22px; text-align:left }
   .full .tabs [aria-pressed=true] { box-shadow:inset 2px 0 var(--accent) }
+  .full .tabs select { order:-1; margin:0 16px 12px; padding:8px }
   .full #share { order:-1; margin:-6px 16px 12px; padding:8px; text-align:center; border:1px solid var(--line); border-radius:5px }
   .full #run { order:-2; background:var(--red); color:white; margin:4px 16px 14px; padding:9px; text-align:center; border-radius:5px }
   .full #run:hover { background:#f22a43 }

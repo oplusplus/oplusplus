@@ -74,6 +74,10 @@ int main(void) {
 
   uint64_t O = opp_open(); /* Lua 5.1 mode is for one state */
   assert(opp_lua51(O) == 0 && opp_eval(O, S("return unpack({_VERSION, 4 / 2 .. ''})"), S("=t")) == 2 && text_is(O, 1, "Lua 5.1") && text_is(O, 2, "2"));
+  uint64_t U = opp_open(); /* and so is Luau mode, also for functions from here */
+  assert(opp_luau(U) == 0 && opp_push_function(U, add, (uint64_t)&bias) == 0 && opp_set_global(U, S("add")) == 0);
+  assert(opp_eval(U, S("local n: number = add(1, 2) n += 1 return _VERSION, `{n}`, vector.one"), S("=t")) == 3 && text_is(U, 1, "Luau") && text_is(U, 2, "104"));
+  assert(opp_eval(U, S("continue = 1 error('no')"), S("=t")) == -1 && opp_close(U) == 0);
   assert(opp_close(O) == 0 && opp_eval(L, S("return 4 / 2 .. ''"), S("=t")) == 1 && text_is(L, -1, "2.0")); opp_pop(L, 1);
 
   uint64_t M = opp_open(); /* states are independent */

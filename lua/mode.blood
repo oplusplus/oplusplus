@@ -126,6 +126,7 @@ fn Vm.load_ready(mut vm: Vm, code: [u8], source: str, name: str) -> Value needs 
 }
 pub fn Vm.use_lua51(mut vm: Vm) needs { Sys } fails { Throw } { vm.use_mode(LUA51)? }
 pub fn Vm.use_luajit(mut vm: Vm) needs { Sys } fails { Throw } { vm.use_mode(LUAJIT)? }
+pub fn Vm.use_luau(mut vm: Vm) needs { Sys } fails { Throw } { vm.use_mode(LUAU)? }
 
 priv const BIT: str = "tobit bnot band bor bxor lshift rshift arshift rol ror bswap tohex"
 

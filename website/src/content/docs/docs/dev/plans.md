@@ -21,7 +21,7 @@ This section is for people who work on O++, or want to know why it is the way it
 
 ## Ideas
 
-- **Luau and Kahlua modes**, on top of the Lua 5.1 rules, as LuaJIT mode is. Luau adds a lot of syntax, such as types, `continue` and `+=`. Kahlua is a smaller Lua 5.1, but its programs mostly need [Java objects](/docs/dev/jvm/).
+- **A Kahlua mode**, on top of the Lua 5.1 rules, as LuaJIT and [Luau](/docs/guides/luau/) mode are. Kahlua is a smaller Lua 5.1, but its programs mostly need [Java objects](/docs/dev/jvm/).
 - A shorter way for `x % 1.5` and other divisors that are written in the program.
 - Reading source files in pieces, so that loading a large file needs less memory for a moment.
 
@@ -32,7 +32,7 @@ This section is for people who work on O++, or want to know why it is the way it
 
 ## Language modes
 
-Lua 5.5, Lua 5.1 and LuaJIT share one engine. `lua/mode.blood` has a `Mode` for each: a short list of the rules in which they differ, which the parser, the library and the machine code ask for. Library functions that only some modes have are in Lua, in the same file. A new version of Lua would get its own `Mode` there.
+Lua 5.5, Lua 5.1, LuaJIT and Luau share one engine. `lua/mode.blood` has a `Mode` for each: a short list of the rules in which they differ, which the parser, the library and the machine code ask for. Library functions that only some modes have are in Lua, in the same file, and Luau's in `lua/lib_luau.blood`. A new version of Lua would get its own `Mode` there.
 
 ## Working on the code
 
