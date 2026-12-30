@@ -407,14 +407,29 @@ pub fn Comp.deeper(mut c: Comp, what: str) fails { Refused } {
 /// The statements of a block. After the last one there may be one `;`, as after each other.
 pub fn Comp.stats(mut c: Comp) fails { Refused } {
     let depth = c.depth
-    while !c.block_follow(true) {
-        c.deeper("block")?
-        let last = c.stat()?
-        c.depth = depth
-        c.f.free = c.vars_top()
-        if c.t.t == 59 { c.next()? }
-        if last { break }
+    let from = c.opens.len()
+    loop {
+        let last = c.block_follow(true)
+        if !last {
+            c.deeper("block")?
+            if c.t.t == TK_DO { c.opens.push(c.here()); c.next()?; c.enter_block(0); continue }
+            last = c.stat()?
+            c.after_stat(depth + (c.opens.len() - from).to_u32())?
+        }
+        if !last { continue }
+        if c.opens.len() == from { return }
+        // The innermost `do` block has been read.
+        c.leave_block()?
+        let open = c.opens[c.opens.len() - 1]
+        c.opens.truncate(c.opens.len() - 1)
+        c.ends(TK_END, open)?
+        c.after_stat(depth + (c.opens.len() - from).to_u32())?
     }
+}
+priv fn Comp.after_stat(mut c: Comp, depth: u32) fails { Refused } {
+    c.depth = depth
+    c.f.free = c.vars_top()
+    if c.t.t == 59 { c.next()? }
 }
 
 /// Reads a statement; whether it has to be the last one in its block.
@@ -424,7 +439,6 @@ priv fn Comp.stat(mut c: Comp) -> bool fails { Refused } {
     match c.t.t {
         TK_IF => c.if_luau()?,
         TK_WHILE => c.while_luau()?,
-        TK_DO => { c.next()?; c.block()?; c.ends(TK_END, open)? }
         TK_FOR => c.for_stat(line)?,
         TK_REPEAT => c.repeat_luau()?,
         TK_FUNCTION => c.func_luau()?,
@@ -484,8 +498,8 @@ priv fn Comp.other_stat(mut c: Comp, open: Open) -> bool fails { Refused } {
         v = c.rest(v, open.line)?
     } else { v = c.chain()? }
     if v.k == V_CALL { let at = v.info.to_u64(); c.f.p.code[at] = set_c(c.f.p.code[at], 1) }
-    else if c.t.t == 61 || c.t.t == 44 { c.assignment(v)? }
-    else if !c.compound(v)? { fail c.bad(open.line, NO_STATEMENT) }
+    else if c.t.t == 61 || c.t.t == 44 { c.assignment(v, open.line)? }
+    else if !c.compound(v, open.line)? { fail c.bad(open.line, NO_STATEMENT) }
     false
 }
 priv const NO_STATEMENT: str = "Incomplete statement: expected assignment or a function call"
@@ -879,11 +893,14 @@ pub fn Comp.end_chunk(mut c: Comp) fails { Refused } {
 /// An operand, which may have a type: that leaves one value of a call.
 pub fn Comp.asserted(mut c: Comp) -> Exp fails { Refused } {
     let v = c.simple_luau()?
-    if c.t.t != TK_DBCOLON { return v }
+    c.typed(mut v)?
+    v
+}
+priv fn Comp.typed(mut c: Comp, mut v: Exp) fails { Refused } {
+    if c.t.t != TK_DBCOLON { return }
     c.next()?
     c.set_one(mut v)
     c.type_expr()?
-    v
 }
 
 priv fn Comp.simple_luau(mut c: Comp) -> Exp fails { Refused } {
@@ -932,13 +949,29 @@ priv fn Comp.goes_on(mut c: Comp) -> bool fails { Refused } {
 }
 /// A name or something in parentheses, with the fields and calls after it.
 pub fn Comp.chain(mut c: Comp) -> Exp fails { Refused } {
-    let open = c.here()
-    if open.t != 40 { let v = c.named_var(c.word("expression")?)?; return c.rest(v, open.line)? }
-    c.next()?
+    if c.t.t != 40 { let line = c.place.line; let v = c.named_var(c.word("expression")?)?; return c.rest(v, line)? }
+    let depth = c.depth
+    let from = c.opens.len()
+    loop {
+        c.opens.push(c.here())
+        c.next()?
+        if c.t.t != 40 { break }
+        // Each is an expression in the one before.
+        c.enter()?
+    }
     let v = c.expr()?
-    c.closes(41, open, if c.t.t == 61 { "; did you mean to use '{' when defining a table?" } else { "" })?
-    c.discharge_vars(mut v)
-    c.rest(v, open.line)?
+    loop {
+        let open = c.opens[c.opens.len() - 1]
+        c.opens.truncate(c.opens.len() - 1)
+        c.closes(41, open, if c.t.t == 61 { "; did you mean to use '{' when defining a table?" } else { "" })?
+        c.discharge_vars(mut v)
+        c.depth = depth + (c.opens.len() - from).to_u32()
+        v = c.rest(v, open.line)?
+        if c.opens.len() == from { return v }
+        // This was the first operand of what the next parentheses around it have.
+        c.typed(mut v)?
+        c.operators(mut v, 0)?
+    }
 }
 /// `line` is where it began.
 priv fn Comp.rest(mut c: Comp, v0: Exp, line: i64) -> Exp fails { Refused } {
@@ -993,16 +1026,20 @@ pub fn Comp.confused(mut c: Comp, limit: u8) fails { Refused } {
 /// `if a then b else c` as a value. The parts all end in the same register.
 priv fn Comp.if_expr(mut c: Comp) -> Exp fails { Refused } {
     let r = c.f.free
-    let done = c.if_part(r)?
     let depth = c.depth
-    let v = if c.t.t == TK_ELSEIF { c.deeper("expression")?; c.if_expr()? } else { c.wants(TK_ELSE, "if then else expression")?; c.expr()? }
+    let ends: Vec<i64> = []
+    loop {
+        ends.push(c.if_part(r)?)
+        if c.t.t != TK_ELSEIF { c.wants(TK_ELSE, "if then else expression")?; if c.t.t != TK_IF { break } }
+        c.deeper("expression")?
+    }
+    let v = c.expr()?
     c.depth = depth
     c.next_reg(mut v)?
-    c.patch_here(done)
+    for i in 0..ends.len() { c.patch_here(ends[ends.len() - 1 - i]) }
     v
 }
 /// The condition and the value after `then`; the jump behind what comes after `else`.
-@inline(never)
 priv fn Comp.if_part(mut c: Comp, r: i64) -> i64 fails { Refused } {
     c.next()?
     let no = NO_JUMP

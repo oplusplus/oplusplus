@@ -196,6 +196,8 @@ pub struct Comp {
     pub place: Place
     pub mark: Place
     pub braces: Vec<bool>
+    /// Parentheses and `do` blocks that are open, in Luau: they need no call each, as browsers have a small stack.
+    pub opens: Vec<Open>
     pub suspect: Open
     pub exports: Vec<u32>
     /// The name for the function that begins next, or 0.

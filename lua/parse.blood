@@ -45,7 +45,7 @@ priv fn compile_as(mut s: Strs, mut st: Store, mut src: std.bytes.Bytes, source:
         // Luau counts the levels of its own, and allows more.
         depth: if mode.luau { 0 } else { depth }
         env, brk, glb, mode, copies, again: false, no_colon: false, nav: -1
-        place: Place { from: 0, to: 0, line: 1, col: 1 }, mark: Place { from: 0, to: 0, line: 1, col: 1 }, braces: [], suspect: Open { t: 0, line: 0, col: 0 }
+        place: Place { from: 0, to: 0, line: 1, col: 1 }, mark: Place { from: 0, to: 0, line: 1, col: 1 }, braces: [], opens: [], suspect: Open { t: 0, line: 0, col: 0 }
         exports: [], naming: 0, export_type: false, returned: false, bol: 0, type_level: 0, quiet: NO_LEVEL, skipped: (0, 0), missed: 0, late: "", late_line: 0
     }
     let r = try c.main_func()
@@ -73,7 +73,7 @@ priv fn Comp.main_func(mut c: Comp) fails { Refused } {
     if !c.env_set { c.st.fix(main, 0, true) }
 }
 
-priv fn Comp.enter(mut c: Comp) fails { Refused } {
+pub fn Comp.enter(mut c: Comp) fails { Refused } {
     if c.mode.luau { return c.deeper("expression")? }
     c.depth += 1
     if c.depth > MAX_DEPTH { fail c.lex_error("C stack overflow", 0) }
@@ -863,9 +863,8 @@ priv fn Comp.sub_expr(mut c: Comp, limit: u8) -> Exp fails { Refused } {
     c.depth = depth
     v
 }
-/// The operators after an operand. A function of its own, as what nests should need little stack: browsers give 500 KB.
-@inline(never)
-priv fn Comp.operators(mut c: Comp, mut v: Exp, limit: u8) fails { Refused } {
+/// The operators after an operand.
+pub fn Comp.operators(mut c: Comp, mut v: Exp, limit: u8) fails { Refused } {
     loop {
         let (op, left, right) = c.operator()
         if op == B_NONE && c.mode.luau { c.confused(limit)? }
@@ -952,12 +951,13 @@ pub const CONTINUE: [u8] = b"(continue)"
 pub fn Comp.continue_here(mut c: Comp, last: bool) { if c.mode.jit() || c.mode.luau { let id = c.s.intern(CONTINUE); c.new_label(id, c.line, last) } }
 
 /// `v += e` and the like, if the token is such an operator with a `=` right after it.
-pub fn Comp.compound(mut c: Comp, v: Exp) -> bool fails { Refused } {
+/// `first_line` is where `v` begins.
+pub fn Comp.compound(mut c: Comp, v: Exp, first_line: i64) -> bool fails { Refused } {
     let (op, _, _) = c.operator()
     if c.mode.luau {
         op = c.compound_op()
         if op == B_NONE { return false }
-        if !v.is_var() { fail c.bad(c.last_line, "Assigned expression must be a variable or a field") }
+        if !v.is_var() { fail c.bad(first_line, "Assigned expression must be a variable or a field") }
     } else if !c.mode.jit() || !v.is_var() { return false }
     else if op == B_NE { if !c.t.v.is_nil() { return false }; op = BXOR }
     else if op == POW || op > B_CONCAT && op != B_SAR || c.cur() != 61 { return false }
@@ -977,16 +977,18 @@ pub fn Comp.compound(mut c: Comp, v: Exp) -> bool fails { Refused } {
     true
 }
 
-pub fn Comp.assignment(mut c: Comp, first: Exp) fails { Refused } {
+/// `first_line` is where `first` begins.
+pub fn Comp.assignment(mut c: Comp, first: Exp, first_line: i64) fails { Refused } {
+    let line = first_line
     let targets: Vec<Exp> = [first]
     let depth = c.depth
     loop {
         let last = targets[targets.len() - 1]
-        if !last.is_var() { fail if c.mode.luau { c.bad(c.last_line, "Assigned expression must be a variable or a field") } else { c.syntax("syntax error") } }
+        if !last.is_var() { fail if c.mode.luau { c.bad(line, "Assigned expression must be a variable or a field") } else { c.syntax("syntax error") } }
         c.check_writable(last)?
         if !c.accept(44)? { break }
         let none = NO_JUMP
-        if c.mode.luau { let n = targets.len() - 1; targets[n] = c.held(last)?; targets.push(c.chain()?); continue }
+        if c.mode.luau { let n = targets.len() - 1; targets[n] = c.held(last)?; line = c.place.line; targets.push(c.chain()?); continue }
         let v = c.primary(NO_NAV, mut none)?
         if !v.is_indexed() { c.check_conflict(mut targets, v)? }
         targets.push(v)
@@ -1418,7 +1420,7 @@ priv fn Comp.statement(mut c: Comp) fails { Refused } {
                 let skip = NO_JUMP
                 let v = c.primary(STATEMENT, mut skip)?
                 if c.t.t == 44 && skip != NO_JUMP { fail c.syntax("syntax error") }
-                if c.t.t == 61 || c.t.t == 44 { c.assignment(v)? } else if !c.compound(v)? {
+                if c.t.t == 61 || c.t.t == 44 { c.assignment(v, line)? } else if !c.compound(v, line)? {
                     if v.k != V_CALL { fail c.syntax("syntax error") }
                     let at = v.info.to_u64()
                     c.f.p.code[at] = set_c(c.f.p.code[at], 1)

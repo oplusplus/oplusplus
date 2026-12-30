@@ -571,6 +571,8 @@ priv fn Fun.one(mut o: Fun, s: Gen, i: u64) {
         }
         OP_TAILCALL => { o.w.get(o.vm); o.reg(a); o.w.k32(i_b(i).to_i64() - 1); o.w.k32(if i_k(i) { 1 } else { 0 }); o.steps(7); o.go_on() }
         OP_TFORPREP => {
+            // Something else than a function takes more.
+            if s.luau { o.tag(s, a); o.w.k32(FN.to_i64()); o.op(I_SUB); o.w.k32(1); o.op(I_GTU); o.leave() }
             o.tag(s, a + 3); o.w.k32(FALSE.to_i64()); o.op(I_GTU); o.leave()
             // What is to be closed is the fourth value, the control variable the third.
             o.w.get(o.base); o.w.mem(L64, (a.to_i64() + 3) * 16); o.w.set(o.x); o.tag(s, a + 3); o.w.set(o.q)

@@ -1,0 +1,10 @@
+s:1: Assigned expression must be a variable or a field
+s:3: Expected identifier when parsing expression, got '='
+s:3: Assigned expression must be a variable or a field
+s:1: Assigned expression must be a variable or a field
+
+s:3: Expected identifier when parsing expression, got '+='
+s:1: Assigned expression must be a variable or a field
+s:1: Assigned expression must be a variable or a field
+s:1: Assigned expression must be a variable or a field
+s:1: Assigned expression must be a variable or a field

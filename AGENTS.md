@@ -766,8 +766,9 @@ Started 2026-12-28. The interpreter, C modules, the FFI and callbacks work on AR
 - Not the same: the order of keys in the hash part (`basic` and `tables` of Luau's tests); a coroutine that gives back too many values is dead here and "suspended" there; `tonumber("nan(12)")`, and `tonumber("0b11", 2)`, where the C library decides;
   `pairs({}) == next`; and the words when a template gets longer than 1 GB.
 - **Run Luau's benchmarks after changes** (`out/goal/luau/bench.py`): they check their results. `string.format("%x", n)` was wrong from 2^31 on, and only they noticed.
-- Browsers give a worker 500 KB of stack, half of what Node has, and Luau takes 1,000 nested parentheses. So what nests in the parser has to need little: `Comp.operators` and `Comp.if_part` are functions of their own for that. Test in Chromium
-  before a push, not only in Node.
+- Browsers give a worker about 500 KB of stack, half of what Node has, and V8's optimized code for the parser took up to 800 KB for the 1,000 nested parentheses that Luau takes. So parentheses, `else if` chains and `do` blocks are read in
+  loops (`Comp.opens`). Whether such a test passes changes with what V8 has optimized: measure the stack with `--no-liftoff --no-wasm-lazy-compilation` and `--stack-size`. Still too much there: about 350 functions in each other.
+- Test in Chromium, and with the eager module, before a push: a loop over a table in a compiled function failed only in the latter.
 
 ## WebAssembly
 
