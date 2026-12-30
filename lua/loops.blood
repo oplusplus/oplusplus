@@ -21,6 +21,15 @@ priv const MAX_SIDE: i64 = 100
 pub const PARTS: u64 = 400
 pub struct Done { pub ir: Vec<Ins>, pub snaps: Vec<Snap>, pub at: Vec<u8>, pub head: u32, pub fails: u32, pub hits: u32, pub root: bool, pub code: u32, pub old: bool, pub past: bool, pub after: u32, pub deep: u8, pub protos: Vec<u32>, pub fixed: Vec<u32>, pub mixed: bool, pub turn: u32, pub trial: u32, pub counted: u64 }
 
+/// The table that store `x` may give another `__index`, so that its `SELF_INDEX` has to go, or 0. `ix` is the number of that string.
+fn marks(ir: Vec<Ins>, ix: u64, x: Ins) -> u32 {
+    let y = ir[x.a]
+    if x.op != IR_STORE || ix == 0 || (y.op != IR_NODE && y.op != IR_HERE) { return 0 }
+    let n = ir[y.a]
+    if y.op == IR_NODE { return if n.op == IR_NODES && y.k == ix { n.a } else { 0 } }
+    if n.op != IR_FIND || n.k != STR.to_u64() || (ir[n.b].op == IR_K && ir[n.b].k != ix) { return 0 }
+    n.a
+}
 /// The values that `x` needs. An element or a node is no value: what uses it needs where the list or the nodes are.
 fn Trace.reads(t: Trace, x: Ins) -> [u32; 4] {
     if x.op == IR_BACK || x.op == IR_PAIR { return [0; 4] }
@@ -29,7 +38,7 @@ fn Trace.reads(t: Trace, x: Ins) -> [u32; 4] {
     if x.op != IR_LOAD && x.op != IR_STORE && x.op != IR_THERE { return rs }
     let y = t.ir[x.a]
     if y.op == IR_NODE || y.op == IR_ELEM || y.op == IR_HERE { rs[2] = y.a }
-    if y.op == IR_ELEM { rs[3] = y.b }
+    if y.op == IR_ELEM { rs[3] = y.b } else { rs[3] = marks(t.ir, t.ix, x) }
     rs
 }
 
@@ -681,6 +690,7 @@ fn Vm.redo_loop(mut vm: Vm, fi: u64, head: u32) needs { Native } {
 }
 fn Vm.trace_new(mut vm: Vm, pc: u64, fi: u64) {
     vm.tr = Trace.new()
+    vm.tr.ix = vm.t.ix.to_u64()
     if vm.t.packed { vm.tr.unit = 8 }
     vm.tr.ir.push(Ins { op: IR_NONE, t: 0, a: 0, b: 0, k: 0, snap: NONE })
     vm.tr.on = true

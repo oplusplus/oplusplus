@@ -1584,19 +1584,8 @@ fn Out.one(mut o: Out, i: u64) {
             o.j.stwi(RCX, 8, y.t.to_i64())
         }
         IR_STORE if o.ir[x.a].op == IR_NODE || o.ir[x.a].op == IR_HERE => {
-            let t = o.ir[x.a]
-            let tab: u32 = 0
-            let key: u64 = 0
-            if t.op == IR_NODE {
-                key = t.k
-                let n = o.ir[t.a]
-                if n.op == IR_NODES { tab = n.a }
-            } else if o.ir[t.a].op == IR_FIND {
-                let f = o.ir[t.a]
-                tab = f.a
-                if f.k == STR.to_u64() && o.ir[f.b].op == IR_K { key = o.ir[f.b].k } else if f.k != STR.to_u64() { key = 1 }
-            }
-            if tab != 0 && (key == o.ix || key == 0) && o.ix != 0 {
+            let tab = marks(o.ir, o.ix, x)
+            if tab != 0 {
                 let a = o.gpr(tab, RDX)
                 if a != RDX { o.j.mov(RDX, a) }
                 o.j.table(RDX)
