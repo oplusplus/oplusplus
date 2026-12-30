@@ -701,6 +701,10 @@ Lost objects, from 0.3 to 0.6 (found by a review, fixed on 29 December 2026): `t
 and they were freed. **Whatever moves elements within a table has to call `Tabs.changed` first**, in compiled code `Gen.wrote`. The stress build (`GC_PIECE` = 8) finds this at once, but no test took objects from the front of a list.
 A test that also inserts hides it, as that marks the list as changed. `table.sort` lost objects too: its working table did not have its length while `__index` still gave the values. What holds a value while Lua code runs has to be where the collector looks (`tests/hold.lua`). The top bit of `Table.absent` says that there is no `__tostring`, for compiled `tostring` and `%s`.
 
+`life` and `3d-cube` of Luau's benchmarks were 9% slower in 0.7 than in 0.6.2 (2026-12-30, branch `slower55`), in 5.5 mode and partly with `--luajit`: with room for 4,000 instead of 2,000 instructions, one recording that went round a `while` loop
+inside a called function until it was full cost 20M cycles, as each instruction looks through those before it. Now one that goes back within a function (`Trace.again`) stops at 2,000 as before; straight code still has 4,000 (sha3, blake2b, `tests/crowded.lua`).
+The work on Luau was only compared on the 81 programs and the 29 benchmarks, which did not show it: compare the 61 benchmarks of the website in 5.5 mode as well after any change to the compilers.
+
 **How to measure small gains**: a new binary alone can move the average of the 81 programs by 0.006 and one program by 5%. An identical copy gives the same average to 0.001. So compare with
 the same code that has the change turned off by one condition, not with the build before.
 

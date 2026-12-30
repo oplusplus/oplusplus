@@ -246,6 +246,8 @@ pub struct Trace {
     pub spread: bool
     /// It began inside functions that the loop has called.
     pub nested: bool
+    /// It went back to an earlier instruction of a function, so it may be going round a loop inside for long.
+    pub again: bool
     /// How many instructions it had before anything was recorded: 1, and what it began with, see `Vm.trace_side`.
     pub first: u64
     /// The slots with what the loop before it has not made, and that.
@@ -265,7 +267,7 @@ pub struct Trace {
     pub asks: (u32, u32)
 }
 
-pub fn Trace.new() -> Trace { Trace { on: false, head: 0, base: 0, depth: 0, ir: [], last: [], prev: [], snaps: [], now: [], levels: [], pc: 0, open: 0, wait: 0, want: 0, spread: false, why: "", loop_at: 0, from: 0, own: true, protos: [], inner: [], sure: [], ahead: (0, 0), floats: [], need: [], lost: NONE.to_u64(), old: false, mixed: false, nested: false, first: 1, brought: [], rounds: [], choice: 0, fixed: [], unit: 16, index: [], bounds: [], big: false, ask: VNIL, asks: (0, 0) } }
+pub fn Trace.new() -> Trace { Trace { on: false, head: 0, base: 0, depth: 0, ir: [], last: [], prev: [], snaps: [], now: [], levels: [], pc: 0, open: 0, wait: 0, want: 0, spread: false, why: "", loop_at: 0, from: 0, own: true, protos: [], inner: [], sure: [], ahead: (0, 0), floats: [], need: [], lost: NONE.to_u64(), old: false, mixed: false, nested: false, again: false, first: 1, brought: [], rounds: [], choice: 0, fixed: [], unit: 16, index: [], bounds: [], big: false, ask: VNIL, asks: (0, 0) } }
 
 priv fn guards(op: u8) -> bool { op == IR_MAKE || op == IR_BOX || op == IR_VBOX || op == IR_FROM || op == IR_POP || op == IR_QUIET || op == IR_GONE || op == IR_CDATA || op == IR_TRUNC || op == IR_TOBIT || op == IR_CHR || op == IR_FITS || op == IR_SLOT || (op >= IR_LT && op <= IR_META) || op == IR_LOAD || op == IR_UP || op == IR_PROTO || op == IR_UPIS || op == IR_UPAT || op == IR_LOOP || op == IR_LINK || op == IR_PUSH || op == IR_CAP || op == IR_BOUND || op == IR_AMONG || op == IR_OFS || op == IR_THERE || op == IR_NODES || op == IR_WITHIN || op == IR_BASE || op == IR_DEPTH || op == IR_ROOM || op == IR_LEN || op == IR_SETUP || op == IR_FLOOR || op == IR_CEIL || op == IR_FIND || (op >= IR_STEP && op <= IR_KEY) }
 
@@ -284,7 +286,7 @@ fn Trace.raw(mut t: Trace, op: u8, ty: u32, a: u32, b: u32, k: u64) -> u32 {
     t.prev.push(t.last[op])
     t.last[op] = t.ir.len().to_u32()
     t.ir.push(Ins { op, t: ty.to_u8(), a, b, k, snap })
-    if t.ir.len() > 4000 { t.stop("too long") }
+    if t.ir.len() > (if t.again { 2000 } else { 4000 }) { t.stop("too long") }
     (t.ir.len() - 1).to_u32()
 }
 
@@ -1106,6 +1108,10 @@ pub fn Vm.record(mut vm: Vm, fi: u64) needs { Native } {
             if !short { vm.tr.stop("a loop inside"); return }
         }
         if pc.to_u32() == vm.tr.head { if vm.tr.nested { vm.tr.stop("around") } else { vm.tr.close() }; return }
+    }
+    if !vm.tr.again && pc < vm.tr.pc.to_u64() {
+        let h = vm.hot[vm.clos[f.cl].proto]
+        vm.tr.again = vm.tr.pc >= h.code && vm.tr.pc < h.code + h.ncode && vm.tr.ir.len() > vm.tr.first
     }
     vm.tr.pc = pc.to_u32()
     let i = vm.code[pc]
