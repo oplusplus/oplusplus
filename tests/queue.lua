@@ -23,3 +23,19 @@ for _, mix in ipairs { false, true } do
   print(good(check(300, 3000, any, mix)))
 end
 print(good(check(60000, 40000, first)))
+-- `table.move` into lists that the collector has already seen, from lists that nothing else has.
+local move = table.move
+if move then
+  local keep, lost = {}, 0
+  for i = 1, 40 do keep[i] = {} for k = 1, 16 do keep[i][k] = { 0 } end end
+  for round = 1, 20000 do
+    local new = {}
+    for k = 1, 8 do new[k] = { round + k } end
+    local at, to = keep[round % 40 + 1], round % 9 + 1
+    move(new, 1, 8, to, at)
+    new = nil
+    local old = keep[(round * 7) % 40 + 1]
+    for k = 1, 16 do if type(old[k]) ~= "table" or type(old[k][1]) ~= "number" or #old[k] ~= 1 then lost = lost + 1 end end
+  end
+  assert(lost == 0, lost)
+end

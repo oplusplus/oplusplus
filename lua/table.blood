@@ -140,7 +140,17 @@ priv fn Table.take(mut t: Table, k: u64) -> Value {
 }
 
 /// Makes `n` array slots, for `put`.
-pub fn Table.widen_to(mut t: Table, n: u64) { while t.slots() < n { t.add(VNIL) } }
+pub fn Table.widen_to(mut t: Table, n: u64) { t.fill(n, VNIL) }
+/// Makes `n` array slots, the new ones with `v` in them.
+pub fn Table.fill(mut t: Table, n: u64, v: Value) {
+    if t.bits & T_PACKED != 0 && n > t.slots() + 2 {
+        if t.bits & T_ODD != 0 { t.add(v) }
+        let w = v.pack()
+        for _i in t.arr.len()..n / 2 { t.arr.push(Cell { a: w, b: w }) }
+        if v.tag != NIL { t.n = t.slots().to_u32() }
+    }
+    while t.slots() < n { t.add(v) }
+}
 
 /// Changes over to packed cells.
 pub fn Table.repack(mut t: Table) {
@@ -281,6 +291,45 @@ pub fn Tabs.whole(mut t: Tabs, id: u64, n: u64) {
     t.reserve(id, n, 0)
     t.packed = spare
     t.v[id].widen_to(n)
+}
+
+/// Copies `n` elements from place `from` on in the list of table `src` to place `to` on in that of `dst`, counted from 0. False if they
+/// are not all there or not all fit in: then nothing has changed.
+pub fn Tabs.copy_list(mut t: Tabs, mut g: Gc, src: u64, dst: u64, from: u64, n: u64, to: u64) -> bool {
+    let (have, size, packed) = (t.v[src].slots(), t.v[dst].slots(), t.v[src].bits & T_PACKED != 0)
+    if src == dst || n == 0 || n > have || from > have - n || to > size || n > 1 << 26 || packed != (t.v[dst].bits & T_PACKED != 0) { return false }
+    // Those that are new have to fit in, and must not end up before keys of the hash part.
+    let end = to + n
+    if end > size {
+        if t.v[dst].nodes.len() > 0 { return false }
+        if size == 0 { t.reserve(dst, end, 0) }
+        if end > t.v[dst].room() { return false }
+    }
+    if packed {
+        for i in from..from + n { let c = t.v[src].arr[i / 2]; if (if i & 1 == 0 { c.a } else { c.b }) == ~0 { return false } }
+    } else {
+        for i in from..from + n { if t.v[src].arr[i].b & 0xffffffff == 0 { return false } }
+    }
+    t.changed(mut g, dst)
+    t.v[dst].widen_to(end)
+    // Out of the table for so long, as both are in one list.
+    let to_arr = std.mem.replace(mut t.v[dst].arr, [])
+    if !packed { for i in 0..n { to_arr[to + i] = t.v[src].arr[from + i] } }
+    else if (from ^ to) & 1 == 0 {
+        let i: u64 = 0
+        if from & 1 != 0 { to_arr[to / 2].b = t.v[src].arr[from / 2].b; i = 1 }
+        while i + 1 < n { to_arr[(to + i) / 2] = t.v[src].arr[(from + i) / 2]; i += 2 }
+        if i < n { to_arr[(to + i) / 2].a = t.v[src].arr[(from + i) / 2].a }
+    } else {
+        for i in 0..n {
+            let c = t.v[src].arr[(from + i) / 2]
+            let w = if (from + i) & 1 == 0 { c.a } else { c.b }
+            if (to + i) & 1 == 0 { to_arr[(to + i) / 2].a = w } else { to_arr[(to + i) / 2].b = w }
+        }
+    }
+    t.v[dst].arr = move to_arr
+    if end > t.v[dst].n.to_u64() { t.v[dst].n = end.to_u32() }
+    true
 }
 
 /// More free tables with room for `na` and `nh`, as `reserve` has it, once none are left: machine code makes

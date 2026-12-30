@@ -549,6 +549,7 @@ fn Vm.t_move(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
         if t > most - n + 1 { fail vm.arg_error(4, "destination wrap around") }
         if vm.mode.luau { vm.l_move(src.bits, dst.bits, f, n, t)?; return vm.ret(a, dst) }
         if t > e || t <= f || (ti != 1 && !vm.is_equal(src, dst)?) {
+            if f > 0 && t > 0 && vm.plain(src) && vm.plain(dst) && vm.t.copy_list(mut vm.gc, src.bits, dst.bits, f.to_u64() - 1, n.to_u64(), t.to_u64() - 1) { return vm.ret(a, dst) }
             for u in 0..n.to_u64() {
                 let i = u.to_i64()
                 let v = vm.seq_get(src, f + i)?
