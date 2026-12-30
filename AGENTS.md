@@ -789,7 +789,8 @@ Started 2026-12-28. The interpreter, C modules, the FFI and callbacks work on AR
 - Speed (2026-12-30): what left compiled functions most often, counted over Luau's 70 benchmarks, showed what to do. Luau's own `assert` was unknown to both compilers, as it has another number than the others' (qoi 4.2x, stinky-richards 1.9x);
   `setmetatable` as an argument or a result left each time in all modes, as it was not in `single` (chess 1.13x, cdx 1.10x), and `math.noise` was only in loops (voxelgen 1.19x). `table.move` and `table.create` go through whole cells now, in all
   modes that have them (`Tabs.copy_list`, `Table.fill`; vibechess 1.44x). A hash part that gets keys one by one begins with 4 nodes, not 1 (sat 1.15x, the 81 programs 1.006x): but not for numbers up to 64, which would then never move into
-  the list (lua-lru lost 6%). classic goes down by 18% with that, and up by 20% if its two branches are swapped.
+  the list (lua-lru lost 6%). classic is 18% slower with that, but not because of it: the loop in `Object:is` is recorded once or three times,
+  by which object comes when its counter runs out, before and after. With 0 to 88 calls of `is` more before its main loop, the build from before is in the slow state in 16 of 32 cases, the new one in 5, and 1.11x as fast on average.
   Left: a fifth of compiler-physics, sat and typeset is compiling in runs of 0.2 s, without one cause; functions that make closures (air), and coroutines (sieve).
 - A wrong result in all versions up to 0.6.2, in 5.5 mode, that `changes` found: `n >= n - 0.0` with `n` = `math.maxinteger` was compared after rounding in loops, and the recorder rounded too (`Vm.num_less`), so it noted the opposite of what
   the program did, and the loop was wrong for small numbers as well. Now such loops leave above 2^53 (`Trace.exact`; `tests/rounded.lua`). Whatever the recorder works out by itself has to be what the interpreter does.
