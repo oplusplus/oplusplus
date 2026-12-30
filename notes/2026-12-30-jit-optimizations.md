@@ -4,10 +4,11 @@
 
 This pass continued work toward the goal in `GOAL.md`: reach at least 1.00× LuaJIT
 on every published benchmark on x86-64 and ARM64 while preserving deterministic
-output and Lua semantics. The starting point was the `goal-rt28` snapshot, with
-all changes still uncommitted. The final candidate after review fixes is
-`out/goal-fix30` (the earlier `out/goal-final29` had three confirmed
-wrong-result bugs).
+output and Lua semantics. The starting point was the `goal-rt28` snapshot. The
+candidate after review fixes was `out/goal-fix30` (the earlier `out/goal-final29`
+had three confirmed wrong-result bugs). That one still **wrote to wrong memory**:
+see "Memory bug found after the review". `a40aa84` fixes it, and `16132cb` merged
+everything into `main`.
 
 ## What changed and why
 
@@ -59,7 +60,8 @@ wrong-result bugs).
     key.
   - Invalidation was added to interpreter table updates, replacements, clears,
     weak-table clearing, compiled `Gen.set_field`, the shared variable-key
-    `g.place` store helper, and trace `IR_STORE` paths.
+    `g.place` store helper, and trace `IR_STORE` paths. The last of these
+    wrote to a wrong address until `a40aa84`.
   - The cache is disabled for Wasm builds to avoid having to update every Web
     backend store path; it remains correct because those paths never set the
     bit.
@@ -101,7 +103,34 @@ wrong-result bugs).
   - Removed an unused experimental `lea_idx_disp` helper and updated the GC
     pause comment to the retained 2× rule.
 
+## Memory bug found after the review
+
+Present in `out/goal-ix28`, `goal-final29`, `goal-fix30` and commit `22d82b6`; fixed
+in `a40aa84`. No release had it.
+
+- **What happened:** a loop that stores through a changing text key, such as
+  `t["k" .. i % 50] = i`, wrote to unrelated memory. It crashed, never ended, or
+  changed data: one program printed `4rue`, as clearing bit 0x40 turns `t` into `4`.
+- **Cause:** after such a store the loop clears `SELF_INDEX` in the table's `absent`.
+  `Trace.reads` did not say that the store needs the table, so the table's register
+  could hold something else by then, and the bit was cleared at a wrong address.
+- **Fix:** `marks` in `lua/loops.blood` says which table a store has to clear the bit
+  of. `Trace.reads` and `IR_STORE` in `Out.one` both ask it.
+- **Rule:** whatever `Out.one` reads for an instruction, `Trace.reads` has to give.
+- **How it was found:** GitHub's Windows jobs, x86-64 and ARM64, in random `clears`
+  programs. The full suite on Linux had passed. Windows reserves no address space;
+  `--no-res` does the same on Linux and made one program crash in 30 of 30 runs. The
+  hang on ARM64 Windows is probably the same bug, but was not reproduced.
+- **Tests:** `tests/marks.lua` crashes the unfixed build at once in 5.5, `--lua51` and
+  `--luajit`. `tests/run.sh` also runs 360 random programs from a fixed seed with
+  `--no-res`; `OPTS` in `tests/alone.py` passes such options on.
+- **Speed:** no clear change on eight small benchmarks, nor for a loop of such stores
+  (258 ms in `goal-boundmax2-28`, from before the cache, and 260 ms with the fix).
+
 ## Measured effect
+
+Measured with `goal-fix30`, which has the memory bug above. Measure again before
+publishing any of this.
 
 Controlled alternating 7-run x86-64 hardware user-space cycle medians,
 `out/goal-rt28` → final `out/goal-fix30`, pinned to CPU 4:
@@ -141,7 +170,8 @@ memory allowance.
   SEED=1` ended `all passed`: 66 Lua test pairs, eager build, 5.1/Luau/LuaJIT
   compatibility tests, C API/ABI, real projects, 380 random-program cases
   (`37 kinds × 10`, all `same`), encode checks, and `blood test lua`.
-- All work remains uncommitted; the repository HEAD is still `6375770`.
+- That suite did not find the memory bug. With the fix (`a40aa84`), all GitHub jobs
+  passed: Linux, Windows and Mac on x86-64 and ARM64, and the browser build.
 - The overall goal is not yet met: the latest full 61-benchmark sweep still
   had roughly 34 below 1.00×, the five-run full comparison is still to run,
   and native ARM64 measurements remain blocked on this x86-64 host.

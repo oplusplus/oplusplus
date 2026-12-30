@@ -294,5 +294,20 @@ ended `all passed` (66 Lua test pairs, eager build, compatibility/C API/real
 projects, 380 random programs all `same`, encode, `blood test lua`).
 
 Remaining open items: the five-run full 61-benchmark comparison and native
-ARM64 measurements; the overall parity goal is not yet met. Work remains
-uncommitted.
+ARM64 measurements; the overall parity goal is not yet met.
+
+## A bug that this review missed
+
+Loops that store through a changing text key wrote to unrelated memory, from
+`goal-ix28` to commit `22d82b6`. The review checked that `IR_STORE` clears `SELF_INDEX`,
+but not that the table is still in its register there: `Trace.reads` did not name it.
+GitHub's Windows jobs found it, and `a40aa84` fixes it (`marks` in `lua/loops.blood`,
+`tests/marks.lua`). The cause, the tests and the speed are in
+`2026-12-30-jit-optimizations.md`.
+
+When an instruction's code reads another value, compare it with `Trace.reads`. And run
+random programs with `--no-res`, not only the normal way.
+
+Two more corrections: `appends.lua` as first added did not reach the grouped appends, as
+`t[#t + 1]` reads the length again each time; it has loops with `t[i * 4 + 1]` and so on
+now. And all of this is in `main` since `16132cb`.
