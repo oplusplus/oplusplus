@@ -1,10 +1,10 @@
 /// `opp`: the interpreter as a program, with the options of the reference's `lua`.
 namespace opp.cli
 
-priv const VERSION: str = "Lua 5.5.1  O++ 0.6.2, compatible with Lua.org, PUC-Rio"
+priv const VERSION: str = "Lua 5.5.1  O++ 0.7, compatible with Lua.org, PUC-Rio"
 /// What `-v` prints in the other modes.
-priv const VERSION_51: str = "Lua 5.1  O++ 0.6.2, compatible with Lua.org, PUC-Rio"
-priv const VERSION_JIT: str = "LuaJIT 2.1  O++ 0.6.2, compatible with luajit.org"
+priv const VERSION_51: str = "Lua 5.1  O++ 0.7, compatible with Lua.org, PUC-Rio"
+priv const VERSION_JIT: str = "LuaJIT 2.1  O++ 0.7, compatible with luajit.org"
 priv const USAGE: str = "Available options are:\n  -e stat   execute string 'stat'\n  -i        enter interactive mode after executing 'script'\n  -l mod    require library 'mod' into global 'mod'\n  -l g=mod  require library 'mod' into global 'g'\n  -m size   let scripts use about 'size' megabytes of memory\n  --res size  reserve about 'size' megabytes of addresses, instead of 240\n  --no-res  reserve none\n  -v        show version information\n  -E        ignore environment variables\n  -joff     only interpret\n  --lua51   run programs written for Lua 5.1\n  --luau    run programs written for Luau; for files that end in .luau it is not needed\n  --luajit  run programs written for LuaJIT; then there are also:\n  -b ...    save bytecode, see -b alone\n  -j cmd    on, off, flush, or p=options for a profile\n  -O[opt]   accepted, without effect\n  -W        turn warnings on\n  --        stop handling options\n  -         stop handling options and execute stdin"
 
 /// What the arguments ask for; `script` is the script's index, or 0.
