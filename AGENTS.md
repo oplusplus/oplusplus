@@ -783,6 +783,7 @@ Started 2026-12-28. The interpreter, C modules, the FFI and callbacks work on AR
 - `buffer.readvectorf32x3` keeps all bits of a nan, 64-bit floats do not: loops leave for them. Only programs that read overlapping bytes found it.
 - Vectors must not be looked at for `__gc` when they are made: that list grew with each and made the interpreter up to 30 times as slow.
 - Luau's two benchmarks with vectors in objects are level with its interpreter, as a fifth to a third of the time goes to freeing vectors, which Luau has in the value itself.
+- Chosen in the playground (`how` = 3, also in share links as `&how=3`), in C by `opp_luau`, in Blood by `vm.use_luau()`. Its module is 3.4 MB instead of 2.9 with all of Luau in it.
 - `tests/alone.py` ran Luau programs without `--luau` until then, so both sides gave the same syntax error. Look at what a test prints before believing it.
 
 ## WebAssembly

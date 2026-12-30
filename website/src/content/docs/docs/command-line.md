@@ -30,6 +30,7 @@ Only in O++:
 | `--no-res` | reserves none at the start |
 | `--lua51` | runs [programs written for Lua 5.1](/docs/guides/lua-51/) |
 | `--luajit` | runs [programs written for LuaJIT](/docs/guides/lua-51/#what-luajit-mode-adds) |
+| `--luau` | runs [programs written in Luau](/docs/guides/luau/), as files that end in `.luau` do without it |
 
 ## LuaJIT's options
 

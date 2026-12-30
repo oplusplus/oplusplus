@@ -1,12 +1,15 @@
 ---
 // An editor with the named programs from examples/ and their output.
 const { names } = Astro.props;
+// As `how` in web/web.blood.
+const languages = ['Lua 5.5', 'Lua 5.1', 'LuaJIT', 'Luau'];
 const files = import.meta.glob('./examples/*.lua', { query: '?raw', import: 'default', eager: true });
 const source = (name: string) => (files[`./examples/${name.toLowerCase().replaceAll(' ', '-')}.lua`] as string).trimEnd();
 ---
 <div class="terminal">
   <div class="tabs">
-    {names.map((name,i) => <button data-code={source(name)} aria-pressed={i===0}>{name}</button>)}
+    {names.map((name,i) => <button data-code={source(name)} data-how={name === 'Luau' ? 3 : 0} aria-pressed={i===0}>{name}</button>)}
+    <select id="how" aria-label="Language">{languages.map((name,i) => <option value={i}>{name}</option>)}</select>
     <button id="share" title="Copy a link to this program">Share</button>
     <button id="run" title="Ctrl+Enter">Run ▸</button>
   </div>
@@ -20,6 +23,7 @@ const source = (name: string) => (files[`./examples/${name.toLowerCase().replace
 </div>
 <script>
   const code = document.querySelector<HTMLTextAreaElement>('#code')!;
+  const how = document.querySelector<HTMLSelectElement>('#how')!;
   const output = document.querySelector<HTMLElement>('#output')!;
   const status = document.querySelector<HTMLElement>('#status')!;
   const run = document.querySelector<HTMLButtonElement>('#run')!;
@@ -74,7 +78,7 @@ const source = (name: string) => (files[`./examples/${name.toLowerCase().replace
           scroll ||= requestAnimationFrame(() => { scroll = 0; output.scrollTop = output.scrollHeight; });
         } else end(`${data.code ? `Ended with exit code ${data.code}` : 'Done'} in ${Math.round(performance.now() - began)} ms.`);
       };
-      w.postMessage({ module, source: code.value });
+      w.postMessage({ module, source: code.value, how: Number(how.value) });
     } catch {
       loading = undefined;
       if (runs === id) end('O++ could not be loaded. Check your connection and try again.');
@@ -83,21 +87,23 @@ const source = (name: string) => (files[`./examples/${name.toLowerCase().replace
   const toggle = () => running ? end('Stopped.') : start();
   run.addEventListener('click', toggle);
 
-  // A link holds the whole program, compressed, after the #, which browsers don't send to the server.
+  // A link holds the whole program, compressed, and the language if it isn't Lua 5.5, after the #, which browsers don't send to the server.
   const pipe = async (data: Blob, step: CompressionStream | DecompressionStream) =>
     new Uint8Array(await new Response(data.stream().pipeThrough(step)).arrayBuffer());
   async function link() {
     const bytes = await pipe(new Blob([code.value]), new CompressionStream('deflate-raw'));
     const text = btoa(Array.from(bytes, b => String.fromCharCode(b)).join(''));
-    return new URL('/playground/#code=' + text.replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', ''), location.href).href;
+    return new URL('/playground/#code=' + text.replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '') + (how.value === '0' ? '' : '&how=' + how.value), location.href).href;
   }
   async function open() {
     if (!location.hash.startsWith('#code=')) return;
     try {
-      const text = atob(location.hash.slice(6).replaceAll('-', '+').replaceAll('_', '/'));
+      const [packed, language] = location.hash.slice(6).split('&how=');
+      const text = atob(packed.replaceAll('-', '+').replaceAll('_', '/'));
       const bytes = await pipe(new Blob([Uint8Array.from(text, c => c.charCodeAt(0))]), new DecompressionStream('deflate-raw'));
       if (running) end('Stopped.');
       code.value = new TextDecoder().decode(bytes);
+      how.value = /^[1-3]$/.test(language) ? language : '0';
       programs.forEach(p => p.setAttribute('aria-pressed', 'false'));
       output.textContent = '';
       status.textContent = 'Opened from a link. Press Run or Ctrl+Enter.';
@@ -122,6 +128,7 @@ const source = (name: string) => (files[`./examples/${name.toLowerCase().replace
   programs.forEach(p => p.addEventListener('click', () => {
     programs.forEach(q => q.setAttribute('aria-pressed', String(p === q)));
     code.value = p.dataset.code!;
+    how.value = p.dataset.how!;
     if (running) end('Stopped.');
     start();
   }));

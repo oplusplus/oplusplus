@@ -68,6 +68,6 @@ lib.opp_close(L)
 | `opp_get_global`, `opp_set_global` | read and set a global |
 | `opp_get`, `opp_set`, `opp_next` | read, set and go through a table, without metamethods |
 | `opp_limit_memory` | limits what scripts can use |
-| `opp_lua51`, `opp_luajit` | turn on [Lua 5.1 or LuaJIT mode](/docs/guides/lua-51/) |
+| `opp_lua51`, `opp_luajit`, `opp_luau` | turn on [Lua 5.1, LuaJIT](/docs/guides/lua-51/) or [Luau mode](/docs/guides/luau/) |
 
 [`cabi/ffi.blood`](https://github.com/lutvzn/oplusplus/blob/main/cabi/ffi.blood) describes each one in detail.

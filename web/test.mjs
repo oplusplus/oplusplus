@@ -6,9 +6,10 @@ const module = new WebAssembly.Module(readFileSync(new URL('opp.wasm', site)));
 let out, code;
 globalThis.postMessage = m => { for (const [fd, s] of m.out ?? []) out[fd] += s; code = m.code ?? code; };
 (0, eval)(readFileSync(new URL('playground.js', site), 'utf8').replace('onmessage =', 'globalThis.onmessage ='));
-async function run(source) { out = { 1: '', 2: '' }; await onmessage({ data: { module, source } }); return [code, out[1], out[2]]; }
+async function run(source, how) { out = { 1: '', 2: '' }; await onmessage({ data: { module, source, how } }); return [code, out[1], out[2]]; }
 
 assert.deepEqual(await run('print("é", 7 // 2, 2 ^ 10)'), [0, 'é\t3\t1024.0\n', '']);
+assert.deepEqual(await run('local n: number = 7 n += 1 print(`{n // 3}`, vector.one * n)', 3), [0, '2\t8, 8, 8\n', '']);
 assert.match((await run('local x x.y = 1'))[2], /^playground:1: attempt to index a nil value/);
 assert.equal((await run('os.exit(3)'))[0], 3);
 assert.match((await run('while true do print(("x"):rep(99)) end'))[2], /too much output/);

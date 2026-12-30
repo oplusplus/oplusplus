@@ -27,5 +27,10 @@ test "Blood runs Lua, reads results and errors, and serves functions to it" {
         assert failed && std.text.starts_with(vm.to_text(vm.err), "t:1: add takes two numbers")
         // The state still works after an error.
         assert vm.eval("return add(1, 2)", "=t")?[0].as_int() == 3
+
+        let luau = Vm.new()
+        luau.use_luau()?
+        let v = luau.eval("local n: number = 6 n += 1 return `{n}`, vector.one * n", "=t")?
+        assert v.len() == 2 && luau.to_text(v[0]) == "7" && luau.is_vec(v[1]) && luau.vec(v[1]).z == 7.0
     }
 }

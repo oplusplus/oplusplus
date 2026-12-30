@@ -72,7 +72,7 @@ Modules that do much in each call run as fast as in PUC Lua. Each access to a Lu
 
 A Blood program that depends on `native/` can load them too, if it is built with `--export-rt`.
 
-## Run Lua 5.1 and LuaJIT programs
+## Run Lua 5.1, LuaJIT and Luau programs
 
 ```sh
 opp --lua51 script.lua
@@ -80,6 +80,8 @@ opp --luajit script.lua
 ```
 
 Lua 5.1 mode brings back what later versions dropped, such as `setfenv`, `module`, `unpack`, `loadstring` and `arg`, prints `10 / 2` as `5`, and lets loops assign to their variable. LuaJIT mode has LuaJIT's syntax, `ffi`, `string.buffer`, `jit` with its profiler, and the options `-j`, `-O` and `-b`. Either also turns on when a script's first line names `lua5.1` or `luajit`, or when `opp` is called through a link with such a name. In Blood they are `vm.use_lua51()` and `vm.use_luajit()`, in C `opp_lua51(L)` and `opp_luajit(L)`.
+
+Luau mode (`opp --luau`, or any file that ends in `.luau`) runs programs written for [Luau](https://luau.org) 0.751: its syntax, its library with `buffer` and `vector`, and types, which it reads but doesn't check. It is newer than release 0.6.2. In Blood it is `vm.use_luau()`, in C `opp_luau(L)`. [What differs](https://oplusplus.org/docs/guides/luau/).
 
 What differs from Lua 5.1 and LuaJIT:
 
