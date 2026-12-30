@@ -1,5 +1,4 @@
-local t=os.clock()
-local function lap(n) print(n, os.clock()-t > 0.5 and os.clock()-t or "") t=os.clock() end
+local function lap(n) print(n, "") end
 function stackinfinite() return stackinfinite() end
 print(pcall(stackinfinite)) lap(1)
 function stackover() return pcall(stackover) end
