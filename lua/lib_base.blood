@@ -75,6 +75,7 @@ fn Vm.b_setmetatable(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     let t = vm.need_table(a, 1)?
     let m = vm.arg(a, 2)
     if m.tag != NIL && m.tag != TAB { fail vm.arg_type_error(a, 2, "nil or table") }
+    if vm.t.v[t].bits & T_FROZEN != 0 { fail vm.frozen_error() }
     let old = vm.t.v[t].meta
     if old != 0 && !vm.in_meta(old, M_METATABLE).is_nil() { fail vm.error("cannot change a protected metatable") }
     let id: u32 = if m.tag == TAB { m.bits.to_u32() } else { 0 }
@@ -269,7 +270,7 @@ fn Vm.b_xpcall(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
 
 fn Vm.b_print(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     // The older versions call the global `tostring`, which a program can have replaced.
-    let own = if vm.mode.old { vm.field(vm.globals.to_u64(), "tostring") } else { Value { bits: 0, tag: ABSENT } }
+    let own = if vm.mode.old && !vm.mode.luau { vm.field(vm.globals.to_u64(), "tostring") } else { Value { bits: 0, tag: ABSENT } }
     if own.tag == NAT && own.bits == N_TOSTRING.to_u64() { own = Value { bits: 0, tag: ABSENT } }
     for i in 1..a.n + 1 {
         let s = if own.tag == ABSENT { vm.tostring(vm.arg(a, i))? } else { vm.call1(own, vm.arg(a, i), VNIL)? }
@@ -298,6 +299,7 @@ fn Vm.b_rawlen(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     let v = vm.arg(a, 1)
     if v.tag == TAB { return vm.ret(a, Value.int(vm.t.v[v.bits].len().to_i64())) }
     if v.tag == STR { return vm.ret(a, Value.int(vm.s.len(v.bits).to_i64())) }
+    if vm.mode.luau { fail vm.arg_error(1, "table or string expected") }
     fail vm.arg_type_error(a, 1, "table or string")
 }
 
@@ -330,6 +332,7 @@ fn Vm.b_tonumber(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     }
     let base = vm.need_int(a, 2)?
     let v = vm.arg(a, 1)
+    if vm.mode.luau { return vm.l_tonumber(a, base)? }
     if v.is_num() && vm.mode.old { v = vm.to_str(v) }
     if v.tag != STR { fail vm.arg_type_error(a, 1, "string") }
     if base < 2 || base > 36 { fail vm.arg_error(2, "base out of range") }
@@ -394,7 +397,7 @@ pub fn Vm.co(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw } 
         6 => {
             let co = if vm.arg(a, 1).tag == ABSENT { vm.cur } else { vm.need_thread(a, 1)? }
             let nested = if co == vm.cur { vm.x.nested } else { vm.thrs[co].x.nested }
-            vm.ret(a, Value.bool(nested == 0))
+            vm.ret(a, Value.bool(nested == 0 && !(vm.mode.luau && vm.in_event())))
         }
         _ => {
             let co = if vm.arg(a, 1).tag == ABSENT { vm.cur } else { vm.need_thread(a, 1)? }
@@ -456,6 +459,7 @@ fn Vm.seq_set(mut vm: Vm, t: Value, i: i64, v: Value) needs { Sys } fails { Thro
 
 pub fn Vm.t_insert(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     let t = vm.table_like(a, 1, 7)?
+    if vm.mode.luau && vm.t.v[t.bits].bits & T_FROZEN != 0 { fail vm.frozen_error() }
     if a.n == 2 && vm.plain(t) {
         let e = vm.t.v[t.bits].len().to_i64() + 1
         vm.t.wrote(mut vm.gc, t.bits, Value.int(e), vm.arg(a, 2))
@@ -468,6 +472,7 @@ pub fn Vm.t_insert(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     let pos = vm.need_int(a, 2)?
     if pos.wrapping_sub(1).to_u64() >= e.to_u64() && !vm.mode.old { fail vm.arg_error(2, "position out of bounds") }
     let v = vm.arg(a, 3)
+    if vm.mode.luau && (pos < 1 || pos >= e) { vm.seq_set(t, pos, v)?; return 0 }
     if vm.plain(t) && pos >= 1 && pos < e && e.to_u64() <= vm.t.v[t.bits].slots() + 1 {
         // Everything moves within the array part.
         vm.t.changed(mut vm.gc, t.bits)
@@ -491,6 +496,7 @@ pub fn Vm.t_insert(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
 
 pub fn Vm.t_remove(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     let t = vm.table_like(a, 1, 7)?
+    if vm.mode.luau && vm.t.v[t.bits].bits & T_FROZEN != 0 { fail vm.frozen_error() }
     let size = vm.len_of(t)?
     let pos = vm.opt_int(a, 2, size)?
     if vm.mode.old && (pos < 1 || pos > size) { return 0 }
@@ -537,9 +543,11 @@ fn Vm.t_move(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     let src = vm.table_like(a, 1, 1)?
     let dst = vm.table_like(a, ti, 2)?
     if e >= f {
-        if !(f > 0 || e < std.i64.MAX.wrapping_add(f)) { fail vm.arg_error(3, "too many elements to move") }
+        let most: i64 = if vm.mode.luau { 0x7fffffff } else { std.i64.MAX }
+        if !(f > 0 || e < most.wrapping_add(f)) { fail vm.arg_error(3, "too many elements to move") }
         let n = e - f + 1
-        if t > std.i64.MAX - n + 1 { fail vm.arg_error(4, "destination wrap around") }
+        if t > most - n + 1 { fail vm.arg_error(4, "destination wrap around") }
+        if vm.mode.luau { vm.l_move(src.bits, dst.bits, f, n, t)?; return vm.ret(a, dst) }
         if t > e || t <= f || (ti != 1 && !vm.is_equal(src, dst)?) {
             for u in 0..n.to_u64() {
                 let i = u.to_i64()
@@ -597,6 +605,7 @@ pub fn Vm.t_unpack(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     let e = if vm.arg(a, 3).none_or_nil() { vm.len_of(t)? } else { vm.need_int(a, 3)? }
     if i > e { return 0 }
     let n = e.wrapping_sub(i).to_u64()
+    if vm.mode.luau && n + 1 + a.n > LUAU_SLOTS { fail vm.error("too many results to unpack") }
     if n >= 1000000 - std.num.min(a.base, 1000000) { fail vm.error("too many results to unpack") }
     n += 1
     vm.ensure(a.base + n + 3)?

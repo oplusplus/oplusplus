@@ -1,0 +1,1293 @@
+/// What Luau's library has that the other modes do not, or does in another way.
+namespace opp
+
+/// The first number of the functions here. As in `native.blood`, a function's number is its place in the lists.
+pub const N_LUAU: u32 = 240
+priv const L_BASE: str = "gcinfo getfenv setfenv loadstring typeof collectgarbage require assert newproxy split"
+priv const L_TABLE: str = "clear clone create find foreach foreachi freeze getn isfrozen maxn sort"
+priv const L_MATH: str = "clamp cosh deg fmod isfinite isinf isnan lerp log10 map modf noise pow rad random randomseed round sign sinh tanh"
+priv const L_UTF8: str = "char codepoint codes len offset"
+priv const L_OS: str = "date difftime time"
+priv const L_CO: str = "close finally running status wrap"
+priv const L_DEBUG: str = "info traceback"
+priv const L_BIT: str = "arshift band bnot bor btest bxor byteswap countlz countrz extract lrotate lshift replace rrotate rshift"
+priv const L_BUFFER: str = "copy create fill fromstring len readbits readf32 readf64 readi16 readi32 readi8 readstring readu16 readu32 readu8 tostring writebits writef32 writef64 writei16 writei32 writei8 writestring writeu16 writeu32 writeu8"
+pub const N_L_TABLE: u32 = N_LUAU + 10
+pub const N_L_FREEZE: u32 = N_L_TABLE + 6
+pub const N_L_MATH: u32 = N_L_TABLE + 11
+pub const N_L_UTF8: u32 = N_L_MATH + 20
+/// The iterator of `utf8.codes`, which has no name.
+pub const N_L_CODES: u32 = N_L_UTF8 + 5
+pub const N_L_OS: u32 = N_L_CODES + 1
+pub const N_L_CO: u32 = N_L_OS + 3
+pub const N_L_DEBUG: u32 = N_L_CO + 5
+pub const N_L_BIT: u32 = N_L_DEBUG + 2
+pub const N_L_BUFFER: u32 = N_L_BIT + 15
+pub const N_L_END: u32 = N_L_BUFFER + 26
+
+/// A `buffer`: `data` is its C memory, of `size` bytes.
+pub const UD_LUAU: u32 = 0xB
+
+/// The name that Luau's messages have for built-in function `id`, or "".
+pub fn native_name(id: u32) -> str {
+    for (first, names) in [(0u32, BASE), (24, STRING), (41, TABLE), (49, MATH), (79, OS), (110, CO), (N_LUAU, L_BASE), (N_L_TABLE, L_TABLE), (N_L_MATH, L_MATH), (N_L_UTF8, L_UTF8), (N_L_OS, L_OS), (N_L_CO, L_CO), (N_L_DEBUG, L_DEBUG), (N_L_BIT, L_BIT), (N_L_BUFFER, L_BUFFER)] {
+        let i = first
+        if id < first { continue }
+        for name in std.text.split(names, " ") { if i == id { return "$name" }; i += 1 }
+    }
+    if id == N_ATAN2 { "atan2" } else { "" }
+}
+/// The name of the function that `v` is.
+fn Vm.luau_name(vm: Vm, v: Value) -> str {
+    if v.tag == NAT { return native_name(v.bits.to_u32()) }
+    if v.tag != FN || vm.clos[v.bits].proto >= NATIVE { return "" }
+    let n = vm.protos[vm.clos[v.bits].proto].name
+    if n == 0 { "" } else { vm.text(n) }
+}
+
+/// `invalid argument #1 to 'f' (msg)`, with `what` for `invalid`.
+pub fn Vm.luau_arg_error(mut vm: Vm, what: str, i: u64, msg: str) -> Throw {
+    let name = vm.luau_name(vm.at(vm.nat))
+    vm.error(if name == "" { "$what argument #$i ($msg)" } else { "$what argument #$i to '$name' ($msg)" })
+}
+
+pub fn Vm.is_luau_buffer(vm: Vm, v: Value) -> bool { v.tag == UDATA && vm.uds[v.bits].kind == UD_LUAU }
+
+/// A number as text: the shortest digits that give it back, and an exponent only where Luau has one.
+pub fn push_luau(mut out: std.bytes.Bytes, v: Value) {
+    if v.tag == INT { out.push_i64(v.as_int()); return }
+    let x = v.as_float()
+    if x.is_nan() { out.push_str("nan"); return }
+    if x.to_bits() >> 63 != 0 { out.push_byte('-') }
+    x = x.abs()
+    if x == std.f64.INFINITY { out.push_str("inf"); return }
+    if x == 0.0 { out.push_byte('0'); return }
+    let s = ""
+    std.text.push_f64_shortest(mut s, x)
+    // The digits, and how many of them are before the decimal point.
+    let digits = std.bytes.Bytes.new()
+    let point: i64 = -1
+    let exp: i64 = 0
+    let b = std.bytes.of_str(s)
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        i += 1
+        if c == '.' { point = digits.len().to_i64(); continue }
+        if c == 'e' || c == 'E' {
+            let neg = i < b.len() && b[i] == '-'
+            if i < b.len() && (b[i] == '-' || b[i] == '+') { i += 1 }
+            while i < b.len() { exp = exp * 10 + (b[i] - '0').to_i64(); i += 1 }
+            if neg { exp = 0 - exp }
+            break
+        }
+        digits.push_byte(c)
+    }
+    if point < 0 { point = digits.len().to_i64() }
+    point += exp
+    let from: u64 = 0
+    while from + 1 < digits.len() && digits.byte(from) == '0' { from += 1; point -= 1 }
+    let to = digits.len()
+    while to > from + 1 && digits.byte(to - 1) == '0' { to -= 1 }
+    let n = (to - from).to_i64()
+    if point < -5 || point > 21 {
+        out.push_byte(digits.byte(from))
+        if n > 1 { out.push_byte('.'); out.push_bytes(digits.view_range(from + 1, to)) }
+        out.push_byte('e')
+        out.push_byte(if point - 1 < 0 { '-' } else { '+' })
+        let e = (point - 1).abs()
+        if e < 10 { out.push_byte('0') }
+        out.push_i64(e)
+    } else if point <= 0 {
+        out.push_str("0.")
+        for _k in 0..(0 - point).to_u64() { out.push_byte('0') }
+        out.push_bytes(digits.view_range(from, to))
+    } else if point >= n {
+        out.push_bytes(digits.view_range(from, to))
+        for _k in 0..(point - n).to_u64() { out.push_byte('0') }
+    } else {
+        out.push_bytes(digits.view_range(from, from + point.to_u64()))
+        out.push_byte('.')
+        out.push_bytes(digits.view_range(from + point.to_u64(), to))
+    }
+}
+
+/// `x` as C casts it to an `int`.
+pub fn as_c_int(x: f64) -> i64 { if x > -2147483649.0 && x < 2147483648.0 { x.to_i64() } else { -2147483648 } }
+/// The lower 32 bits, as Luau has them for `bit32` and `buffer`.
+fn Vm.need_bits(mut vm: Vm, a: Args, i: u64) -> i64 fails { Throw } {
+    let v = vm.arg(a, i)
+    if v.tag == INT { return v.as_int() & 0xffffffff }
+    let x = vm.need_num(a, i)?
+    if x > -9223372036854775809.0 && x < 9223372036854775808.0 { x.to_i64() & 0xffffffff } else { 0 }
+}
+/// A whole float as an integer, but for -0, and what is too large to be exact.
+pub fn luau_num(x: f64) -> Value {
+    if x == 0.0 && x.to_bits() != 0 { return Value.float(x) }
+    if float_to_int(x) is .Some(i) { Value.int(i).rounded() } else { Value.float(x) }
+}
+
+pub fn Vm.frozen_error(mut vm: Vm) -> Throw { vm.rt_error("attempt to modify a readonly table") }
+/// A table that is not frozen.
+fn Vm.need_open(mut vm: Vm, a: Args, i: u64) -> u64 fails { Throw } {
+    let t = vm.need_table(a, i)?
+    if vm.t.v[t].bits & T_FROZEN != 0 { fail vm.frozen_error() }
+    t
+}
+
+// How the mode is set up.
+
+/// Changes the library to Luau's.
+pub fn Vm.open_luau(mut vm: Vm) {
+    let g = vm.t.alloc().to_u64()
+    let old = vm.globals.to_u64()
+    vm.globals = g.to_u32()
+    vm.t.v[vm.loaded].wipe()
+    for name in std.text.split("error getmetatable ipairs next pairs pcall print rawequal rawget rawlen rawset select setmetatable tonumber tostring type xpcall", " ") { let v = vm.field(old, name); vm.set_field(g, name, v) }
+    vm.fill_lib(g, L_BASE, N_LUAU)
+    vm.set_field(g, "split", VNIL)
+    let keep = [("string", "byte char find format gmatch gsub len lower match pack packsize rep reverse sub unpack upper"), ("table", "concat insert move pack remove unpack")
+        ("math", "abs acos asin atan ceil cos exp floor frexp ldexp log max min sin sqrt tan huge pi"), ("coroutine", "create isyieldable resume yield"), ("os", "clock")]
+    for (lib, names) in keep {
+        let from = vm.field(old, lib).bits
+        let t = vm.t.alloc().to_u64()
+        vm.add_lib(lib, t)
+        for name in std.text.split(names, " ") { let v = vm.field(from, name); vm.set_field(t, name, v) }
+    }
+    let more: [(str, str, u32); 5] = [("table", L_TABLE, N_L_TABLE), ("math", L_MATH, N_L_MATH), ("utf8", L_UTF8, N_L_UTF8), ("os", L_OS, N_L_OS), ("coroutine", L_CO, N_L_CO)]
+    for (lib, names, first) in more {
+        let t = vm.field(g, lib)
+        if t.is_nil() { vm.add_lib(lib, vm.t.alloc().to_u64()); t = vm.field(g, lib) }
+        vm.fill_lib(t.bits, names, first)
+    }
+    let b = vm.make_lib(L_DEBUG, N_L_DEBUG)
+    vm.add_lib("debug", b)
+    let b = vm.make_lib(L_BIT, N_L_BIT)
+    vm.add_lib("bit32", b)
+    let b = vm.make_lib(L_BUFFER, N_L_BUFFER)
+    vm.add_lib("buffer", b)
+    let u = vm.field(vm.field(g, "table").bits, "unpack")
+    vm.set_field(g, "unpack", u)
+    let s = vm.field(g, "string").bits
+    vm.set_field(s, "split", Value.obj(NAT, N_LUAU + 9))
+    let u = vm.field(g, "utf8").bits
+    let p = vm.str(b"[\x00-\x7F\xC2-\xF4][\x80-\xBF]*")
+    vm.set_field(u, "charpattern", p)
+    let m = vm.field(g, "math").bits
+    vm.set_field(m, "atan2", Value.obj(NAT, N_ATAN2))
+    let numbers: [(str, f64); 5] = [("e", 2.718281828459045), ("phi", 1.618033988749895), ("sqrt2", 1.4142135623730951), ("tau", 6.283185307179586), ("nan", std.f64.NAN)]
+    for (name, x) in numbers { vm.set_field(m, name, Value.float(x)) }
+    let v = vm.str(b"Luau")
+    vm.set_field(g, "_VERSION", v)
+    vm.set_field(g, "_G", Value.obj(TAB, g.to_u32()))
+    let meta = vm.t.alloc()
+    vm.set_field(meta.to_u64(), "__index", Value.obj(TAB, s.to_u32()))
+    vm.set_meta(Value.string(0), meta)
+    vm.freeze(meta.to_u64())
+    let pos: u64 = 0
+    while vm.t.v[g].seek(pos) is .Some(at) {
+        pos = at + 1
+        let v = vm.t.v[g].val_at(at)
+        if v.tag == TAB { vm.freeze(v.bits) }
+    }
+    // A program's own globals are in a table of its own.
+    let own = vm.t.alloc()
+    let meta = vm.t.alloc()
+    vm.set_field(meta.to_u64(), "__index", Value.obj(TAB, g.to_u32()))
+    vm.freeze(meta.to_u64())
+    vm.set_meta(Value.obj(TAB, own), meta)
+    vm.globals = own
+    vm.t.fresh += vm.t.v[vm.registry].set_int(2, Value.obj(TAB, own))
+    vm.luau_seed(std.perf.now_ns())
+}
+fn Vm.freeze(mut vm: Vm, t: u64) { vm.t.v[t].bits |= T_FROZEN }
+
+@overflow(wrap)
+fn Vm.luau_random(mut vm: Vm) -> u64 {
+    let old = vm.rng[0]
+    vm.rng[0] = old * 6364136223846793005 + 105
+    let x = (((old >> 18) ^ old) >> 27) & 0xffffffff
+    let r = old >> 59
+    (x >> r | x << (32 - r) % 32) & 0xffffffff
+}
+@overflow(wrap)
+fn Vm.luau_seed(mut vm: Vm, seed: u64) {
+    vm.rng[0] = 0
+    let _ = vm.luau_random()
+    vm.rng[0] += seed
+    let _ = vm.luau_random()
+}
+
+// The functions.
+
+pub fn Vm.luau(mut vm: Vm, id: u32, a: Args) -> u64 needs { Sys } fails { Throw } {
+    if id < N_L_TABLE { return vm.l_base(id - N_LUAU, a)? }
+    if id < N_L_MATH { return vm.l_table(id - N_L_TABLE, a)? }
+    if id < N_L_UTF8 { return vm.l_math(id - N_L_MATH, a)? }
+    if id < N_L_OS { return vm.l_utf8(id - N_L_UTF8, a)? }
+    if id < N_L_CO { return vm.l_os(id - N_L_OS, a)? }
+    if id < N_L_DEBUG { return vm.l_co(id - N_L_CO, a)? }
+    if id < N_L_BIT { return if id == N_L_DEBUG { vm.l_info(a)? } else { vm.l_traceback(a)? } }
+    if id < N_L_BUFFER { return vm.l_bit(id - N_L_BIT, a)? }
+    if id < N_L_END { return vm.l_buffer(id - N_L_BUFFER, a)? }
+    fail vm.error("unknown native")
+}
+
+/// The function that argument 1 is or gives the level of; level 1 is the caller, and if `none` that is without an argument.
+fn Vm.need_target(mut vm: Vm, a: Args, none: bool) -> Value fails { Throw } {
+    let v = vm.arg(a, 1)
+    if v.is_func() { return v }
+    let n = if none { vm.opt_int(a, 1, 1)? } else { vm.need_int(a, 1)? }
+    if n < 0 { fail vm.arg_error(1, "level must be non-negative") }
+    let .Some(f) = vm.level(n.to_u64()) else { fail vm.arg_error(1, "invalid level") }
+    vm.frame_func(vm.cur, f)
+}
+
+fn Vm.l_base(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw } {
+    let v = vm.arg(a, 1)
+    match op {
+        0 => vm.ret(a, Value.int((vm.memory() / 1024).to_i64())),
+        1 => {
+            let f = vm.need_target(a, true)?
+            let i = vm.hidden_env(f)
+            if i > 0 { return vm.ret(a, vm.get_up(vm.clos[f.bits].up[(i - 1).to_u64()])) }
+            // A function that uses no globals has none; what `setfenv` gave it is here.
+            let own = vm.kept("envs").bits
+            let t = vm.t.v[own].get(f)
+            vm.ret(a, if t.is_nil() { Value.obj(TAB, vm.globals) } else { t })
+        }
+        2 => {
+            let t = Value.obj(TAB, vm.need_table(a, 2)?.to_u32())
+            // shortcut: level 0 changes the globals of all threads, not only of this one.
+            if v.is_num() && vm.need_int(a, 1)? == 0 { vm.globals = t.bits.to_u32(); return 0 }
+            let f = vm.need_target(a, false)?
+            if f.tag != FN || vm.clos[f.bits].proto >= NATIVE { fail vm.error("'setfenv' cannot change environment of given object") }
+            let i = vm.hidden_env(f)
+            if i > 0 {
+                let u = vm.cell(t)
+                vm.shade(t)
+                vm.shade_up(u)
+                vm.clos[f.bits].up[(i - 1).to_u64()] = u
+                if vm.clos[f.bits].traced || vm.clos[f.bits].pasted { vm.drop_code() }
+            } else { let own = vm.kept("envs").bits; vm.raw_set(own, f, t)? }
+            vm.ret(a, f)
+        }
+        3 => {
+            let s = vm.need_str(a, 1)?
+            let n = if vm.arg(a, 2).none_or_nil() { s } else { vm.need_str(a, 2)? }
+            let src = std.bytes.Bytes.new()
+            src.push_bytes(vm.bytes(s))
+            let name = std.bytes.Bytes.new()
+            name.push_bytes(vm.bytes(n))
+            try { vm.finish_load(a, move src, name, VNIL, Value { tag: ABSENT, bits: 0 })? } catch { Throw { .. } => { let e = vm.err; vm.ret2(a, VNIL, e) } }
+        }
+        4 => { let v = vm.need_any(a, 1)?; vm.ret_str(a, vm.luau_type(v)) }
+        5 => {
+            let what = vm.opt_str(a, 1, b"collect")?
+            let s = vm.bytes(what)
+            if std.bytes.eq(s, b"count") { return vm.ret(a, Value.int((vm.memory() / 1024).to_i64())) }
+            if !std.bytes.eq(s, b"collect") { fail vm.error("collectgarbage must be called with 'count' or 'collect'") }
+            if !vm.gc.busy { vm.texts.clear(); vm.collect(vm.x.top); vm.finalize() }
+            0
+        }
+        6 => vm.l_require(a)?,
+        7 => {
+            let _ = vm.need_any(a, 1)?
+            if !v.falsy() {
+                for i in 0..a.n { vm.put(a.base - 1 + i, vm.at(a.base + i)) }
+                return a.n
+            }
+            let m = vm.opt_str(a, 2, b"assertion failed!")?
+            let text = std.bytes.Bytes.new()
+            text.push_bytes(vm.as_told(vm.bytes(m)))
+            fail vm.error_at(1, text)
+        }
+        8 => {
+            if !v.none_or_nil() && v.tag != TRUE && v.tag != FALSE { fail vm.arg_type_error(a, 1, "nil or boolean") }
+            let meta: u32 = 0
+            if v.tag == TRUE { meta = vm.t.alloc(); vm.put(a.base - 1, Value.obj(TAB, meta)) }
+            let u = vm.new_udata(0, 0, meta)
+            vm.ret(a, u)
+        }
+        _ => {
+            let s = vm.need_str(a, 1)?
+            let sep = vm.opt_str(a, 2, b",")?
+            let t = vm.t.alloc()
+            vm.put(a.base - 1, Value.obj(TAB, t))
+            let len = vm.s.len(s.bits)
+            let n = vm.s.len(sep.bits)
+            let from: u64 = 0
+            let count: i64 = 0
+            let at: u64 = 0
+            while at + std.num.max(n, 1) <= len {
+                if n > 0 && !std.bytes.eq(vm.s.view(s.bits)[at..at + n], vm.s.view(sep.bits)) { at += 1; continue }
+                if n == 0 { at += 1 }
+                let part = vm.s.substring(mut vm.buf, s.bits, from, at)
+                count += 1
+                vm.t.fresh += vm.t.v[t].set_int(count, part)
+                at += n
+                from = at
+            }
+            if n > 0 {
+                let part = vm.s.substring(mut vm.buf, s.bits, from, len)
+                vm.t.fresh += vm.t.v[t].set_int(count + 1, part)
+            }
+            1
+        }
+    }
+}
+/// `tonumber` with a base, as C's `strtoull` reads it: a sign wraps around, and what is too large is the most there is.
+@overflow(wrap)
+fn Vm.l_tonumber(mut vm: Vm, a: Args, base: i64) -> u64 fails { Throw } {
+    if base == 10 { let v = vm.need_any(a, 1)?; return vm.ret(a, vm.to_num(v)) }
+    let v = vm.need_str(a, 1)?
+    if base < 2 || base > 36 { fail vm.arg_error(2, "base out of range") }
+    let s = vm.bytes(v)
+    let n = s.len()
+    let i: u64 = 0
+    while i < n && is_space(s[i]) { i += 1 }
+    let neg = i < n && s[i] == '-'
+    if neg || (i < n && s[i] == '+') { i += 1 }
+    if base == 16 && i + 2 < n && s[i] == '0' && s[i + 1] | 32 == 'x' && hex_val(s[i + 2]) < 16 { i += 2 }
+    let x: u64 = 0
+    let from = i
+    let much = false
+    while i < n {
+        let c = s[i]
+        let d: u64 = if c >= '0' && c <= '9' { (c - '0').to_u64() } else if c | 32 >= 'a' && c | 32 <= 'z' { ((c | 32) - 'a').to_u64() + 10 } else { 99 }
+        if d >= base.to_u64() { break }
+        if x > (std.u64.MAX - d) / base.to_u64() { much = true }
+        x = x * base.to_u64() + d
+        i += 1
+    }
+    if i == from { return vm.ret(a, VNIL) }
+    while i < n && is_space(s[i]) { i += 1 }
+    // Text ends at a zero byte there.
+    if i < n && s[i] != 0 { return vm.ret(a, VNIL) }
+    if much { x = std.u64.MAX } else if neg { x = 0 - x }
+    vm.ret(a, luau_num(x.to_f64()))
+}
+/// A table in the registry that does not keep its keys alive.
+fn Vm.kept(mut vm: Vm, name: str) -> Value {
+    let r = vm.registry.to_u64()
+    let t = vm.field(r, name)
+    if !t.is_nil() { return t }
+    let own = Value.obj(TAB, vm.t.alloc())
+    vm.set_field(r, name, own)
+    let m = vm.t.alloc()
+    vm.set_meta(own, m)
+    let k = vm.str(b"k")
+    vm.set_field(m.to_u64(), "__mode", k)
+    own
+}
+/// The name of `v`'s type.
+pub fn Vm.luau_type(vm: Vm, v: Value) -> str { if vm.is_luau_buffer(v) { "buffer" } else { type_name(v.tag) } }
+
+fn Vm.l_table(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw } {
+    match op {
+        0 => { let t = vm.need_open(a, 1)?; vm.t.v[t].wipe(); 0 }
+        1 => {
+            let t = vm.need_table(a, 1)?
+            let m = vm.t.v[t].meta
+            if !vm.in_meta(m, M_METATABLE).is_nil() { fail vm.arg_error(1, "table has a protected metatable") }
+            let c = vm.t.alloc().to_u64()
+            vm.put(a.base - 1, Value.obj(TAB, c.to_u32()))
+            let slots = vm.t.v[t].slots()
+            let n = vm.t.v[t].n.to_u64()
+            vm.t.reserve(c, slots, vm.t.v[t].nodes.len())
+            for i in 0..n { vm.t.fresh += vm.t.v[c].push(vm.t.v[t].at(i)) }
+            // In the same places, so that they are in the same order.
+            for i in 0..vm.t.v[t].nodes.len() { vm.t.v[c].nodes[i] = vm.t.v[t].nodes[i] }
+            vm.t.v[c].last_free = vm.t.v[t].last_free
+            vm.t.v[c].meta = m
+            1
+        }
+        2 => {
+            let n = vm.need_int(a, 1)?
+            if n < 0 || n > 1 << 26 { fail vm.arg_error(1, "size out of range") }
+            let v = vm.arg(a, 2)
+            vm.fits(n.to_u64() * VAL_COST, vm.x.top)?
+            let t = vm.t.alloc()
+            vm.put(a.base - 1, Value.obj(TAB, t))
+            vm.t.reserve(t.to_u64(), n.to_u64(), 0)
+            // Its places are there, and empty.
+            if v.none_or_nil() { vm.t.v[t].widen_to(n.to_u64()) } else { vm.t.hold(v); for i in 0..n { vm.t.fresh += vm.t.v[t].set_int(i + 1, v) } }
+            1
+        }
+        3 => {
+            let t = vm.need_table(a, 1)?
+            let v = vm.need_any(a, 2)?
+            let i = vm.opt_int(a, 3, 1)?
+            if i < 1 { fail vm.arg_error(3, "index out of range") }
+            loop {
+                let e = if i > 0x7fffffff { VNIL } else { vm.t.v[t].get_int(i) }
+                if e.is_nil() { return vm.ret(a, VNIL) }
+                if vm.is_equal(v, e)? { return vm.ret(a, Value.int(i)) }
+                i += 1
+            }
+        }
+        4 => {
+            let t = vm.need_table(a, 1)?
+            let f = vm.need_func(a, 2)?
+            let k = VNIL
+            loop {
+                let .Some(pos) = vm.t.v[t].pos_after(k) else { return 0 }
+                let .Some(at) = vm.t.v[t].seek(pos) else { return 0 }
+                k = vm.t.v[t].key_at(at)
+                vm.put(a.base - 1, k)
+                let r = vm.call1(f, k, vm.t.v[t].val_at(at))?
+                if !r.is_nil() { return vm.ret(a, r) }
+            }
+        }
+        5 => {
+            let t = vm.need_table(a, 1)?
+            let f = vm.need_func(a, 2)?
+            let n = vm.t.v[t].len().to_i64()
+            for i in 1..n + 1 {
+                let r = vm.call1(f, Value.int(i), vm.t.v[t].get_int(i))?
+                if !r.is_nil() { return vm.ret(a, r) }
+            }
+            0
+        }
+        6 => {
+            let t = vm.need_table(a, 1)?
+            if vm.t.v[t].bits & T_FROZEN != 0 { fail vm.arg_error(1, "table is already frozen") }
+            if !vm.in_meta(vm.t.v[t].meta, M_METATABLE).is_nil() { fail vm.arg_error(1, "table has a protected metatable") }
+            vm.freeze(t)
+            vm.ret(a, Value.obj(TAB, t.to_u32()))
+        }
+        7 => { let t = vm.need_table(a, 1)?; vm.ret(a, Value.int(vm.t.v[t].len().to_i64())) }
+        8 => { let t = vm.need_table(a, 1)?; vm.ret(a, Value.bool(vm.t.v[t].bits & T_FROZEN != 0)) }
+        9 => {
+            let t = vm.need_table(a, 1)?
+            let most = Value.int(0)
+            let pos: u64 = 0
+            while vm.t.v[t].seek(pos) is .Some(at) {
+                pos = at + 1
+                let k = vm.t.v[t].key_at(at)
+                if k.is_num() && to_float(k) > to_float(most) { most = k }
+            }
+            vm.ret(a, most)
+        }
+        _ => {
+            let t = vm.need_open(a, 1)?
+            let f = if vm.arg(a, 2).none_or_nil() { VNIL } else { vm.need_func(a, 2)? }
+            let n = vm.t.v[t].len()
+            if n < 2 { return 0 }
+            let slots = vm.t.v[t].slots()
+            // One nested call for all the comparisons.
+            vm.x.top = a.base + 2
+            let nest = vm.nest()?
+            let ok = try { vm.l_sort(t, f, slots, 0, n.to_i64() - 1, n)?; true } catch { Throw { .. } => false }
+            vm.unnest(nest, ok)?
+            0
+        }
+    }
+}
+/// Whether element `i` is less than element `j`, in a list with `n` places.
+fn Vm.l_less(mut vm: Vm, t: u64, f: Value, n: u64, i: i64, j: i64) -> bool needs { Sys } fails { Throw } {
+    let r = vm.sort_less(f, vm.t.v[t].at(i.to_u64()), vm.t.v[t].at(j.to_u64()))?
+    if vm.t.v[t].slots() != n { fail vm.error("table modified during sorting") }
+    r
+}
+fn Vm.l_swap(mut vm: Vm, t: u64, i: i64, j: i64) {
+    vm.t.changed(mut vm.gc, t)
+    vm.t.v[t].swap(i.to_u64(), j.to_u64())
+}
+/// The same comparisons in the same order as Luau's, as programs can count them, and equal values get into the same places.
+fn Vm.l_sort(mut vm: Vm, t: u64, f: Value, n: u64, l0: i64, u0: i64, limit0: u64) needs { Sys } fails { Throw } {
+    let (l, u, limit) = (l0, u0, limit0)
+    while l < u {
+        if limit == 0 {
+            let count = u - l + 1
+            let i = count / 2 - 1
+            while i >= 0 { vm.l_sift(t, f, n, l, u, i)?; i -= 1 }
+            i = count - 1
+            while i > 0 { vm.l_swap(t, l, l + i); vm.l_sift(t, f, n, l, l + i - 1, 0)?; i -= 1 }
+            return
+        }
+        if vm.l_less(t, f, n, u, l)? { vm.l_swap(t, u, l) }
+        if u - l == 1 { return }
+        let m = l + (u - l) / 2
+        if vm.l_less(t, f, n, m, l)? { vm.l_swap(t, m, l) } else if vm.l_less(t, f, n, u, m)? { vm.l_swap(t, m, u) }
+        if u - l == 2 { return }
+        let p = u - 1
+        vm.l_swap(t, m, p)
+        let i = l
+        let j = p
+        loop {
+            i += 1
+            while vm.l_less(t, f, n, i, p)? { if i >= u { fail vm.error("invalid order function for sorting") }; i += 1 }
+            j -= 1
+            while vm.l_less(t, f, n, p, j)? { if j <= l { fail vm.error("invalid order function for sorting") }; j -= 1 }
+            if j < i { break }
+            vm.l_swap(t, i, j)
+        }
+        vm.l_swap(t, p, i)
+        limit = limit / 2 + limit / 4
+        if i - l < u - i { vm.l_sort(t, f, n, l, i - 1, limit)?; l = i + 1 } else { vm.l_sort(t, f, n, i + 1, u, limit)?; u = i - 1 }
+    }
+}
+fn Vm.l_sift(mut vm: Vm, t: u64, f: Value, n: u64, l: i64, u: i64, root0: i64) needs { Sys } fails { Throw } {
+    let root = root0
+    let count = u - l + 1
+    while root * 2 + 2 < count {
+        let next = root
+        if vm.l_less(t, f, n, l + next, l + root * 2 + 1)? { next = root * 2 + 1 }
+        if vm.l_less(t, f, n, l + next, l + root * 2 + 2)? { next = root * 2 + 2 }
+        if next == root { break }
+        vm.l_swap(t, l + root, l + next)
+        root = next
+    }
+    if root * 2 + 1 == count - 1 && vm.l_less(t, f, n, l + root, l + root * 2 + 1)? { vm.l_swap(t, l + root, l + root * 2 + 1) }
+}
+
+priv const HASH: [u8; 257] = [
+    151, 160, 137, 91, 90, 15, 131, 13, 201, 95, 96, 53, 194, 233, 7, 225, 140, 36, 103, 30, 69, 142, 8, 99, 37, 240, 21, 10, 23, 190, 6, 148,
+    247, 120, 234, 75, 0, 26, 197, 62, 94, 252, 219, 203, 117, 35, 11, 32, 57, 177, 33, 88, 237, 149, 56, 87, 174, 20, 125, 136, 171, 168, 68, 175,
+    74, 165, 71, 134, 139, 48, 27, 166, 77, 146, 158, 231, 83, 111, 229, 122, 60, 211, 133, 230, 220, 105, 92, 41, 55, 46, 245, 40, 244, 102, 143, 54,
+    65, 25, 63, 161, 1, 216, 80, 73, 209, 76, 132, 187, 208, 89, 18, 169, 200, 196, 135, 130, 116, 188, 159, 86, 164, 100, 109, 198, 173, 186, 3, 64,
+    52, 217, 226, 250, 124, 123, 5, 202, 38, 147, 118, 126, 255, 82, 85, 212, 207, 206, 59, 227, 47, 16, 58, 17, 182, 189, 28, 42, 223, 183, 170, 213,
+    119, 248, 152, 2, 44, 154, 163, 70, 221, 153, 101, 155, 167, 43, 172, 9, 129, 22, 39, 253, 19, 98, 108, 110, 79, 113, 224, 232, 178, 185, 112, 104,
+    218, 246, 97, 228, 251, 34, 242, 193, 238, 210, 144, 12, 191, 179, 162, 241, 81, 51, 145, 235, 249, 14, 239, 107, 49, 192, 214, 31, 181, 199, 106, 157,
+    184, 84, 204, 176, 115, 121, 50, 45, 127, 4, 150, 254, 138, 236, 205, 93, 222, 114, 67, 29, 24, 72, 243, 141, 128, 195, 78, 66, 215, 61, 156, 180,
+    151
+]
+priv const GRAD: [(f32, f32, f32); 16] = [(1.0, 1.0, 0.0), (-1.0, 1.0, 0.0), (1.0, -1.0, 0.0), (-1.0, -1.0, 0.0), (1.0, 0.0, 1.0), (-1.0, 0.0, 1.0), (1.0, 0.0, -1.0), (-1.0, 0.0, -1.0)
+    (0.0, 1.0, 1.0), (0.0, -1.0, 1.0), (0.0, 1.0, -1.0), (0.0, -1.0, -1.0), (1.0, 1.0, 0.0), (0.0, -1.0, 1.0), (-1.0, 1.0, 0.0), (0.0, -1.0, -1.0)]
+priv fn fade(t: f32) -> f32 { t * t * t * (t * (t * 6.0 - 15.0) + 10.0) }
+priv fn mix(t: f32, a: f32, b: f32) -> f32 { a + t * (b - a) }
+priv fn grad(h: u64, x: f32, y: f32, z: f32) -> f32 { let g = GRAD[HASH[h] & 15]; g.0 * x + g.1 * y + g.2 * z }
+/// Perlin noise, in the precision that Luau has: without its `FixMathNoisePrecision`, which is off in its program.
+priv fn perlin(x0: f64, y0: f64, z0: f64) -> f32 {
+    let at: [u64; 3] = [0; 3]
+    let d: [f32; 3] = [0.0; 3]
+    let i: u64 = 0
+    for v in [x0, y0, z0] {
+        let x = v.to_f32()
+        let low = std.f64.floor(x.to_f64())
+        at[i] = (as_c_int(low) & 255).to_u64()
+        d[i] = x - low.to_f32()
+        i += 1
+    }
+    let (x, y, z) = (d[0], d[1], d[2])
+    let (u, v, w) = (fade(x), fade(y), fade(z))
+    let a = (HASH[at[0]].to_u64() + at[1]) & 255
+    let aa = (HASH[a].to_u64() + at[2]) & 255
+    let ab = (HASH[a + 1].to_u64() + at[2]) & 255
+    let b = (HASH[at[0] + 1].to_u64() + at[1]) & 255
+    let ba = (HASH[b].to_u64() + at[2]) & 255
+    let bb = (HASH[b + 1].to_u64() + at[2]) & 255
+    let la = mix(u, grad(aa, x, y, z), grad(ba, x - 1.0, y, z))
+    let lb = mix(u, grad(ab, x, y - 1.0, z), grad(bb, x - 1.0, y - 1.0, z))
+    let lc = mix(u, grad(aa + 1, x, y, z - 1.0), grad(ba + 1, x - 1.0, y, z - 1.0))
+    let ld = mix(u, grad(ab + 1, x, y - 1.0, z - 1.0), grad(bb + 1, x - 1.0, y - 1.0, z - 1.0))
+    mix(w, mix(v, la, lb), mix(v, lc, ld))
+}
+
+@overflow(wrap)
+fn Vm.l_math(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw } {
+    if op == 14 {
+        if a.n == 0 { let low = vm.luau_random(); let high = vm.luau_random(); return vm.one(a, (low | high << 32).to_f64() / 18446744073709551616.0) }
+        let l: i64 = 1
+        let u = vm.need_int(a, 1)?
+        if a.n == 1 { if l > u { fail vm.arg_error(1, "interval is empty") } }
+        else if a.n == 2 {
+            l = u
+            u = vm.need_int(a, 2)?
+            if l > u { fail vm.arg_error(2, "interval is empty") }
+            if u - l >= 0xffffffff { fail vm.arg_error(2, "interval is too large") }
+        } else { fail vm.error("wrong number of arguments") }
+        let r = (u - l + 1).to_u64() * vm.luau_random()
+        return vm.ret(a, Value.int(l + (r >> 32).to_i64()))
+    }
+    if op == 15 { let s = vm.need_int(a, 1)?; vm.luau_seed(s.to_u64()); return 0 }
+    let x = vm.need_num(a, 1)?
+    match op {
+        0 => {
+            let low = vm.need_num(a, 2)?
+            let high = vm.need_num(a, 3)?
+            if !(low <= high) { fail vm.arg_error(3, "max must be greater than or equal to min") }
+            let r = if x < low { low } else { x }
+            vm.ret(a, luau_num(if r > high { high } else { r }))
+        }
+        1 => vm.one(a, vm.hyper(13, x)),
+        2 => vm.one(a, x / (std.f64.PI / 180.0)),
+        3 => { let y = vm.need_num(a, 2)?; vm.ret(a, luau_num(vm.c_math(LM_FMOD, x, y))) }
+        4 => vm.ret(a, Value.bool((x - x) == 0.0)),
+        5 => vm.ret(a, Value.bool(x.abs() == std.f64.INFINITY)),
+        6 => vm.ret(a, Value.bool(x.is_nan())),
+        7 => { let y = vm.need_num(a, 2)?; let t = vm.need_num(a, 3)?; vm.ret(a, luau_num(if t == 1.0 { y } else { x + (y - x) * t })) }
+        8 => vm.one(a, vm.c_math(LM_LOG10, x, 0.0)),
+        9 => {
+            let p = vm.need_num(a, 2)?
+            let q = vm.need_num(a, 3)?
+            let r = vm.need_num(a, 4)?
+            let s = vm.need_num(a, 5)?
+            vm.ret(a, luau_num(r + (x - p) * (s - r) / (q - p)))
+        }
+        10 => {
+            let i = if x < 0.0 { std.f64.ceil(x) } else { std.f64.floor(x) }
+            let f = if x.abs() == std.f64.INFINITY { 0.0 } else { x - i }
+            vm.ret2(a, luau_num(i), luau_num(if f == 0.0 && x.to_bits() >> 63 != 0 { -0.0 } else { f }))
+        }
+        11 => {
+            let y = if vm.arg(a, 2).none_or_nil() { 0.0 } else { vm.need_num(a, 2)? }
+            let z = if vm.arg(a, 3).none_or_nil() { 0.0 } else { vm.need_num(a, 3)? }
+            vm.ret(a, luau_num(perlin(x, y, z).to_f64()))
+        }
+        12 => { let y = vm.need_num(a, 2)?; vm.ret(a, luau_num(vm.pow(x, y))) }
+        13 => vm.one(a, x * (std.f64.PI / 180.0)),
+        16 => {
+            // Half away from 0. What is this large has no fraction.
+            if !(x.abs() < 4503599627370496.0) { return vm.ret(a, luau_num(x)) }
+            let r = std.f64.floor(x.abs())
+            if x.abs() - r >= 0.5 { r += 1.0 }
+            vm.ret(a, luau_num(if x.to_bits() >> 63 != 0 { -r } else { r }))
+        }
+        17 => vm.ret(a, Value.int(if x > 0.0 { 1 } else if x < 0.0 { -1 } else { 0 })),
+        18 => vm.one(a, vm.hyper(14, x)),
+        _ => vm.one(a, vm.hyper(15, x)),
+    }
+}
+
+/// `cosh`, `sinh` or `tanh`.
+fn Vm.hyper(vm: Vm, f: u64, x: f64) -> f64 needs { Native } { let at = Native.math(f); if at == 0 { math_of(f, x, 0.0) } else { Native.call(at, x, 0.0) } }
+
+/// `utf8`: as in Lua 5.3, but what is no character at all is never taken.
+fn Vm.l_utf8(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw } {
+    if op == 0 {
+        let out = std.bytes.Bytes.new()
+        for i in 1..a.n + 1 {
+            let c = vm.need_int(a, i)?
+            if c < 0 || c > 0x10ffff { fail vm.arg_error(i, "value out of range") }
+            push_utf8(mut out, c.to_u32())
+        }
+        return vm.ret_str(a, out)
+    }
+    let s = vm.need_str(a, 1)?
+    let len = vm.s.len(s.bits)
+    let end = len.to_i64()
+    match op {
+        1 => {
+            let i = u_pos(vm.opt_int(a, 2, 1)?, len)
+            let j = u_pos(vm.opt_int(a, 3, i)?, len)
+            if i < 1 { fail vm.arg_error(2, "out of range") }
+            if j > end { fail vm.arg_error(3, "out of range") }
+            let at = (i - 1).to_u64()
+            let n: u64 = 0
+            if j >= i && (j - i + 1).to_u64() + a.n > LUAU_SLOTS { fail vm.error("stack overflow (string slice too long)") }
+            if j >= i { vm.ensure(a.base + (j - i).to_u64() + 5)? }
+            while at.to_i64() < j {
+                let .Some((c, m)) = decode(vm.s.view(s.bits), at, true) else { fail vm.error("invalid UTF-8 code") }
+                vm.put(a.base - 1 + n, Value.int(c.to_i64()))
+                n += 1
+                at = m
+            }
+            n
+        }
+        2 => vm.ret3(a, Value.obj(NAT, N_L_CODES), s, Value.int(0)),
+        3 => {
+            let i = u_pos(vm.opt_int(a, 2, 1)?, len)
+            let j = u_pos(vm.opt_int(a, 3, -1)?, len)
+            if i < 1 || i - 1 > end { fail vm.arg_error(2, "initial position out of string") }
+            if j - 1 >= end { fail vm.arg_error(3, "final position out of string") }
+            let at = i - 1
+            let n: i64 = 0
+            while at < j {
+                let .Some((_, m)) = decode(vm.s.view(s.bits), at.to_u64(), true) else { return vm.ret2(a, VNIL, Value.int(at + 1)) }
+                at = m.to_i64()
+                n += 1
+            }
+            vm.ret(a, Value.int(n))
+        }
+        4 => {
+            let n = vm.need_int(a, 2)?
+            let i = u_pos(vm.opt_int(a, 3, if n >= 0 { 1 } else { end + 1 })?, len) - 1
+            if i < 0 || i > end { fail vm.arg_error(3, "position out of range") }
+            let at = i.to_u64()
+            if n == 0 { while at > 0 && cont(vm.s.view(s.bits), at) { at -= 1 } }
+            else {
+                if cont(vm.s.view(s.bits), at) { fail vm.error("initial position is a continuation byte") }
+                if n < 0 {
+                    while n < 0 && at > 0 { at -= 1; while at > 0 && cont(vm.s.view(s.bits), at) { at -= 1 }; n += 1 }
+                } else {
+                    n -= 1
+                    while n > 0 && at < len { at += 1; while cont(vm.s.view(s.bits), at) { at += 1 }; n -= 1 }
+                }
+            }
+            vm.ret(a, if n == 0 { Value.int(at.to_i64() + 1) } else { VNIL })
+        }
+        _ => {
+            let n = if vm.to_num(vm.arg(a, 2)).is_nil() { -1 } else { vm.need_int(a, 2)? - 1 }
+            if n < 0 { n = 0 } else if n < end { n += 1; while cont(vm.s.view(s.bits), n.to_u64()) { n += 1 } }
+            if n >= end { return 0 }
+            let .Some((c, m)) = decode(vm.s.view(s.bits), n.to_u64(), true) else { fail vm.error("invalid UTF-8 code") }
+            if cont(vm.s.view(s.bits), m) { fail vm.error("invalid UTF-8 code") }
+            vm.ret2(a, Value.int(n + 1), Value.int(c.to_i64()))
+        }
+    }
+}
+
+fn Vm.l_os(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw } {
+    match op {
+        0 => vm.l_date(a)?,
+        1 => {
+            let x = vm.need_num(a, 1)?
+            let y = if vm.arg(a, 2).none_or_nil() { 0.0 } else { vm.need_num(a, 2)? }
+            vm.ret(a, luau_num(std.f64.trunc(x) - std.f64.trunc(y)))
+        }
+        _ => vm.l_time(a)?,
+    }
+}
+
+/// In Lua, so that the functions may yield.
+priv const FINISH: [u8; 173] = b"local pcall = ... return function(t, how, ...) for i = #t, 1, -1 do local ok, e = pcall(t[i], how, ...) if not ok then return false, e end end return how ~= \"error\", ... end"
+fn Vm.l_co(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw } {
+    match op {
+        0 => {
+            let co = vm.need_thread(a, 1)?
+            let st = vm.thrs[co].status
+            if st == T_NORMAL || st == T_RUNNING { fail vm.error("cannot close ${vm.status_of(co)} coroutine") }
+            let failed = st == T_FAILED
+            let e = vm.close_thread(co)
+            if failed { return vm.ret2(a, Value.bool(false), e) }
+            if vm.run_finally(co, a.base, 0, "cancelled")? { return SWITCH }
+            vm.ret(a, Value.bool(true))
+        }
+        1 => {
+            let co = vm.need_thread(a, 1)?
+            if vm.arg(a, 2).none_or_nil() { fail vm.error("missing argument #2") }
+            if vm.thrs[co].status == T_DEAD || vm.thrs[co].status == T_FAILED { fail vm.rt_error("cannot register a finalizer on dead coroutine") }
+            if co == 0 { fail vm.rt_error("cannot register a finalizer on the main thread") }
+            if vm.finals == 0 {
+                let own = vm.kept("finally")
+                let text = std.bytes.Bytes.new()
+                text.push_bytes(FINISH)
+                let make = vm.load(move text, "=[C]", true, false)?
+                let run = vm.call1(make, Value.obj(NAT, N_PCALL), VNIL)?
+                vm.set_field(vm.registry.to_u64(), "finish", run)
+                vm.finals = own.bits.to_u32()
+            }
+            let all = vm.finals.to_u64()
+            let k = Value.obj(THR, co)
+            let t = vm.t.v[all].get(k)
+            if t.is_nil() { t = Value.obj(TAB, vm.t.alloc()); vm.raw_set(all, k, t)? }
+            let n = vm.t.v[t.bits].len().to_i64()
+            vm.raw_set(t.bits, Value.int(n + 1), vm.arg(a, 2))?
+            0
+        }
+        2 => if vm.cur == 0 { vm.ret2(a, Value.obj(THR, 0), VNIL) } else { vm.ret(a, Value.obj(THR, vm.cur)) },
+        3 => { let co = vm.need_thread(a, 1)?; vm.ret_str(a, vm.status_of(co)) }
+        _ => vm.co(4, a)?,
+    }
+}
+/// Calls what `coroutine.finally` has for thread `co`, last one first, with `how` it ended and its `n` results, which are at slot
+/// `from`. Below 0 if one failed; its error is in `err` then.
+/// shortcut: they can't yield, as this waits for them.
+/// Calls what `coroutine.finally` got for thread `co`, last one first, with `how` it ended and the `n` values from slot `from` on. This
+/// takes the place of the built-in function that is running, whose results are then `true` or `false` and these values. False if there is none.
+pub fn Vm.run_finally(mut vm: Vm, co: u32, from: u64, n: u64, how: str) -> bool needs { Sys } fails { Throw } {
+    if vm.finals == 0 { return false }
+    let k = Value.obj(THR, co)
+    let t = vm.t.v[vm.finals].get(k)
+    if t.is_nil() { return false }
+    vm.t.fresh += vm.t.v[vm.finals].set(k, VNIL)
+    let f = vm.field(vm.registry.to_u64(), "finish")
+    let to = vm.pend.func.to_u64()
+    let p = std.num.max(from, to) + n + 4
+    vm.ensure(p + n + 4)?
+    vm.put(p + 1, t)
+    vm.put(p, f)
+    let s = vm.str(how)
+    vm.put(p + 2, s)
+    for i in 0..n { vm.put(p + 3 + i, vm.at(from + i)) }
+    vm.stand_in(K_PASS)
+    vm.precall(p, n + 2, -1, C_PASS, 0, 0)?
+    true
+}
+
+/// `debug.info`.
+fn Vm.l_info(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
+    let (thr, d) = vm.debug_thread(a)
+    let v = vm.arg(a, d + 1)
+    let f = v
+    let fr: Option<Frame> = .None
+    let there = true
+    if !vm.to_num(v).is_nil() {
+        let n = vm.need_int(a, d + 1)?
+        if n < 0 { fail vm.arg_error(d + 1, "level can't be negative") }
+        if vm.level_index(thr, n.to_u64()) is .Some(i) { fr = .Some(vm.frame(thr, i)); f = vm.frame_func(thr, vm.frame(thr, i)) } else { there = false }
+    } else if d != 0 || !v.is_func() { fail vm.arg_error(d + 1, "function or level expected") }
+    let what = vm.need_str(a, d + 2)?
+    if !there { return 0 }
+    let p: u32 = if f.tag == FN && vm.clos[f.bits].proto < NATIVE { vm.clos[f.bits].proto } else { NONE }
+    let seen: u64 = 0
+    let out: Vec<Value> = []
+    for i in 0..vm.s.len(what.bits) {
+        let c = vm.bytes(what)[i]
+        if c >= 'a' && c <= 'z' {
+            let bit = 1u64 << (c - 'a').to_u64()
+            if seen & bit != 0 { fail vm.arg_error(d + 2, "duplicate option") }
+            seen |= bit
+        }
+        match c {
+            's' => { let b = std.bytes.Bytes.new(); vm.push_source(mut b, p); let s = vm.str(b); out.push(s) }
+            'l' => out.push(Value.int(if p == NONE { -1 } else if fr is .Some(f) { vm.line_of(f) } else { vm.protos[p].line.to_i64() })),
+            'n' => { let s = vm.str(vm.luau_name(f)); out.push(s) }
+            'f' => out.push(f),
+            'a' => {
+                out.push(Value.int(if p == NONE { 0 } else { vm.hot[p].params.to_i64() }))
+                out.push(Value.bool(p == NONE || vm.hot[p].flags & F_VARARG != 0))
+            }
+            _ => fail vm.arg_error(d + 2, "invalid option"),
+        }
+    }
+    vm.ensure(a.base + out.len())?
+    for i in 0..out.len() { vm.put(a.base - 1 + i, out[i]) }
+    out.len()
+}
+fn Vm.push_source(vm: Vm, mut out: std.bytes.Bytes, p: u32) {
+    if p == NONE { out.push_str("[C]") } else if vm.protos[p].source == 0 { out.push_byte('?') } else { push_chunk_id(mut out, vm.s.view(vm.protos[p].source.to_u64()), vm.mode.id_size()) }
+}
+fn Vm.l_traceback(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
+    let (thr, d) = vm.debug_thread(a)
+    let out = std.bytes.Bytes.new()
+    if !vm.arg(a, d + 1).none_or_nil() { let s = vm.need_str(a, d + 1)?; out.push_bytes(vm.bytes(s)); out.push_byte('\n') }
+    let n = vm.opt_int(a, d + 2, if thr == vm.cur { 1 } else { 0 })?
+    if n < 0 { fail vm.arg_error(d + 2, "level can't be negative") }
+    vm.push_trace(mut out, thr, n.to_u64(), false)
+    vm.ret_str(a, out)
+}
+/// Runs a script as Luau's program does: in a coroutine of its own. If that fails, `vm.err` is all that it prints.
+pub fn Vm.run_script(mut vm: Vm, f: Value, args: [Value]) needs { Sys } fails { Throw } {
+    let co = vm.new_thread(f)
+    let list: Vec<Value> = [Value.obj(THR, co)]
+    for v in args { list.push(v) }
+    // Keeps the coroutine while the messages are made.
+    let p = vm.push(Value.obj(THR, co))
+    let r = vm.call(Value.obj(NAT, N_RESUME), list)?
+    if !r[0].falsy() && vm.thrs[co].status == T_DEAD { vm.x.top = p; return }
+    let out = std.bytes.Bytes.new()
+    if !r[0].falsy() { out.push_str("thread yielded unexpectedly") }
+    else if r.len() > 1 && r[1].tag == STR { out.push_bytes(vm.bytes(r[1])) }
+    else if r.len() > 1 && r[1].is_num() { let s = vm.to_str(r[1]); out.push_bytes(vm.bytes(s)) }
+    out.push_str("\nstacktrace:\n")
+    vm.push_trace(mut out, co, 0, true)
+    vm.x.top = p
+    fail vm.throw(vm.str(out))
+}
+/// A line for each function that runs in thread `thr`; `c` says whether built-in ones count.
+pub fn Vm.push_trace(vm: Vm, mut out: std.bytes.Bytes, thr: u32, level0: u64, c: bool) {
+    let total: u64 = 0
+    while vm.level_index(thr, total) is .Some(_) { total += 1 }
+    let level = level0
+    while vm.level_index(thr, level) is .Some(i) {
+        level += 1
+        let f = vm.frame_func(thr, vm.frame(thr, i))
+        let p: u32 = if f.tag == FN && vm.clos[f.bits].proto < NATIVE { vm.clos[f.bits].proto } else { NONE }
+        if p == NONE && !c { continue }
+        vm.push_source(mut out, p)
+        if p != NONE { out.push_byte(':'); out.push_i64(vm.line_of(vm.frame(thr, i))) }
+        let name = vm.luau_name(f)
+        if name != "" { out.push_str(" function "); out.push_str(name) }
+        out.push_byte('\n')
+        if c && total > 20 && level == 10 { out.push_str("... (+${total - 20} frames)\n"); level = total - 10 }
+    }
+}
+
+@overflow(wrap)
+fn Vm.l_bit(mut vm: Vm, op: u32, a: Args) -> u64 fails { Throw } {
+    if op == 1 || op == 3 || op == 4 || op == 5 {
+        let r: i64 = if op == 1 || op == 4 { 0xffffffff } else { 0 }
+        for i in 1..a.n + 1 { let x = vm.need_bits(a, i)?; r = if op == 3 { r | x } else if op == 5 { r ^ x } else { r & x } }
+        return vm.ret(a, if op == 4 { Value.bool(r != 0) } else { Value.int(r) })
+    }
+    let x = vm.need_bits(a, 1)?
+    let r = match op {
+        0 | 11 | 14 => {
+            let n = vm.need_int(a, 2)?
+            let left = if op == 11 { n } else { 0 - n }
+            if op == 0 && n >= 0 { let s = (x ^ 0x80000000) - 0x80000000; s >> std.num.min(n, 31) }
+            else if left >= 32 || left <= -32 { 0 }
+            else if left >= 0 { x << left } else { x >> (0 - left) }
+        }
+        2 => ~x,
+        6 => (x >> 24) | ((x >> 8) & 0xff00) | ((x << 8) & 0xff0000) | (x << 24),
+        7 => if x == 0 { 32 } else { x.to_u64().leading_zeros().to_i64() - 32 },
+        8 => if x == 0 { 32 } else { x.to_u64().trailing_zeros().to_i64() },
+        10 | 13 => { let n = vm.need_int(a, 2)?; if op == 13 { n = 0 - n }; n &= 31; (x << n) | (x >> (32 - n)) }
+        _ => {
+            let k: u64 = if op == 12 { 3 } else { 2 }
+            let v = if op == 12 { vm.need_bits(a, 2)? } else { 0 }
+            let f = vm.need_int(a, k)?
+            let w = vm.opt_int(a, k + 1, 1)?
+            if f < 0 { fail vm.arg_error(k, "field cannot be negative") }
+            if w <= 0 { fail vm.arg_error(k + 1, "width must be positive") }
+            if f + w > 32 { fail vm.error("trying to access non-existent bits") }
+            let mask: i64 = (1 << w) - 1
+            if op == 12 { (x & ~(mask << f)) | ((v & mask) << f) } else { (x >> f) & mask }
+        }
+    }
+    vm.ret(a, Value.int(r & 0xffffffff))
+}
+
+// `buffer`.
+
+fn Vm.need_luau_buffer(mut vm: Vm, a: Args, i: u64) -> (u64, i64) fails { Throw } {
+    let v = vm.arg(a, i)
+    if !vm.is_luau_buffer(v) { fail vm.arg_type_error(a, i, "buffer") }
+    (vm.uds[v.bits].data, vm.uds[v.bits].size.to_i64())
+}
+pub fn Vm.new_buffer(mut vm: Vm, n: u64) -> Value needs { Sys } fails { Throw } {
+    vm.fits(n, vm.x.top)?
+    vm.c_tidy()
+    let at = Native.f_new(std.num.max(n, 1), 8)
+    if at == 0 { fail vm.throw_str("not enough memory") }
+    let v = vm.new_udata(UD_LUAU, at, 0)
+    vm.uds[v.bits].size = n
+    vm.t.fresh += n
+    v
+}
+fn Vm.out_of_bounds(mut vm: Vm) -> Throw { vm.error("buffer access out of bounds") }
+/// The kind and size of the numbers that the functions named `readf32` and so on take; see `Native.f_peek`.
+priv const SIZES: [(u32, i64); 8] = [(8, 4), (9, 8), (3, 2), (5, 4), (1, 1), (4, 2), (6, 4), (2, 1)]
+
+@overflow(wrap)
+fn Vm.l_buffer(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw } {
+    if op == 1 {
+        let n = vm.need_int(a, 1)?
+        if n < 0 { fail vm.arg_error(1, "size") }
+        let v = vm.new_buffer(n.to_u64())?
+        return vm.ret(a, v)
+    }
+    if op == 3 {
+        let s = vm.need_str(a, 1)?
+        let v = vm.new_buffer(vm.s.len(s.bits))?
+        Native.f_write(vm.uds[v.bits].data, vm.bytes(s))
+        return vm.ret(a, v)
+    }
+    let (at, len) = vm.need_luau_buffer(a, 1)?
+    match op {
+        0 => {
+            let to = vm.need_int(a, 2)?
+            let (src, size) = vm.need_luau_buffer(a, 3)?
+            let from = vm.opt_int(a, 4, 0)?
+            let n = vm.opt_int(a, 5, as_c_int((size - from).to_f64()))?
+            if n < 0 || from < 0 || from + n > size || to < 0 || to + n > len { fail vm.out_of_bounds() }
+            Native.f_copy(at + to.to_u64(), src + from.to_u64(), n.to_u64())
+            0
+        }
+        2 => {
+            let to = vm.need_int(a, 2)?
+            let c = vm.need_bits(a, 3)?
+            let n = vm.opt_int(a, 4, as_c_int((len - to).to_f64()))?
+            if n < 0 || to < 0 || to + n > len { fail vm.out_of_bounds() }
+            Native.f_fill(at + to.to_u64(), n.to_u64(), (c & 255).to_i32())
+            0
+        }
+        4 => vm.ret(a, Value.int(len)),
+        5 | 16 => {
+            let x = vm.need_num(a, 2)?
+            let n = vm.need_int(a, 3)?
+            let v = if op == 16 { vm.need_bits(a, 4)?.to_u64() } else { 0 }
+            let off = if x > -9223372036854775809.0 && x < 9223372036854775808.0 { x.to_i64() } else { std.i64.MIN }
+            if off < 0 { fail vm.out_of_bounds() }
+            if n < 0 || n > 32 { fail vm.error("bit count is out of range of [0; 32]") }
+            if (off + n).to_u64() > len.to_u64() * 8 { fail vm.out_of_bounds() }
+            let first = off / 8
+            let last = (off + n + 7) / 8
+            let data: u64 = 0
+            for i in first..last { data |= Native.f_peek(at + i.to_u64(), 2) << ((i - first) * 8).to_u64() }
+            let by = (off & 7).to_u64()
+            let mask = (1u64 << n.to_u64()) - 1
+            if op == 5 { return vm.ret(a, Value.int((data >> by & mask).to_i64())) }
+            data = (data & ~(mask << by)) | (v & mask) << by
+            for i in first..last { Native.f_poke(at + i.to_u64(), 2, data >> ((i - first) * 8).to_u64() & 255) }
+            0
+        }
+        11 => {
+            let off = vm.need_int(a, 2)?
+            let n = vm.need_int(a, 3)?
+            if n < 0 { fail vm.arg_error(3, "size") }
+            if off < 0 || off + n > len { fail vm.out_of_bounds() }
+            let s = vm.c_string(at + off.to_u64(), n.to_u64())
+            vm.ret(a, s)
+        }
+        15 => { let s = vm.c_string(at, len.to_u64()); vm.ret(a, s) }
+        22 => {
+            let off = vm.need_int(a, 2)?
+            let s = vm.need_str(a, 3)?
+            let size = vm.s.len(s.bits).to_i64()
+            let n = vm.opt_int(a, 4, size)?
+            if n < 0 { fail vm.arg_error(4, "count") }
+            if n > size { fail vm.error("string length overflow") }
+            if off < 0 || off + n > len { fail vm.out_of_bounds() }
+            Native.f_write(at + off.to_u64(), vm.bytes(s)[0..n.to_u64()])
+            0
+        }
+        _ => {
+            // `readstring` and `writestring` are among these in the lists.
+            let k = if op < 11 { op - 6 } else if op < 15 { op - 7 } else if op < 22 { op - 17 } else { op - 18 }
+            let (kind, size) = SIZES[k]
+            let off = vm.need_int(a, 2)?
+            let x: u64 = if op < 15 { 0 } else if kind >= 8 { vm.need_num(a, 3)?.to_bits() } else { vm.need_bits(a, 3)?.to_u64() }
+            if off < 0 || off + size > len { fail vm.out_of_bounds() }
+            let p = at + off.to_u64()
+            if op < 15 {
+                let x = Native.f_peek(p, kind)
+                return vm.ret(a, if kind >= 8 { luau_num(std.f64.from_bits(x)) } else { Value.int(x.to_i64()) })
+            }
+            Native.f_poke(p, kind, x)
+            0
+        }
+    }
+}
+
+/// `os.date`: `*t` and `strftime` with the conversions that Luau allows.
+/// `table.move` once its limits are checked: `n` elements of `src` from `f` on to `t` in `dst`.
+pub fn Vm.l_move(mut vm: Vm, src: u64, dst: u64, f: i64, n: i64, t: i64) needs { Sys } fails { Throw } {
+    if vm.t.v[dst].bits & T_FROZEN != 0 { fail vm.frozen_error() }
+    let size = vm.t.v[dst].slots().to_i64()
+    let most = std.num.max(size.to_u64() + vm.t.v[dst].nodes.len(), vm.t.v[src].slots() + vm.t.v[src].nodes.len()).to_i64()
+    if t > 0 && t - 1 <= size && t - 1 + n > 1 << 26 { fail vm.rt_error("table overflow") }
+    if n <= 32 || n / 2 <= most {
+        let up = t > f + n - 1 || t <= f || src != dst
+        for u in 0..n {
+            let i = if up { u } else { n - 1 - u }
+            vm.raw_set(dst, Value.int(t + i), vm.t.v[src].get_int(f + i))?
+        }
+        return
+    }
+    // Far more places than elements: goes over what is there instead, and takes it all out first.
+    let keys: Vec<i64> = []
+    let from = vm.t.alloc().to_u64()
+    let _ = vm.push(Value.obj(TAB, from.to_u32()))
+    let pos: u64 = 0
+    while vm.t.v[src].seek(pos) is .Some(at) {
+        pos = at + 1
+        let k = vm.t.v[src].key_at(at)
+        if k.tag != INT || k.as_int() < f || k.as_int() >= f + n { continue }
+        keys.push(k.as_int())
+        vm.raw_set(from, Value.int(keys.len().to_i64()), vm.t.v[src].val_at(at))?
+    }
+    pos = 0
+    while vm.t.v[dst].seek(pos) is .Some(at) {
+        pos = at + 1
+        let k = vm.t.v[dst].key_at(at)
+        if k.tag == INT && k.as_int() >= t && k.as_int() < t + n { vm.raw_set(dst, k, VNIL)? }
+    }
+    for i in 0..keys.len() { vm.raw_set(dst, Value.int(keys[i] - f + t), vm.t.v[from].get_int(i.to_i64() + 1))? }
+}
+fn Vm.l_date(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
+    let f = vm.opt_str(a, 1, b"%c")?
+    let fmt = std.bytes.Bytes.new()
+    fmt.push_bytes(vm.bytes(f))
+    let t = if vm.arg(a, 2).none_or_nil() { std.sys.Clock.wall().ns / 1000000000 } else { let x = vm.need_num(a, 2)?; if x.abs() < 1e18 { x.to_i64() } else { std.i64.MIN } }
+    let i: u64 = 0
+    let utc = fmt.len() > 0 && fmt.byte(0) == '!'
+    if utc { i = 1 }
+    if (t < 0 && !utc) || t > 67768036191676799 || t < -67768040609740800 { return vm.ret(a, VNIL) }
+    let x = if utc { split_time(t, 0, false) } else { local_time(t) }
+    if std.bytes.eq(fmt.view_range(i, fmt.len()), b"*t") {
+        let r = vm.t.alloc()
+        vm.set_time_fields(r.to_u64(), x)
+        return vm.ret(a, Value.obj(TAB, r))
+    }
+    let out = std.bytes.Bytes.new()
+    while i < fmt.len() {
+        let c = fmt.byte(i)
+        i += 1
+        if c != '%' || i == fmt.len() { out.push_byte(c); continue }
+        if std.bytes.find_byte_opt(b"aAbBcdHIjmMpSUwWxXyYzZ%", fmt.byte(i)) is .None { fail vm.arg_error(1, "invalid conversion specifier") }
+        push_date(mut out, fmt.byte(i), x, utc, t)
+        i += 1
+    }
+    vm.ret_str(a, out)
+}
+/// A field of a date table as a whole number.
+fn Vm.date_field(mut vm: Vm, t: u64, name: str, d: i64) -> i64 fails { Throw } {
+    let v = vm.to_num(vm.field(t, name))
+    if v.tag == INT { return as_c_int(v.as_int().to_f64()) }
+    if v.tag == FLT { return as_c_int(v.as_float()) }
+    if d < 0 { fail vm.error("field '$name' missing in date table") }
+    d
+}
+/// `os.time`: a table is in UTC, and gives nil if it is before 1970.
+fn Vm.l_time(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
+    if vm.arg(a, 1).none_or_nil() { return vm.ret(a, Value.int(std.sys.Clock.wall().ns / 1000000000)) }
+    let t = vm.need_table(a, 1)?
+    let sec = vm.date_field(t, "sec", 0)?
+    let min = vm.date_field(t, "min", 0)?
+    let hour = vm.date_field(t, "hour", 12)?
+    let day = vm.date_field(t, "day", -1)?
+    let mon = vm.date_field(t, "month", -1)? - 1
+    let year = vm.date_field(t, "year", -1)?
+    // C's division, which rounds to 0, as Luau has it.
+    let y = year + 4800 - ((if mon % 12 < 2 { 1 } else { 0 }) - mon / 12)
+    let m = mon + 1 + 12 * ((if mon % 12 < 2 { 1 } else { 0 }) - mon / 12) - 3
+    let days = day + (153 * m + 2) / 5 + 365 * y + y / 4 - y / 100 + y / 400 - 32045 - 2440588
+    let r = days * 86400 + hour * 3600 + min * 60 + sec
+    vm.ret(a, if days < 0 || r < 0 { VNIL } else { luau_num(r.to_f64()) })
+}
+
+// `require`, which goes by files: `./` and `../` from the file that asks, `@self` inside of its folder, and the names in `.luaurc`.
+// shortcut: `.config.luau` files are not read.
+
+/// `path` without `.` and needless `..`; a relative one begins with `./` or `../`.
+pub fn normal_path(path: str) -> str {
+    let parts: Vec<str> = []
+    let root = std.text.starts_with(path, "/")
+    for p in std.text.split(path, "/") {
+        if p == "" || p == "." { continue }
+        if p != ".." { parts.push("$p"); continue }
+        if parts.len() == 0 { if !root { parts.push("..") } }
+        else if parts[parts.len() - 1] == ".." { parts.push("..") }
+        else { let _ = parts.pop() ?? "" }
+    }
+    let out = if root { "/" } else if parts.len() == 0 || parts[0] != ".." { "./" } else { "" }
+    for i in 0..parts.len() { if i > 0 { out = "$out/" }; out = "$out${parts[i]}" }
+    if std.text.ends_with(out, "..") { "$out/" } else { out }
+}
+priv fn is_kind(path: str, dir: bool) -> bool needs { Sys } {
+    try { let s = std.sys.Fs.stat(path)?; if dir { s.kind is .Dir } else { !(s.kind is .Dir) } } catch { std.sys.IoError { .. } => false }
+}
+/// The file of the module at `path`: 0 if there is none, 1 if there are several, else 2; a folder without an `init` file counts as one, without a name.
+priv fn module_file(path: str) -> (u32, str) needs { Sys } {
+    let n: u32 = 0
+    let file = ""
+    if !std.text.ends_with(path, "/init") { for end in [".luau", ".lua"] { if is_kind("$path$end", false) { n += 1; file = "$path$end" } } }
+    if is_kind(path, true) {
+        if n > 0 { return (1, "") }
+        for end in ["/init.luau", "/init.lua"] { if is_kind("$path$end", false) { n += 1; file = "$path$end" } }
+        if n == 0 { return (2, "") }
+    }
+    (if n > 1 { 1 } else { n * 2 }, file)
+}
+/// The path of the module that is in `file`.
+priv fn module_path(file: str) -> str {
+    for end in ["/init.luau", "/init.lua", ".luau", ".lua"] { if std.text.ends_with(file, end) { return std.text.from_utf8_lossy(std.bytes.of_str(file)[0..file.len() - end.len()]) } }
+    "$file"
+}
+/// What `.luaurc` in `dir` has for `alias`: none without such a file or name.
+priv fn find_alias(dir: str, alias: str) -> Option<str> needs { Sys } {
+    let src = std.bytes.Bytes.new()
+    let ok = try { std.sys.Fs.read_into("$dir/.luaurc", mut src)?; true } catch { std.sys.IoError { .. } => false }
+    if !ok { return .None }
+    // Words, and the braces around them; comments are allowed.
+    let depth: u64 = 0
+    let inside = false
+    let last = ""
+    let i: u64 = 0
+    while i < src.len() {
+        let c = src.byte(i)
+        i += 1
+        if c == '/' && i < src.len() && src.byte(i) == '/' { while i < src.len() && src.byte(i) != '\n' { i += 1 }; continue }
+        if c == '{' { depth += 1; if depth == 2 { inside = last == "aliases" } }
+        if c == '}' { depth -= std.num.min(depth, 1); inside = false }
+        if c != '"' { continue }
+        let word = std.bytes.Bytes.new()
+        while i < src.len() && src.byte(i) != '"' { if src.byte(i) == '\\' && i + 1 < src.len() { i += 1 }; word.push_byte(src.byte(i)); i += 1 }
+        i += 1
+        let w = (move word).into_str_lossy()
+        while i < src.len() && is_space(src.byte(i)) { i += 1 }
+        if i < src.len() && src.byte(i) == ':' { last = w; continue }
+        if inside && last.lower() == alias { return .Some(w) }
+    }
+    .None
+}
+
+fn Vm.no_module(mut vm: Vm, path: str, why: str) -> Throw { vm.error("error requiring module \"$path\": $why") }
+/// Follows the parts of `path` from `at`.
+fn Vm.walk_path(mut vm: Vm, what: str, at0: str, path: str) -> str needs { Sys } fails { Throw } {
+    let at = "$at0"
+    let before = ""
+    for p in std.text.split(path, "/") {
+        if p == "" || p == "." { continue }
+        at = normal_path("$at/$p")
+        let (state, _) = module_file(at)
+        if p == ".." {
+            if state == 0 { fail vm.no_module(what, if before == "" { "could not get parent of requiring context" } else { "could not get parent of component \"$before\"" }) }
+        } else if state < 2 || p == ".config" { fail vm.no_module(what, "could not resolve child component \"$p\"${if state == 1 { " (ambiguous)" } else { "" }}") }
+        before = "$p"
+    }
+    at
+}
+fn Vm.l_require(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
+    if a.n == 0 { fail vm.luau_arg_error("invalid", 1, "string expected, got nil") }
+    let s = vm.need_str(a, 1)?
+    let what = vm.text(s.bits.to_u32())
+    let path = what.replace("\\", "/")
+    let from = ""
+    let up: u64 = 1
+    while vm.level(up) is .Some(f) { if f.kind == K_LUA { from = vm.text(vm.protos[vm.proto_of(f)].source); break }; up += 1 }
+    if from != "=stdin" && !std.text.starts_with(from, "@") { fail vm.error("require is not supported in this context") }
+    let me = if from == "=stdin" { "./stdin" } else { module_path(normal_path(std.text.from_utf8_lossy(std.bytes.of_str(from)[1..from.len()]))) }
+    let at = ""
+    if std.text.starts_with(path, "@") {
+        let alias = std.text.split(path, "/")[0].lower()
+        alias = std.text.from_utf8_lossy(std.bytes.of_str(alias)[1..alias.len()])
+        let rest = if std.text.contains(path, "/") { std.text.from_utf8_lossy(std.bytes.of_str(path)[alias.len() + 1..path.len()]) } else { "" }
+        at = me.clone()
+        let seen: Vec<str> = []
+        while alias != "self" {
+            // From the file's folder upwards.
+            let dir = normal_path("$me/..")
+            let to = find_alias(dir, alias)
+            let steps: u64 = 0
+            while to.is_none() && dir != "/" && steps < 64 && is_kind(dir, true) { dir = normal_path("$dir/.."); to = find_alias(dir, alias); steps += 1 }
+            let .Some(to) = to else { fail vm.no_module(what, "@$alias is not a valid alias") }
+            if !std.text.starts_with(to, "@") {
+                at = normal_path(if std.text.starts_with(to, ".") { "$dir/$to" } else { to })
+                if module_file(at).0 < 2 { fail vm.no_module(what, "could not jump to alias \"$to\"") }
+                break
+            }
+            if seen.contains(alias) { fail vm.no_module(what, "detected alias cycle (@$alias)") }
+            seen.push(alias)
+            alias = std.text.split(to, "/")[0].lower()
+            alias = std.text.from_utf8_lossy(std.bytes.of_str(alias)[1..alias.len()])
+            if std.text.contains(to, "/") { rest = "${std.text.from_utf8_lossy(std.bytes.of_str(to)[alias.len() + 1..to.len()])}/$rest" }
+        }
+        at = vm.walk_path(what, at, rest)?
+    } else if std.text.starts_with(path, "./") || std.text.starts_with(path, "../") || path == "." || path == ".." {
+        at = vm.walk_path(what, normal_path("$me/.."), path)?
+    } else { fail vm.no_module(what, "require path must start with a valid prefix: ./, ../, or @") }
+    let (_, file) = module_file(at)
+    if file == "" { fail vm.error("no module present at resolved path") }
+    let mods = vm.field(vm.registry.to_u64(), "_MODULES")
+    if mods.is_nil() { mods = Value.obj(TAB, vm.t.alloc()); vm.set_field(vm.registry.to_u64(), "_MODULES", mods) }
+    // One file has several relative names.
+    let key = try { std.sys.Fs.resolve(file)? } catch { std.sys.IoError { .. } => file.clone() }
+    let had = vm.field(mods.bits, key)
+    if !had.is_nil() { return vm.ret(a, had) }
+    let src = try { vm.read_chunk(file, false)? } catch { Throw { .. } => fail vm.error("could not read file '$file'") }
+    let f = try { vm.load(move src, "@$file", true, false)? } catch { Throw { .. } => {
+        // As there, a module with a syntax error is the text of that error.
+        let e = vm.err
+        vm.set_field(mods.bits, key, e)
+        return vm.ret(a, e)
+    } }
+    let _ = vm.push(f)
+    let r_co: u32 = 0
+    let r = try {
+        let g = vm.t.alloc()
+        vm.t.v[g].meta = vm.t.v[vm.globals].meta
+        vm.with_env(f, Value.obj(TAB, g))
+        let _ = vm.push(f)
+        // As a coroutine of its own, which must not yield.
+        let co = vm.new_thread(f)
+        r_co = co
+        let _ = vm.push(Value.obj(THR, co))
+        let r = vm.call(Value.obj(NAT, N_RESUME), [Value.obj(THR, co)])?
+        if r[0].falsy() { let _ = vm.throw(if r.len() > 1 { r[1] } else { VNIL }); fail Throw {} }
+        r
+    } catch { Throw { .. } => {
+        let e = vm.err
+        if e.tag == STR { fail vm.error("error while running module: ${vm.text(e.bits.to_u32())}") }
+        fail vm.error("unknown error while running module")
+    } }
+    if vm.thrs[r_co].status == T_YIELDED { fail vm.error("module can not yield") }
+    if r.len() != 2 { fail vm.error("module must return a single value") }
+    vm.set_field(mods.bits, key, r[1])
+    vm.ret(a, r[1])
+}

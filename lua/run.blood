@@ -151,10 +151,10 @@ fn Vm.step_one(mut vm: Vm, fi: u64) -> bool needs { Sys } fails { Throw } {
             vm.t.wrote(mut vm.gc, t.bits, key, v)
             if key.tag == INT {
                 if vm.t.v[t.bits].update_int(key.bits - 1, v) { return true }
-                if vm.t.v[t.bits].meta == 0 { vm.t.fresh += vm.t.v[t.bits].set_int(key.bits.to_i64(), v); vm.grown(fi)?; return true }
+                if vm.t.v[t.bits].open() { vm.t.fresh += vm.t.v[t.bits].set_int(key.bits.to_i64(), v); vm.grown(fi)?; return true }
             } else if key.tag == STR {
                 if vm.t.v[t.bits].update(STR, key.bits, v) { return true }
-                if vm.t.v[t.bits].meta == 0 { vm.t.fresh += vm.t.v[t.bits].set(key, v); vm.grown(fi)?; return true }
+                if vm.t.v[t.bits].open() { vm.t.fresh += vm.t.v[t.bits].set(key, v); vm.grown(fi)?; return true }
             }
             let _ = vm.set_index(t, key, v, i_a(i).to_i64())?
             vm.grown(fi)?
@@ -290,7 +290,7 @@ pub fn Vm.go_on(mut vm: Vm, from0: u64) -> u32 needs { Sys } fails { Throw } {
         let at = vm.jat[from]
         if at == 0 && (std.os.target() is .Wasm && vm.jit.web) { at = vm.now_called(from) }
         if at == 0 { return 3 }
-        if vm.settle() { return 2 }
+        if vm.settle() || !vm.shallow() { return 2 }
         vm.x.frames.reserve(8)
         if (std.os.target() is .Wasm && vm.jit.web) { vm.enter_web(at.to_u64(), from) } else { Native.enter(mut vm, vm.jc[0] + at.to_u64()) }
         if vm.jc[4] != 0 { vm.jc[4] = 0; return 1 }
@@ -574,7 +574,7 @@ pub fn Vm.run(mut vm: Vm) needs { Sys } fails { Throw } {
                         if r[b].tag == INT {
                             let k = r[b].bits - 1
                             if vm.t.v[r[a].bits].update_int(k, v) { continue }
-                            if vm.t.v[r[a].bits].meta == 0 {
+                            if vm.t.v[r[a].bits].open() {
                                 vm.t.fresh += vm.t.v[r[a].bits].set_int(r[b].bits.to_i64(), v)
                                 if vm.t.fresh <= vm.t.limit || vm.gc.max == NO_LIMIT { continue }
                                 vm.x.frames[fi].pc = pc.to_u32()
@@ -610,7 +610,7 @@ pub fn Vm.run(mut vm: Vm) needs { Sys } fails { Throw } {
                     if r[a].tag == TAB {
                         vm.t.wrote(mut vm.gc, r[a].bits, key, v)
                         if vm.t.v[r[a].bits].update(STR, key.bits, v) { continue }
-                        if vm.t.v[r[a].bits].meta == 0 {
+                        if vm.t.v[r[a].bits].open() {
                                 vm.t.fresh += vm.t.v[r[a].bits].set(key, v)
                                 if vm.t.fresh <= vm.t.limit || vm.gc.max == NO_LIMIT { continue }
                                 vm.x.frames[fi].pc = pc.to_u32()
@@ -855,7 +855,7 @@ pub fn Vm.run(mut vm: Vm) needs { Sys } fails { Throw } {
                     let b = i_rb(i).to_u64()
                     let c = i_rc(i).to_u64()
                     let op = i_op(i) - OP_ADD
-                    if r[b].tag == INT && r[c].tag == INT && r[c].bits != 0 && op != POW {
+                    if r[b].tag == INT && r[c].tag == INT && r[c].bits != 0 && op != POW && (op != IDIV || !old || r[c].bits.to_i64() > 0) {
                         let x = r[b].bits.to_i64()
                         let y = r[c].bits.to_i64()
                         put(mut r, a, INT, (match op {
@@ -934,7 +934,7 @@ pub fn Vm.run(mut vm: Vm) needs { Sys } fails { Throw } {
                     let b = i_rb(i).to_u64()
                     let x = Value { tag: r[a].tag, bits: r[a].bits }
                     let y = Value { tag: r[b].tag, bits: r[b].bits }
-                    if x.tag == y.tag && (x.tag == TAB || x.tag == UDATA) && x.bits != y.bits {
+                    if x.tag == y.tag && (x.tag == TAB || x.tag == UDATA) && (x.bits != y.bits || vm.mode.luau) {
                         vm.x.frames[fi].pc = pc.to_u32()
                         vm.equal(x, y, i_k(i))?
                         break
@@ -1068,6 +1068,7 @@ pub fn Vm.run(mut vm: Vm) needs { Sys } fails { Throw } {
                     if !hk {
                         if f.tag == FN && vm.clos[f.bits].proto < NATIVE && func + n + 256 + SLACK <= vm.x.stk.len() {
                             let h = vm.hot[vm.clos[f.bits].proto]
+                            vm.count_frames()?
                             let nb = func + 1
                             let k = n
                             while k < h.params.to_u64() { vm.x.stk[nb + k].tag = NIL; vm.x.stk[nb + k].bits = 0; k += 1 }
@@ -1084,6 +1085,7 @@ pub fn Vm.run(mut vm: Vm) needs { Sys } fails { Throw } {
                             continue
                         }
                         if f.tag == NAT {
+                            vm.count_frames()?
                             if func + n + 256 + SLACK > vm.x.stk.len() { vm.ensure_frame(func + 1 + n, NATIVE_ROOM)? }
                             vm.nat = func
                             vm.x.top = func + 1 + n
@@ -1251,6 +1253,19 @@ pub fn Vm.run(mut vm: Vm) needs { Sys } fails { Throw } {
                     break
                 }
                 OP_TFORPREP => {
+                    if vm.mode.luau {
+                        // There are three values, and the first can be a table.
+                        put(mut r, (a + 3) & 255, NIL, 0)
+                        if r[a].tag != FN && r[a].tag != NAT {
+                            vm.x.frames[fi].pc = pc.to_u32()
+                            vm.iter_prep(base + a)?
+                            vm.put(base + a + 3, vm.at(base + a + 2))
+                            vm.put(base + a + 2, VNIL)
+                            pc += i_sbx(i).to_u64()
+                            keep = true
+                            break
+                        }
+                    }
                     // The closing value goes under the control variable.
                     let v = Value { tag: r[(a + 3) & 255].tag, bits: r[(a + 3) & 255].bits }
                     cp(mut r, (a + 3) & 255, (a + 2) & 255)
@@ -1323,6 +1338,8 @@ pub fn Vm.run(mut vm: Vm) needs { Sys } fails { Throw } {
                             }
                             continue
                         }
+                        // Luau goes by place, so that it is no mistake there if the key is gone.
+                        if vm.mode.luau { put(mut r, (a + 3) & 255, NIL, 0); continue }
                     }
                     if f.tag == NAT && f.bits == N_IPAIRS.to_u64() && r[(a + 1) & 255].tag == TAB && r[(a + 3) & 255].tag == INT && !hk {
                         // `ipairs` in place, while the list itself has the element; its end and `__index` take the call.

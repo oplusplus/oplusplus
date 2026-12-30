@@ -44,6 +44,7 @@ pub fn Vm.ret_str(mut vm: Vm, a: Args, s: [u8]) -> u64 { let v = vm.str(s); vm.r
 pub fn Vm.ret_buf(mut vm: Vm, a: Args) -> u64 { let id = vm.s.intern(vm.buf); vm.ret(a, Value.string(id)) }
 
 pub fn Vm.arg_error(mut vm: Vm, i0: u64, msg: str) -> Throw {
+    if vm.mode.luau { return vm.luau_arg_error("invalid", i0, msg) }
     let i = i0
     let name = ""
     let word = "argument"
@@ -65,6 +66,7 @@ pub fn Vm.arg_error(mut vm: Vm, i0: u64, msg: str) -> Throw {
 
 pub fn Vm.arg_type_error(mut vm: Vm, a: Args, i: u64, want: str) -> Throw {
     let v = vm.arg(a, i)
+    if vm.mode.luau && v.tag == ABSENT { return vm.luau_arg_error("missing", i, "$want expected") }
     let got = if v.tag == ABSENT { "no value" } else if v.tag == LIGHT { "light userdata" } else { vm.type_of(v) }
     vm.arg_error(i, "$want expected, got $got")
 }
@@ -80,7 +82,7 @@ pub fn Vm.need_table(mut vm: Vm, a: Args, i: u64) -> u64 fails { Throw } {
 @inline(always)
 pub fn Vm.need_any(mut vm: Vm, a: Args, i: u64) -> Value fails { Throw } {
     let v = vm.arg(a, i)
-    if v.tag == ABSENT { fail vm.arg_error(i, "value expected") }
+    if v.tag == ABSENT { fail if vm.mode.luau { vm.error("missing argument #$i") } else { vm.arg_error(i, "value expected") } }
     v
 }
 @inline(always)
@@ -92,6 +94,7 @@ pub fn Vm.need_func(mut vm: Vm, a: Args, i: u64) -> Value fails { Throw } {
 @inline
 pub fn Vm.need_int(mut vm: Vm, a: Args, i: u64) -> i64 fails { Throw } {
     let v = vm.arg(a, i)
+    if vm.mode.luau { return if v.tag == INT { if v.as_int() >= -2147483648 && v.as_int() <= 2147483647 { v.as_int() } else { -2147483648 } } else { as_c_int(vm.need_num(a, i)?) } }
     if v.tag == INT { return v.as_int() }
     if vm.to_int(v) is .Some(n) { return n }
     if vm.mode.old {
@@ -142,7 +145,7 @@ pub fn Vm.option(mut vm: Vm, a: Args, i: u64, names: str) -> u64 fails { Throw }
 /// What `tostring` returns: in the older versions whatever the metamethod does. LuaJIT does not look for one of strings.
 pub fn Vm.tostring(mut vm: Vm, v: Value) -> Value needs { Sys } fails { Throw } {
     let m = vm.metamethod(v, M_TOSTRING)
-    if m.is_nil() || !vm.mode.old || (v.tag == STR && vm.mode.binary) { vm.show(v)? } else { vm.call1(m, v, VNIL)? }
+    if m.is_nil() || !vm.mode.old || vm.mode.luau || (v.tag == STR && vm.mode.binary) { vm.show(v)? } else { vm.call1(m, v, VNIL)? }
 }
 /// `tostring(v)`, with `__tostring` and `__name`.
 pub fn Vm.show(mut vm: Vm, v: Value) -> Value needs { Sys } fails { Throw } {
@@ -168,7 +171,7 @@ pub fn Vm.show(mut vm: Vm, v: Value) -> Value needs { Sys } fails { Throw } {
             vm.buf.clear()
             vm.buf.push_str(name)
             vm.buf.push_str(": ")
-            push_address(mut vm.buf, what)
+            if vm.mode.luau { vm.buf.push_str("0x"); vm.buf.push_hex(address_of(what), 16, .Lower) } else { push_address(mut vm.buf, what) }
             Value.string(vm.s.intern(vm.buf))
         }
     }
@@ -214,15 +217,15 @@ pub fn Vm.warn_error(mut vm: Vm, where: str, e: Value) needs { Sys } {
 
 // The built-in functions. A function's number is its place in these lists.
 
-priv const BASE: str = "assert collectgarbage dofile error getmetatable ipairs loadfile load next pairs pcall print warn rawequal rawlen rawget rawset select setmetatable tonumber tostring type xpcall require"
-priv const STRING: str = "byte char dump find format gmatch gsub len lower match rep reverse sub upper pack packsize unpack"
-priv const TABLE: str = "concat create insert move pack remove sort unpack"
-priv const MATH: str = "abs ceil floor max min fmod modf log exp sqrt sin cos tan asin acos atan tointeger type ult random randomseed deg rad frexp ldexp"
+const BASE: str = "assert collectgarbage dofile error getmetatable ipairs loadfile load next pairs pcall print warn rawequal rawlen rawget rawset select setmetatable tonumber tostring type xpcall require"
+const STRING: str = "byte char dump find format gmatch gsub len lower match rep reverse sub upper pack packsize unpack"
+const TABLE: str = "concat create insert move pack remove sort unpack"
+const MATH: str = "abs ceil floor max min fmod modf log exp sqrt sin cos tan asin acos atan tointeger type ult random randomseed deg rad frexp ldexp"
 priv const UTF8: str = "offset codepoint char len codes"
-priv const OS: str = "clock date difftime execute exit getenv remove rename setlocale time tmpname"
+const OS: str = "clock date difftime execute exit getenv remove rename setlocale time tmpname"
 priv const IO: str = "close flush input lines open output popen read tmpfile type write"
 priv const FILE: str = "close flush lines read seek setvbuf write __gc __tostring"
-priv const CO: str = "create resume running status wrap yield isyieldable close"
+const CO: str = "create resume running status wrap yield isyieldable close"
 priv const DEBUG: str = "debug getuservalue gethook getinfo getlocal getregistry getmetatable getupvalue upvaluejoin upvalueid setuservalue sethook setlocal setmetatable setupvalue traceback"
 priv const PACKAGE: str = "loadlib searchpath"
 priv const ARITH: str = "__add __sub __mul __mod __pow __div __idiv __unm"
@@ -328,7 +331,7 @@ pub fn Vm.native(mut vm: Vm, id: u32, a: Args) -> u64 needs { Sys } fails { Thro
         18 => vm.b_setmetatable(a)?,
         19 => vm.b_tonumber(a)?,
         20 => { let v = vm.need_any(a, 1)?; let s = vm.tostring(v)?; vm.ret(a, s) }
-        21 => { let v = vm.need_any(a, 1)?; vm.ret_str(a, if vm.is_cdata(v) { "cdata" } else { type_name(v.tag) }) }
+        21 => { let v = vm.need_any(a, 1)?; vm.ret_str(a, if vm.is_cdata(v) { "cdata" } else if vm.mode.luau { vm.luau_type(v) } else { type_name(v.tag) }) }
         22 => vm.b_xpcall(a)?,
         23 => vm.p_require(a)?,
         24 => vm.s_byte(a)?,
@@ -392,6 +395,7 @@ pub fn Vm.native(mut vm: Vm, id: u32, a: Args) -> u64 needs { Sys } fails { Thro
             if id >= N_BIT && id < N_BIT + 12 { return vm.bit_op(a, id - N_BIT)? }
             if id >= N_BUF && id < N_BUF + 19 { return vm.buffer(a, id - N_BUF)? }
             if id >= N_JIT && id < N_JIT + 8 { return vm.jit_lib(a, id - N_JIT)? }
+            if id >= N_LUAU && id < N_L_END { return vm.luau(id, a)? }
             if id == N_ATAN2 { let y = vm.need_num(a, 1)?; let x = vm.need_num(a, 2)?; return vm.one(a, vm.c_math(LM_ATAN2, y, x)) }
             if id >= N_FFI && id < N_FFI + 30 { return vm.ffi(a, id - N_FFI)? }
             if id >= C_FIRST { return vm.run_c(a, id - C_FIRST)? }

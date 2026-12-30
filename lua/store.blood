@@ -15,6 +15,8 @@ pub struct Proto {
     pub source: u32
     pub line: u32
     pub last_line: u32
+    /// Its name's string id, for Luau, or 0.
+    pub name: u32
     /// The place in `Vm.ties` plus one, or 0.
     pub ties: u32
     pub mark: u8
@@ -55,7 +57,7 @@ pub struct Store {
     pub placed: Vec<u32>
 }
 
-pub const NO_PROTO: Proto = Proto { info: 0, ninfo: 0, nups: 0, nkids: 0, nlocs: 0, nlines: 0, source: 0, line: 0, last_line: 0, ties: 0, mark: 0, live: false, many: false, made: false, wide: false }
+pub const NO_PROTO: Proto = Proto { info: 0, ninfo: 0, nups: 0, nkids: 0, nlocs: 0, nlines: 0, source: 0, line: 0, last_line: 0, name: 0, ties: 0, mark: 0, live: false, many: false, made: false, wide: false }
 pub const NO_HOT: Hot = Hot { code: 0, ncode: 0, k: 0, nk: 0, entry: 0, heat: 0, misses: 0, params: 0, stack: 0, flags: 0 }
 
 /// Lines in a block that share a base.
@@ -137,7 +139,7 @@ pub fn Store.place(mut st: Store, d: Body) -> u32 {
     st.hot[id] = Hot { code, ncode: nc, k, nk, entry: 0, heat: 0, misses: 0, params: d.params, stack: d.stack, flags: d.flags }
     st.protos[id] = Proto {
         info, ninfo, nups: d.ups.len().to_u32(), nkids: d.kids.len().to_u32(), nlocs: d.locs.len().to_u32(), nlines: n.to_u32()
-        source: d.source, line: d.line, last_line: d.last_line, ties: 0, mark: st.mark, live: true, many: false, made: false, wide
+        source: d.source, line: d.line, last_line: d.last_line, name: d.name, ties: 0, mark: st.mark, live: true, many: false, made: false, wide
     }
     st.placed.push(id)
     id

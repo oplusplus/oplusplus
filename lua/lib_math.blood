@@ -86,10 +86,16 @@ pub fn math_of(f: u64, x: f64, y: f64) -> f64 {
         LM_LOG2 => std.f64.log2(x),
         LM_LOG10 => std.f64.log10(x),
         LM_POW => std.f64.pow(x, y),
+        13 => std.f64.cosh(x),
+        14 => std.f64.sinh(x),
+        15 => std.f64.tanh(x),
         _ => x % y,
     }
 }
 pub fn Vm.pow(mut vm: Vm, x: f64, y: f64) -> f64 needs { Native } { if y == 2.0 { x * x } else { vm.c_math(LM_POW, x, y) } }
+
+/// `x` to the constant `y` in Luau, which rounds twice for a cube.
+pub fn Vm.pow_k(mut vm: Vm, x: f64, y: f64) -> f64 needs { Native } { if y == 0.5 { std.f64.sqrt(x) } else if y == 3.0 { x * x * x } else { vm.pow(x, y) } }
 
 /// A float as an integer if it fits, else as it is.
 priv fn whole(x: f64) -> Value { if float_to_int(x) is .Some(i) { Value.int(i) } else { Value.float(x) } }
@@ -111,7 +117,7 @@ pub fn Vm.in_place(mut vm: Vm, id: u32, func: u64, n: u64, want: i32) -> bool ne
     let num = tag == INT || tag == FLT
     let out = Value { tag: NIL, bits: 0 }
     if id == N_INSERT {
-        if n != 2 || want != 0 || tag != TAB || vm.t.v[bits].meta != 0 { return false }
+        if n != 2 || want != 0 || tag != TAB || !vm.t.v[bits].open() { return false }
         let e = vm.t.v[bits].len().to_i64() + 1
         let v = vm.x.stk[func + 2]
         vm.t.wrote(mut vm.gc, bits, Value.int(e), v)
@@ -120,7 +126,7 @@ pub fn Vm.in_place(mut vm: Vm, id: u32, func: u64, n: u64, want: i32) -> bool ne
     }
     if want != 1 { return false }
     if id == N_REMOVE {
-        if n != 1 || tag != TAB || vm.t.v[bits].meta != 0 { return false }
+        if n != 1 || tag != TAB || !vm.t.v[bits].open() { return false }
         let size = vm.t.v[bits].len()
         if size == 0 || size > vm.t.v[bits].slots() { return false }
         out = vm.t.v[bits].at(size - 1)
@@ -150,8 +156,9 @@ pub fn Vm.in_place(mut vm: Vm, id: u32, func: u64, n: u64, want: i32) -> bool ne
     } else if id == N_FLOOR || id == N_CEIL || id == N_MODF {
         if tag == INT { out = Value { tag, bits } } else {
             let x = std.f64.from_bits(bits)
-            let y = whole(if id == N_CEIL || (id == N_MODF && x < 0.0) { std.f64.ceil(x) } else { std.f64.floor(x) })
-            out = if vm.mode.old { y.rounded() } else { y }
+            let z = if id == N_CEIL || (id == N_MODF && x < 0.0) { std.f64.ceil(x) } else { std.f64.floor(x) }
+            let y = whole(z)
+            out = if vm.mode.luau { luau_num(z) } else if vm.mode.old { y.rounded() } else { y }
         }
     } else {
         let x = if tag == INT { bits.to_i64().to_f64() } else { std.f64.from_bits(bits) }
@@ -172,10 +179,12 @@ pub fn Vm.math(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw 
         1 | 2 => {
             if v.tag == INT { return vm.ret(a, v) }
             let x = vm.need_num(a, 1)?
-            let y = whole(if op == 1 { std.f64.ceil(x) } else { std.f64.floor(x) }); vm.ret(a, if vm.mode.old { y.rounded() } else { y })
+            let z = if op == 1 { std.f64.ceil(x) } else { std.f64.floor(x) }
+            if vm.mode.luau { return vm.ret(a, luau_num(z)) }
+            let y = whole(z); vm.ret(a, if vm.mode.old { y.rounded() } else { y })
         }
         3 | 4 => {
-            if a.n == 0 { fail vm.arg_error(1, "value expected") }
+            if a.n == 0 { fail if vm.mode.luau { vm.arg_type_error(a, 1, "number") } else { vm.arg_error(1, "value expected") } }
             // The older versions make numbers of strings, and take nothing else.
             let best = if vm.mode.old && v.tag != INT { Value.float(vm.need_num(a, 1)?) } else { v }
             for i in 2..a.n + 1 {

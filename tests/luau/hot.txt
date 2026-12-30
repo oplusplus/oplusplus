@@ -1,0 +1,38 @@
+400	400	5
+false	attempt to modify a readonly table
+false	./hot.luau:10: attempt to modify a readonly table
+false	./hot.luau:9: attempt to modify a readonly table
+false	./hot.luau:9: attempt to modify a readonly table
+false	./hot.luau:9: attempt to modify a readonly table
+false	./hot.luau:10: attempt to modify a readonly table
+false	attempt to modify a readonly table
+false	./hot.luau:10: attempt to modify a readonly table
+false	attempt to modify a readonly table
+3	1
+false	./hot.luau:13: attempt to modify a readonly table	395	395
+false	./hot.luau:13: attempt to modify a readonly table	45	45
+false	./hot.luau:13: attempt to modify a readonly table	5	5
+false	./hot.luau:15: attempt to modify a readonly table	395
+false	./hot.luau:15: attempt to modify a readonly table	4995
+false	attempt to modify a readonly table	395
+0	1	0	0	1	true	0
+4	4	6	6
+6	5	3	false	false	./hot.luau:19: attempt to iterate over a number value
+18000
+3600
+false	./hot.luau:22: in iter
+false	./hot.luau:19: attempt to call a number value
+false	./hot.luau:19: attempt to call a number value
+900	1200
+30-0900719925474129230000000000000000
+big
+-1714
+16948
+2	nil	4	3
+2100
+6
+12	0.08333333333333333
+-0	-inf
+12	0.08333333333333333
+true	1
+true	42

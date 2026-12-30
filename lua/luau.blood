@@ -627,8 +627,10 @@ priv fn Comp.local_luau(mut c: Comp, open: Open, konst: bool, attributes: bool) 
         if func.line == open.line { func.col = open.col }
         c.next()?
         let at = c.f.p.locs.len()
-        let _ = c.new_var(c.word("variable name")?, kind)
+        let name = c.word("variable name")?
+        let _ = c.new_var(name, kind)
         c.activate(1)?
+        c.naming = name
         let _ = c.body_luau(false, func)?
         c.f.p.locs[at].from = c.pc().to_u32()
         return
@@ -662,21 +664,24 @@ priv fn Comp.func_luau(mut c: Comp) fails { Refused } {
     let open = c.here()
     c.next()?
     let depth = c.depth
-    let v = c.named_var(c.word("function name")?)?
-    while c.t.t == 46 { c.next()?; c.field(mut v, "field name")?; c.deeper("function name")? }
+    let name = c.word("function name")?
+    let v = c.named_var(name)?
+    while c.t.t == 46 { c.next()?; name = c.field(mut v, "field name")?; c.deeper("function name")? }
     c.depth = depth
     let method = c.t.t == 58
-    if method { c.next()?; c.field(mut v, "method name")? }
+    if method { c.next()?; name = c.field(mut v, "method name")? }
     c.check_writable(v)?
+    c.naming = name
     let b = c.body_luau(method, open)?
     c.store(v, mut b)?
     c.fix_line(open.line)
 }
 /// Makes `v` stand for its field with the name that follows.
-priv fn Comp.field(mut c: Comp, mut v: Exp, what: str) fails { Refused } {
+priv fn Comp.field(mut c: Comp, mut v: Exp, what: str) -> u32 fails { Refused } {
     c.any_reg_up(mut v)?
     let name = c.word(what)?
     c.indexed(mut v, Exp.str_lit(Value.string(name)))?
+    name
 }
 
 /// The rest of a function after `function` and its name; `open` is that token.
@@ -801,6 +806,7 @@ priv fn Comp.export_luau(mut c: Comp, start: Open, attributes: bool) fails { Ref
         c.next()?
         let name = c.word("variable name")?
         c.export_name(name, VAR_EXPORT_CONST, open.line)?
+        c.naming = name
         let b = c.body_luau(false, open)?
         let v = c.exported(name, VAR_EXPORT)?
         c.store(v, mut b)?
@@ -858,7 +864,14 @@ pub fn Comp.end_chunk(mut c: Comp) fails { Refused } {
         c.reserve(1)?
     }
     let r = c.any_reg(mut e)?
-    c.ret(r, 1)
+    // Nothing can change it from outside: `return table.freeze(exports)`.
+    let f = c.f.free
+    let k = c.add_k(Value.obj(NAT, N_L_FREEZE))
+    let _ = c.emit(mkx(OP_LOADK, f, k))
+    let _ = c.abc(OP_MOVE, f + 1, r, 0)
+    c.reserve(2)?
+    let _ = c.abc(OP_CALL, f, 2, 2)
+    c.ret(f, 1)
 }
 
 // Expressions.
@@ -933,7 +946,7 @@ priv fn Comp.rest(mut c: Comp, v0: Exp, line: i64) -> Exp fails { Refused } {
     let depth = c.depth
     while c.goes_on()? {
         match c.t.t {
-            46 => { c.next()?; c.field(mut v, "")? }
+            46 => { c.next()?; let _ = c.field(mut v, "")? }
             91 => {
                 c.any_reg_up(mut v)?
                 let key = c.bracket()?

@@ -1,0 +1,139 @@
+2 255 1295 nil 16 18446744073709552000 16 nil nil 1000 nil nil nil nil nil inf nan nil 16 5 10
+false missing argument #1
+false invalid argument #2 to 'tonumber' (base out of range)
+false invalid argument #2 to 'tonumber' (base out of range)
+true 16
+false invalid argument #1 to 'tonumber' (string expected, got table)
+false invalid argument #1 to 'tonumber' (string expected, got nil)
+nil number function userdata thread userdata
+false missing argument #1
+false missing argument #1
+false nil
+false nil
+false {}
+false x
+false x
+false ./lists.luau:6: x
+false 5
+false ./lists.luau:9: m
+false m
+false nil
+false assertion failed!
+false m
+false invalid argument #2 to 'assert' (string expected, got table)
+false missing argument #1
+1 2 3
+false 5
+2 2 3
+3
+false invalid argument #1 to 'select' (index out of range)
+false invalid argument #1 to 'select' (index out of range)
+false missing argument #1 to 'select' (number expected)
+false invalid argument #1 to 'setmetatable' (table expected, got number)
+false missing argument #2 to 'setmetatable' (nil or table expected)
+false invalid argument #2 to 'setmetatable' (nil or table expected, got number)
+false cannot change a protected metatable
+5 nil nil
+false missing argument #1
+false missing argument #2
+false invalid argument #1 to 'rawget' (table expected, got number)
+false missing argument #3
+false table index is nil
+false table index is NaN
+true 2 3
+false invalid argument #1 to 'rawlen' (table or string expected)
+false missing argument #2
+nil
+1 5
+nil
+false invalid key to 'next'
+false missing argument #1 to 'next' (table expected)
+false invalid argument #1 to 'next' (table expected, got number)
+false missing argument #1 to 'ipairs' (table expected)
+false invalid argument #1 to 'ipairs' (table expected, got number)
+false missing argument #1 to 'pairs' (table expected)
+1 1
+2 2
+1
+function: ADDR
+nil nm:1: Expected identifier when parsing expression, got <eof>
+nil [string "x = "]:1: Expected identifier when parsing expression, got <eof>
+false missing argument #1 to 'loadstring' (string expected)
+false ch:1: attempt to index nil with 'y'
+true
+false collectgarbage must be called with 'count' or 'collect'
+false collectgarbage must be called with 'count' or 'collect'
+number
+false invalid argument #1 to 'newproxy' (nil or boolean expected, got number)
+false missing argument #2 to 'xpcall' (function expected)
+false invalid argument #2 to 'xpcall' (function expected, got number)
+false missing argument #1
+false a!
+true 1 2
+false error in error handling
+5 true true true
+true function: ADDR
+false invalid argument #1 to 'getfenv' (level must be non-negative)
+false invalid argument #1 to 'getfenv' (invalid level)
+false missing argument #2 to 'setfenv' (table expected)
+false missing argument #2 to 'setfenv' (table expected)
+false invalid argument #1 to 'getfenv' (number expected, got string)
+abc?
+userdata userdata
+false ./lists.luau:18: attempt to perform arithmetic (add) on userdata and number
+false s:1: attempt to index nil with 'b'
+false s:1: attempt to index nil with 'b'
+false s:1: attempt to index nil with number
+false s:1: attempt to index nil with number
+false s:1: attempt to call a nil value
+false s:1: attempt to call a nil value
+false s:1: attempt to call missing method 'b' of table
+false s:1: attempt to index nil with 'b'
+false s:1: attempt to call missing method 'zork' of string
+false s:1: attempt to call a nil value
+false s:1: attempt to index nil with 'x'
+false s:1: attempt to perform arithmetic (add) on number and table
+false s:1: attempt to perform arithmetic (add) on table and number
+false s:1: attempt to perform arithmetic (add) on nil
+false s:1: attempt to perform arithmetic (add) on string and number
+false s:1: attempt to perform arithmetic (unm) on table
+false s:1: attempt to perform arithmetic (unm) on string
+false s:1: attempt to get length of a number value
+false s:1: attempt to get length of a nil value
+false s:1: attempt to concatenate string with table
+false s:1: attempt to concatenate table with string
+false s:1: attempt to concatenate nil with nil
+false s:1: attempt to compare number < string
+false s:1: attempt to compare table < table
+false s:1: attempt to compare nil < number
+false s:1: attempt to compare string < number
+false s:1: attempt to compare number <= table
+false s:1: attempt to compare number <= nil
+false s:1: attempt to compare table <= table
+false s:1: invalid 'for' initial value (number expected, got string)
+false s:1: invalid 'for' limit (number expected, got table)
+false s:1: invalid 'for' step (number expected, got nil)
+true
+false s:1: attempt to iterate over a number value
+false s:1: attempt to iterate over a nil value
+true
+false s:1: table index is nil
+false s:1: table index is NaN
+true nil
+false s:1: attempt to perform arithmetic (pow) on number and table
+false s:1: attempt to perform arithmetic (idiv) on number and table
+false s:1: attempt to perform arithmetic (mod) on number and string
+false s:1: attempt to index nil with 'y'
+false s:1: attempt to index string with 'y'
+false s:1: attempt to call a number value
+false s:1: attempt to call a string value
+false s:1: in
+false s:1: attempt to call a table value
+false s:1: missing argument #1 to 'rep' (string expected)
+false s:1: missing argument #2 to 'rep' (number expected)
+false s:1: invalid argument #2 to 'rep' (number expected, got table)
+false s:1: invalid argument #1 to 'floor' (number expected, got string)
+false s:1: attempt to concatenate number with boolean
+false s:1: attempt to perform arithmetic (add) on boolean and number
+false s:1: attempt to index nil with 'y'
+false s:1: attempt to perform arithmetic (add) on table and number

@@ -1,0 +1,7 @@
+nil
+2	nil	5	2	nil	5
+false	m:4: attempt to modify a readonly table
+false	./exports.luau:15: attempt to modify a readonly table
+4
+table	5
+0

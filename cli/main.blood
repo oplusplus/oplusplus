@@ -76,6 +76,7 @@ priv fn read_options(argv: Vec<str>) -> Options {
 priv fn call(mut vm: opp.Vm, f: opp.Value, args: Vec<opp.Value>) -> Vec<opp.Value> needs { opp.Sys } fails { opp.Throw } {
     opp.Native.watch(mut vm, true)
     defer { opp.Native.watch(mut vm, false); vm.jc[opp.JC_STOP] = 0 }
+    if vm.mode.luau { vm.run_script(f, args)?; return [] }
     vm.call(f, args)?
 }
 
@@ -83,6 +84,7 @@ priv fn call(mut vm: opp.Vm, f: opp.Value, args: Vec<opp.Value>) -> Vec<opp.Valu
 priv fn report(mut vm: opp.Vm, prog: str) -> bool needs { opp.Sys } {
     vm.flush_all()
     let msg = std.bytes.Bytes.new()
+    if vm.mode.luau && vm.err.tag == opp.STR { if !std.text.contains(vm.to_text(vm.err), "\nstacktrace:\n") { vm.err = vm.str("${vm.to_text(vm.err)}\nstacktrace:\n") }; std.sys.Stdio.write_err_bytes(vm.bytes(vm.err)) ?? (); return false }
     if prog.len() > 0 { msg.push_str("$prog: ") }
     if vm.err.tag == opp.STR { msg.push_bytes(vm.bytes(vm.err)) } else { msg.push_str("(error message not a string)") }
     msg.push_byte('\n')
@@ -98,22 +100,27 @@ priv fn run_text(mut vm: opp.Vm, prog: str, src: [u8], name: str) -> bool needs 
 }
 
 /// Runs a file, or standard input, with the values of `arg` as arguments.
-priv fn run_file(mut vm: opp.Vm, prog: str, path: str, stdin: bool, args: bool, env: bool) -> bool needs { opp.Sys } {
+priv fn run_file(mut vm: opp.Vm, prog: str, path: str, stdin: bool, args: bool, env: bool, given: [str]) -> bool needs { opp.Sys } {
     let ok = try {
-        let src = vm.read_chunk(path, stdin)?
+        let src = try { vm.read_chunk(path, stdin)? } catch { opp.Throw { .. } => {
+            if vm.mode.luau { std.sys.Stdio.write_err_bytes("Error opening ${opp.normal_path(path)}\n") ?? (); return false }
+            fail opp.Throw {}
+        } }
         // Such a first line asks for another mode.
         if args && vm.lib.asks.old && !vm.mode.old {
             let mode = vm.lib.asks
             vm.use_mode(mode)?
             if env { vm.use_env() }
         }
-        let f = vm.load(move src, if stdin { "=stdin" } else { "@$path" }, true, true)?
+        let name = if stdin { "=stdin" } else if vm.mode.luau { "@${opp.normal_path(path)}" } else { "@$path" }
+        let f = vm.load(move src, name, true, true)?
         let list: Vec<opp.Value> = []
-        if args {
+        if args && !vm.mode.luau {
             let t = vm.get_global("arg")
             if t.tag != opp.TAB { fail vm.throw_str("'arg' is not a table") }
             for i in 1..vm.t.v[t.bits].len() + 1 { list.push(vm.t.v[t.bits].get_int(i.to_i64())) }
         }
+        if vm.mode.luau { for v in given { list.push(vm.str(v)) } }
         let _ = call(mut vm, f, list)?
         true
     } catch { opp.Throw { .. } => false }
@@ -234,7 +241,7 @@ priv fn session(mut vm: opp.Vm, argv: Vec<str>, o: Options) -> bool needs { opp.
     if !(try { vm.use_mode(o.mode)?; true } catch { opp.Throw { .. } => false }) { return report(mut vm, prog) }
     if !o.no_env { vm.use_env() }
     let arg = vm.new_table()
-    vm.set_global("arg", arg)
+    if !o.mode.luau { vm.set_global("arg", arg) }
     for i in 0..argv.len() {
         let s = vm.str(argv[i])
         vm.t.fresh += vm.t.v[arg.bits].set_int(i.to_i64() - o.script.to_i64(), s)
@@ -244,7 +251,7 @@ priv fn session(mut vm: opp.Vm, argv: Vec<str>, o: Options) -> bool needs { opp.
         let init = if o.mode.old { Option<str>.None } else { std.sys.Env.var(name) }
         if init is .None { name = "LUA_INIT"; init = std.sys.Env.var(name) }
         if init is .Some(s) {
-            let ok = if std.text.starts_with(s, "@") { run_file(mut vm, prog, std.text.from_utf8_lossy(std.bytes.of_str(s)[1..s.len()]), false, false, false) } else { run_text(mut vm, prog, s, "=$name") }
+            let ok = if std.text.starts_with(s, "@") { run_file(mut vm, prog, std.text.from_utf8_lossy(std.bytes.of_str(s)[1..s.len()]), false, false, false, []) } else { run_text(mut vm, prog, s, "=$name") }
             if !ok { return false }
         }
     }
@@ -275,11 +282,11 @@ priv fn session(mut vm: opp.Vm, argv: Vec<str>, o: Options) -> bool needs { opp.
     }
     if o.script > 0 {
         let stdin = argv[o.script] == "-" && argv[o.script - 1] != "--"
-        if !run_file(mut vm, prog, argv[o.script], stdin, true, !o.no_env) { return false }
+        if !run_file(mut vm, prog, argv[o.script], stdin, true, !o.no_env, argv[o.script + 1..argv.len()]) { return false }
     }
     if o.i { repl(mut vm); return true }
     if o.script == 0 && !o.exec && !o.v {
-        if std.sys.Stdio.is_tty(0) { version(mut vm, o.mode); repl(mut vm) } else { return run_file(mut vm, prog, "stdin", true, false, false) }
+        if std.sys.Stdio.is_tty(0) { version(mut vm, o.mode); repl(mut vm) } else { return run_file(mut vm, prog, "stdin", true, false, false, []) }
     }
     true
 }

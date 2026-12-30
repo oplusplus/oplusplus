@@ -89,7 +89,7 @@ STEP(step_method) {
 STEP(step_set) {
   Table *t = (Table *)(uintptr_t)x;
   Val k = key(V(y)), v = *V(z);
-  if (t->mark == BLACK || wide(t, &v)) return 0;
+  if (t->mark == BLACK || t->bits & 4 || wide(t, &v)) return 0;
   if (k.t == INT) {
     uint64_t i = k.b - 1, n = slots(t);
     if (i < n) {
@@ -258,6 +258,8 @@ STEP2(step_idiv)
   return give(to, INT, (uint64_t)(p / q - (p % q < 0)));
 }
 STEP2(step_pow) return NUMBERS ? give_f(to, number_of(b) == 2 ? number_of(a) * number_of(a) : opp_math(10, number_of(a), number_of(b))) : 0; }
+/* As `Vm.pow_k`. */
+STEP2(step_pow_k) double n = NUMBERS ? number_of(a) : 0; return NUMBERS ? give_f(to, number_of(b) == 0.5 ? __builtin_sqrt(n) : n * n * n) : 0; }
 STEP2(step_and) return INTS ? give(to, INT, a->b & b->b) : 0; }
 STEP2(step_or) return INTS ? give(to, INT, a->b | b->b) : 0; }
 STEP2(step_xor) return INTS ? give(to, INT, a->b ^ b->b) : 0; }
@@ -281,8 +283,9 @@ STEP(step_less) {
 }
 STEP(step_same) {
   Val *a = V(x), *b = V(y);
-  (void)z;
   if (a->t == UDATA_TAG || b->t == UDATA_TAG) return 0;
+  /* Luau asks `__eq` about a table and itself, too. */
+  if (z && a->t == TAB && a->t == b->t && PTR(Table, 336)[a->b].meta) return 0;
   if (NUMBERS && !INTS) return step_less(vm, x, y, 1) == 0 ? 0 : 1 + (number_of(a) == number_of(b));
   if (a->t != b->t) return 1;
   if (a->t <= TRUE || a->b == b->b) return 2;
@@ -314,7 +317,7 @@ STEP(step_native) {
   if (id == 18) {
     if (y != 2 || z > 1 || a->t != TAB || b->t != TAB) return 0;
     Table *t = PTR(Table, 336) + a->b;
-    if (t->meta || t->mark == BLACK || !(PTR(Table, 336)[b->b].absent & 4)) return 0;
+    if (t->meta || t->mark == BLACK || t->bits & 4 || !(PTR(Table, 336)[b->b].absent & 4)) return 0;
     t->meta = (uint32_t)b->b;
     if (z) *f = *a;
     return 1;
@@ -471,6 +474,6 @@ typedef uint32_t Whole(uint8_t *, uint32_t, uint32_t, uint32_t);
 /* For numbers from 100 on one of these, else what loops call. */
 uint64_t opp_w_at(uint32_t which) {
   static Whole *const all[] = { step_get, step_set, step_table, step_list, step_len, step_next, step_method, step_tail, step_return, step_call, step_closure, step_capture, step_made,
-    step_native, step_join, step_dots, step_dots_first, step_close, step_less, step_same, step_mod, step_idiv, step_pow, step_and, step_or, step_xor, step_shl, step_shr, step_not, step_minus, step_mod_old };
+    step_native, step_join, step_dots, step_dots_first, step_close, step_less, step_same, step_mod, step_idiv, step_pow, step_and, step_or, step_xor, step_shl, step_shr, step_not, step_minus, step_mod_old, step_pow_k };
   return which < 100 ? opp_b_at(which) : (uint64_t)(uintptr_t)all[which - 100];
 }

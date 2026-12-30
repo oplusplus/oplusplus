@@ -124,6 +124,8 @@ pub struct Body {
     pub source: u32
     pub line: u32
     pub last_line: u32
+    /// Its name, for Luau, or 0.
+    pub name: u32
     pub params: u8
     pub stack: u8
     pub flags: u8
@@ -196,6 +198,8 @@ pub struct Comp {
     pub braces: Vec<bool>
     pub suspect: Open
     pub exports: Vec<u32>
+    /// The name for the function that begins next, or 0.
+    pub naming: u32
     pub export_type: bool
     pub returned: bool
     /// Where the current line begins.
@@ -214,7 +218,7 @@ pub struct Comp {
 }
 
 pub fn Body.new(source: u32, line: u32) -> Body {
-    Body { code: [], lines: [], k: [], kids: [], ups: [], locs: [], source, line, last_line: 0, params: 0, stack: 2, flags: 0 }
+    Body { code: [], lines: [], k: [], kids: [], ups: [], locs: [], source, line, last_line: 0, name: 0, params: 0, stack: 2, flags: 0 }
 }
 
 pub fn Comp.pc(c: Comp) -> i64 { c.f.p.code.len().to_i64() }

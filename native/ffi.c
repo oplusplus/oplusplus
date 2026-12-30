@@ -34,6 +34,7 @@ void opp_f_poke(uint64_t at, uint32_t kind, uint64_t v) {
 }
 void opp_f_copy(uint64_t to, uint64_t from, uint64_t n) { if (n) memmove((void *)(uintptr_t)to, (void *)(uintptr_t)from, n); }
 void opp_f_fill(uint64_t to, uint64_t n, int32_t c) { if (n) memset((void *)(uintptr_t)to, c, n); }
+void opp_f_write(uint64_t to, const uint8_t *s, uint64_t n) { if (n) memcpy((void *)(uintptr_t)to, s, n); }
 uint64_t opp_f_strlen(uint64_t at) { return strlen((const char *)(uintptr_t)at); }
 
 uint64_t opp_f_single(uint64_t x) { double d; float f; uint32_t r; memcpy(&d, &x, 8); f = (float)d; memcpy(&r, &f, 4); return r; }
@@ -270,7 +271,7 @@ static void loop_num(uint64_t *c) {
     m = m * 10 + (*p - '0'); part += dot;
   }
   if (!digits || dot != c[3]) return;
-  if (!dot) { c[0] = (uint64_t)(neg ? -m : m); return; }
+  if (!dot) { if (m || !neg) c[0] = (uint64_t)(neg ? -m : m); return; } /* "-0" is a float in Luau. */
   double v = (double)m / ten[part];
   if (neg) v = -v;
   memcpy(c, &v, 8);

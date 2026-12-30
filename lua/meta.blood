@@ -36,7 +36,7 @@ pub fn Vm.in_meta(mut vm: Vm, m: u32, ev: u64) -> Value {
 pub fn Vm.metamethod(mut vm: Vm, v: Value, ev: u64) -> Value {
     if v.tag == UDATA && vm.is_cdata(v) { let f = vm.own_method(v, ev); if !f.is_nil() { return f } }
     // Lua 5.1 doesn't have these.
-    if vm.mode.old && ((ev == M_NAME && !vm.is_cdata(v)) || (v.tag == TAB && (ev == M_LEN || ev == M_PAIRS))) { return VNIL }
+    if vm.mode.old && ((ev == M_NAME && !vm.is_cdata(v)) || (v.tag == TAB && ((ev == M_LEN && !vm.mode.luau) || ev == M_PAIRS))) { return VNIL }
     let m = vm.meta_of(v)
     vm.in_meta(m, ev)
 }
@@ -73,7 +73,7 @@ pub fn Vm.index(mut vm: Vm, obj0: Value, key: Value, dst: u64, from: i64) needs 
             if obj.tag == UDATA && vm.c_index(obj, key, dst)? { return }
             h = if obj.tag == UDATA { vm.own_index(obj, key) } else { VNIL }
             if h.is_nil() { let m = vm.meta_of(obj); h = vm.in_meta(m, M_INDEX) }
-            if h.is_nil() { fail vm.type_error(obj, "index", if obj == obj0 { from } else { -1 }) }
+            if h.is_nil() { fail vm.index_error(obj, key, if obj == obj0 { from } else { -1 }) }
         }
         if h.is_func() { return vm.call_meta(h, obj, key, C_STORE, dst.to_u32(), 0)? }
         obj = h
@@ -95,7 +95,7 @@ pub fn Vm.set_index(mut vm: Vm, obj0: Value, key: Value, v: Value, from: i64) ->
         } else {
             if obj.tag == UDATA && vm.c_store(obj, key, v) { return false }
             h = vm.metamethod(obj, M_NEWINDEX)
-            if h.is_nil() { fail vm.type_error(obj, "index", if obj == obj0 { from } else { -1 }) }
+            if h.is_nil() { fail vm.index_error(obj, key, if obj == obj0 { from } else { -1 }) }
         }
         if h.is_func() {
             let p = vm.scratch()
@@ -114,6 +114,7 @@ pub fn Vm.set_index(mut vm: Vm, obj0: Value, key: Value, v: Value, from: i64) ->
 
 /// Stores without metamethods, refusing the keys a table cannot have.
 pub fn Vm.raw_set(mut vm: Vm, t: u64, key: Value, v: Value) fails { Throw } {
+    if vm.t.v[t].bits & T_FROZEN != 0 { fail vm.frozen_error() }
     if key.tag == NIL { fail vm.rt_error("table index is nil") }
     if key.tag == FLT && key.as_float().is_nan() { fail vm.rt_error("table index is NaN") }
     vm.t.wrote(mut vm.gc, t, key, v)
@@ -137,7 +138,7 @@ pub fn Vm.get(mut vm: Vm, obj: Value, key: Value) -> Value needs { Sys } fails {
             if h.is_nil() { return VNIL }
         } else {
             h = vm.metamethod(o, M_INDEX)
-            if h.is_nil() { fail vm.type_error(o, "index", -1) }
+            if h.is_nil() { fail vm.index_error(o, key, -1) }
         }
         if h.is_func() { return vm.call1(h, o, key)? }
         o = h
@@ -156,7 +157,7 @@ pub fn Vm.set(mut vm: Vm, obj: Value, key: Value, v: Value) needs { Sys } fails 
             if h.is_nil() { return vm.raw_set(o.bits, key, v)? }
         } else {
             h = vm.metamethod(o, M_NEWINDEX)
-            if h.is_nil() { fail vm.type_error(o, "index", -1) }
+            if h.is_nil() { fail vm.index_error(o, key, -1) }
         }
         if h.is_func() {
             let p = vm.scratch()
@@ -182,22 +183,25 @@ pub fn Vm.len_of(mut vm: Vm, v: Value) -> i64 needs { Sys } fails { Throw } {
         fail vm.type_error(v, "get length of", -1)
     }
     let r = vm.call1(m, v, if vm.mode.old { VNIL } else { v })?
+    if vm.mode.luau && !r.is_num() { fail vm.rt_error("'__len' must return a number") }
     if vm.to_int(r) is .Some(i) { return i }
     fail vm.error("object length is not an integer")
 }
 
 pub fn Vm.is_equal(mut vm: Vm, a: Value, b: Value) -> bool needs { Sys } fails { Throw } {
-    if raw_eq(a, b) { return true }
+    // Luau asks `__eq` about an object and itself, too.
+    let same = raw_eq(a, b)
+    if same && !(vm.mode.luau && (a.tag == TAB || a.tag == UDATA)) { return true }
     if !vm.mixed_eq(a, b) && (a.tag != b.tag || (a.tag != TAB && a.tag != UDATA)) { return false }
     let m = vm.compare_method(a, b, M_EQ)
-    if m.is_nil() { return false }
+    if m.is_nil() { return same }
     !vm.call1(m, a, b)?.falsy()
 }
 
 pub fn Vm.is_less(mut vm: Vm, a: Value, b: Value) -> bool needs { Sys } fails { Throw } {
     if vm.raw_order(M_LT, a, b) is .Some(r) { return r }
     let m = vm.compare_method(a, b, M_LT)
-    if m.is_nil() { fail vm.order_error(a, b) }
+    if m.is_nil() { fail vm.order_error(a, b, "<") }
     !vm.call1(m, a, b)?.falsy()
 }
 
@@ -210,6 +214,7 @@ pub fn Vm.to_int(vm: Vm, v: Value) -> Option<i64> { num_to_int(vm.to_num(v)) }
 
 /// In the old modes as Lua 5.1, where all numbers are floats and get 14 digits.
 pub fn push_num(mut out: std.bytes.Bytes, v: Value, mode: Mode) {
+    if mode.luau { push_luau(mut out, v); return }
     if mode.binary && v.tag == FLT && v.as_float().is_nan() { out.push_str("nan"); return }
     if mode.old && (v.tag != INT || v.as_int() >= 100000000000000 || v.as_int() <= -100000000000000) { fmt_g(mut out, to_float(v), 14, false, false); return }
     if v.tag == INT { out.push_i64(v.as_int()) } else { push_float(mut out, v.as_float()) }
@@ -234,6 +239,14 @@ fn Vm.old_here(vm: Vm) -> bool {
 /// Arithmetic that the fast paths passed on; `oa` and `ob` are the operands' registers.
 @inline(never)
 pub fn Vm.arith(mut vm: Vm, op: u8, a: Value, b: Value, dst: u64, oa: i64, ob: i64) needs { Sys } fails { Throw } {
+    if vm.mode.luau {
+        // Strings count as numbers without a metamethod, and `//` can give -0, infinity and nan.
+        let (x, y) = (vm.to_num(a), vm.to_num(b))
+        if !x.is_nil() && !y.is_nil() {
+            if op == IDIV && !(x.tag == INT && y.tag == INT && y.as_int() > 0) { vm.put(dst, luau_num(std.f64.floor(to_float(x) / to_float(y)))); return }
+            if a.tag == STR || b.tag == STR { return vm.arith(op, x, y, dst, oa, ob)? }
+        }
+    }
     if (op == IDIV || op == MOD) && a.tag == INT && b.tag == INT && b.bits == 0 {
         if vm.mode.old && op == MOD { vm.put(dst, Value.float(std.f64.NAN)); return }
         fail vm.rt_error(if op == MOD { "attempt to perform 'n%0'" } else { "attempt to divide by zero" })
@@ -263,6 +276,11 @@ pub fn Vm.arith(mut vm: Vm, op: u8, a: Value, b: Value, dst: u64, oa: i64, ob: i
             let info = vm.var_info(if first { oa } else { ob })
             fail vm.rt_error("number$info has no integer representation")
         }
+        if vm.mode.luau {
+            let (t, u) = (vm.type_of(a), vm.type_of(b))
+            let name = std.text.split("add sub mul mod pow div idiv band bor bxor shl shr unm", " ")[op.to_u64()]
+            fail vm.rt_error("attempt to perform arithmetic ($name) on $t${if t == u { "" } else { " and $u" }}")
+        }
         let first = !a.is_num()
         let what = if bits { "perform bitwise operation on" } else { "perform arithmetic on" }
         fail vm.type_error(if first { a } else { b }, what, if first { oa } else { ob })
@@ -274,6 +292,7 @@ pub fn Vm.arith(mut vm: Vm, op: u8, a: Value, b: Value, dst: u64, oa: i64, ob: i
 @inline(never)
 pub fn Vm.arith_k(mut vm: Vm, i: u64, v: Value, k: Value, dst: u64, reg: i64) needs { Sys } fails { Throw } {
     let op = i_x(i) & 0x7f
+    if op == POW && vm.mode.luau && v.is_num() { let r = vm.pow_k(to_float(v), to_float(k)); vm.put(dst, Value.float(r)); return }
     if i_x(i) & 0x80 != 0 { vm.arith(op, k, v, dst, -1, reg)? } else { vm.arith(op, v, k, dst, reg, -1)? }
 }
 
@@ -283,6 +302,12 @@ pub fn Vm.length(mut vm: Vm, v: Value, dst: u64, reg: i64) needs { Sys } fails {
     if m.is_nil() {
         if v.tag == TAB { vm.put(dst, Value.int(vm.t.v[v.bits].len().to_i64())); return }
         fail vm.type_error(v, "get length of", reg)
+    }
+    if vm.mode.luau {
+        let r = vm.call1(m, v, VNIL)?
+        if !r.is_num() { fail vm.rt_error("'__len' must return a number") }
+        vm.put(dst, r)
+        return
     }
     vm.call_meta(m, v, if vm.mode.old { VNIL } else { v }, C_STORE, dst.to_u32(), 0)?
 }
@@ -301,6 +326,7 @@ pub fn Vm.concat(mut vm: Vm, at: u64, n0: u64) needs { Sys } fails { Throw } {
                 let second = a.tag == STR || a.is_num()
                 let slot = if second { at + n - 1 } else { at + n - 2 }
                 let reg: i64 = if vm.nat == 0 { slot.to_i64() - vm.x.frames[vm.x.frames.len() - 1].base.to_i64() } else { -1 }
+                if vm.mode.luau { let (t, u) = (vm.type_of(a), vm.type_of(b)); fail vm.rt_error("attempt to concatenate $t with $u") }
                 fail vm.type_error(vm.at(slot), "concatenate", reg)
             }
             return vm.call_meta(m, a, b, C_CONCAT, at.to_u32(), n.to_u32() - 1)?
@@ -336,7 +362,7 @@ pub fn Vm.equal(mut vm: Vm, a: Value, b: Value, k: bool) needs { Sys } fails { T
     if a.tag != b.tag && !vm.mixed_eq(a, b) { vm.branch(!k); return }
     if vm.c_compare(2, a, b) is .Some(r) { vm.branch(r == k); return }
     let m = vm.compare_method(a, b, M_EQ)
-    if m.is_nil() { vm.branch(!k); return }
+    if m.is_nil() { vm.branch((a.tag == b.tag && a.bits == b.bits) == k); return }
     vm.call_meta(m, a, b, C_TEST, if k { 1 } else { 0 }, 0)?
 }
 
@@ -370,7 +396,7 @@ pub fn Vm.order(mut vm: Vm, ev: u64, a: Value, b: Value, k: bool) needs { Sys } 
         m = vm.compare_method(b, a, M_LT)
         if !m.is_nil() { vm.call_meta(m, b, a, C_TEST, if k { 0 } else { 1 }, 0)?; return }
     }
-    if m.is_nil() { fail vm.order_error(a, b) }
+    if m.is_nil() { fail vm.order_error(a, b, if ev == M_LT { "<" } else { "<=" }) }
     vm.call_meta(m, a, b, C_TEST, if k { 1 } else { 0 }, 0)?
 }
 
@@ -403,6 +429,29 @@ pub fn Vm.call_close(mut vm: Vm, slot: u64) needs { Sys } fails { Throw } {
 
 // Loops, varargs, closures and lists.
 
+/// Luau: gets a loop over what is in slot `at` ready, which has not to be a function: `__iter` gives the three values, and a table
+/// without it goes as with `pairs`.
+pub fn Vm.iter_prep(mut vm: Vm, at: u64) needs { Sys } fails { Throw } {
+    let v = vm.at(at)
+    if v.is_func() { return }
+    let m = if v.tag == TAB || v.tag == UDATA { vm.metamethod(v, M_ITER) } else { VNIL }
+    if !m.is_nil() {
+        let p = vm.scratch()
+        vm.ensure(p)?
+        vm.put(p, m)
+        vm.put(p + 1, v)
+        let _ = vm.call_at(p, 1, 3)?
+        for i in 0..3 { vm.put(at + i, vm.at(p + i)) }
+        if vm.at(at).is_nil() { fail vm.type_error(VNIL, "call", -1) }
+        return
+    }
+    if !vm.metamethod(v, M_CALL).is_nil() { return }
+    if v.tag != TAB { fail vm.type_error(v, "iterate over", -1) }
+    vm.put(at, Value.obj(NAT, N_NEXT))
+    vm.put(at + 1, v)
+    vm.put(at + 2, VNIL)
+}
+
 /// Whether a loop in an old mode counts in whole numbers. Its index then stays below 2^50, which the machine code relies on,
 /// as 2^48 rounds take days. Nobody sees the difference, except that floats are slower.
 pub fn small_loop(i: i64, lim: i64, step: i64) -> bool {
@@ -418,7 +467,7 @@ pub fn Vm.for_prep(mut vm: Vm, a: u64) -> bool fails { Throw } {
     if init.tag == INT && step.tag == INT {
         let i = init.as_int()
         let s = step.as_int()
-        if s == 0 { fail vm.rt_error("'for' step is zero") }
+        if s == 0 { if vm.mode.luau { return vm.float_loop(a)? }; fail vm.rt_error("'for' step is zero") }
         let lim: i64 = 0
         let l = vm.to_num(limit)
         if l.tag == INT { lim = l.as_int() }
@@ -442,6 +491,7 @@ pub fn Vm.for_prep(mut vm: Vm, a: u64) -> bool fails { Throw } {
 }
 fn Vm.float_loop(mut vm: Vm, a: u64) -> bool fails { Throw } {
     let (init, limit, step) = (vm.at(a), vm.at(a + 1), vm.at(a + 2))
+    if vm.mode.luau && vm.to_num(init).is_nil() { fail vm.for_error(init, "initial value") }
     let l = vm.to_num(limit)
     if l.is_nil() { fail vm.for_error(limit, "limit") }
     let s = vm.to_num(step)
@@ -451,8 +501,9 @@ fn Vm.float_loop(mut vm: Vm, a: u64) -> bool fails { Throw } {
     let fl = to_float(l)
     let fs = to_float(s)
     let fi = to_float(i)
-    if fs == 0.0 { fail vm.rt_error("'for' step is zero") }
-    if !(if 0.0 >= fs { fi >= fl } else { fl >= fi }) { return true }
+    if fs == 0.0 && !vm.mode.luau { fail vm.rt_error("'for' step is zero") }
+    // A step that is no number counts down in Luau, and up in the others.
+    if !(if (if vm.mode.luau { !(fs > 0.0) } else { 0.0 >= fs }) { fi >= fl } else { fl >= fi }) { return true }
     vm.put(a, Value.float(fl))
     vm.put(a + 1, Value.float(fs))
     vm.put(a + 2, Value.float(fi))

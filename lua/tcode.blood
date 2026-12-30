@@ -842,6 +842,7 @@ fn Out.one(mut o: Out, i: u64) {
             o.j.wider(RAX, v, 46)
             o.leave(CC_O, x.snap)
         }
+        IR_META if x.k == IS_OPEN => { o.table(x.a); o.j.testb(RAX, T_BITS, T_FROZEN); o.leave(CC_NE, x.snap) }
         IR_META => { o.place(x.a); o.j.cmp_md(false, R12, RAX, T_META.to_u8(), x.k.to_i64()); o.leave(CC_NE, x.snap) }
         IR_ARR | IR_ALEN => {
             if o.at[i] == 0 { return }
@@ -1174,6 +1175,13 @@ fn Out.one(mut o: Out, i: u64) {
             o.j.round(1, a, if x.k & 2 != 0 { 11 } else if x.op == IR_FLOOR { 9 } else { 10 })
             let d = o.dest(i, RAX)
             o.j.r(F2I, d, 1)
+            if x.k & 4 != 0 {
+                // Luau has -0.
+                let some = o.j.label()
+                o.j.test(true, d); o.j.jcc(CC_NE, some)
+                o.j.r(F2G, 1, RDX); o.j.test(true, RDX); o.leave(CC_NE, x.snap)
+                o.j.bind(some)
+            }
             // What does not fit comes out as the smallest integer.
             if x.k & 1 != 0 { o.exact(d, x.snap) } else { o.j.ri(true, X_CMP, d, 1); o.leave(CC_O, x.snap) }
             o.keep(i, d, false)

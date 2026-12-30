@@ -189,6 +189,9 @@ pub fn Vm.var_info(mut vm: Vm, from: i64) -> str {
 
 /// A value's type for messages: its metatable's `__name`, if that is a string.
 pub fn Vm.type_of(mut vm: Vm, v: Value) -> str {
+    if vm.mode.luau {
+        return vm.luau_type(v)
+    }
     if v.tag == TAB || v.tag == UDATA {
         let n = vm.metamethod(v, M_NAME)
         if n.tag == STR { return vm.text(n.bits.to_u32()) }
@@ -201,8 +204,17 @@ pub fn Vm.type_error(mut vm: Vm, v: Value, what: str, from: i64) -> Throw {
     let t = vm.type_of(v)
     vm.value_error(what, t, info)
 }
+/// `obj[key]`, where `obj` can't be indexed.
+pub fn Vm.index_error(mut vm: Vm, obj: Value, key: Value, from: i64) -> Throw {
+    if !vm.mode.luau { return vm.type_error(obj, "index", from) }
+    let t = vm.type_of(obj)
+    if key.tag == STR && vm.s.len(key.bits) <= 64 { return vm.rt_error("attempt to index $t with '${vm.text(key.bits.to_u32())}'") }
+    let u = vm.type_of(key)
+    vm.rt_error("attempt to index $t with $u")
+}
 /// Older versions say this in another order. `info` is as from `var_info`.
 fn Vm.value_error(mut vm: Vm, what: str, t: str, info: str) -> Throw {
+    if vm.mode.luau { return vm.rt_error("attempt to $what a $t value") }
     if !vm.mode.old || info.len() == 0 { return vm.rt_error("attempt to $what a $t value$info") }
     let named = std.text.from_utf8_lossy(std.bytes.of_str(info)[2..info.len() - 1])
     if std.text.starts_with(named, "for iterator") { return vm.rt_error("attempt to $what a $t value") }
@@ -214,7 +226,12 @@ pub fn Vm.call_error(mut vm: Vm, v: Value, func: u64) -> Throw {
     let info = ""
     if vm.nat == 0 && n > 0 {
         let f = vm.x.frames[n - 1]
-        if vm.callee_name(f) is .Some(x) { info = " (${x.kind} '${vm.text(x.name)}')" }
+        if vm.callee_name(f) is .Some(x) {
+            if vm.mode.luau && x.kind == "method" && v.is_nil() {
+                let t = vm.type_of(vm.at(func + 1))
+                return vm.rt_error("attempt to call missing method '${vm.text(x.name)}' of $t")
+            }
+            info = " (${x.kind} '${vm.text(x.name)}')" }
         else if f.kind == K_LUA && func >= f.base.to_u64() { info = vm.var_info((func - f.base.to_u64()).to_i64()) }
     }
     let t = vm.type_of(v)
@@ -223,12 +240,14 @@ pub fn Vm.call_error(mut vm: Vm, v: Value, func: u64) -> Throw {
 
 pub fn Vm.for_error(mut vm: Vm, v: Value, what: str) -> Throw {
     let t = vm.type_of(v)
+    if vm.mode.luau { return vm.rt_error("invalid 'for' $what (number expected, got $t)") }
     vm.rt_error(if vm.mode.old { "'for' $what must be a number" } else { "bad 'for' $what (number expected, got $t)" })
 }
 
-pub fn Vm.order_error(mut vm: Vm, a: Value, b: Value) -> Throw {
+pub fn Vm.order_error(mut vm: Vm, a: Value, b: Value, op: str) -> Throw {
     let x = vm.type_of(a)
     let y = vm.type_of(b)
+    if vm.mode.luau { return vm.rt_error("attempt to compare $x $op $y") }
     vm.rt_error(if x == y { "attempt to compare two $x values" } else { "attempt to compare $x with $y" })
 }
 

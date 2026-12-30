@@ -308,7 +308,7 @@ pub fn Asm.node(mut j: Asm, reg: u8) {
     j.rm(true, X_ADD, reg, RAX, T_NODES)
 }
 
-priv fn shared(mut g: Jit, ix: u64, eq: u64, fmod: u64) -> (Vec<u8>, bool) {
+priv fn shared(mut g: Jit, ix: u64, eq: u64, fmod: u64, luau: bool) -> (Vec<u8>, bool) {
     let j = Asm.new(0, g.arm)
     // Offset 0 means "no code".
     j.i64(0)
@@ -329,7 +329,7 @@ priv fn shared(mut g: Jit, ix: u64, eq: u64, fmod: u64) -> (Vec<u8>, bool) {
     j.scale(RAX, RAX, FRAME_SIZE)
     j.rm(true, X_ADD, RAX, RBX, VM_FRAMES)
     j.lea(R14, RAX, -FRAME_SIZE)
-    j.limits()
+    j.limits(luau)
     j.ld(R12, RBX, VM_TABS)
     j.load_frame()
     j.jump(RSI)
@@ -546,10 +546,10 @@ priv fn shared(mut g: Jit, ix: u64, eq: u64, fmod: u64) -> (Vec<u8>, bool) {
 
     j.align(64)
     g.resume_co = j.buf.len()
-    j.switch_code(g, true)
+    j.switch_code(g, true, false)
     j.align(64)
     g.yield_co = j.buf.len()
-    j.switch_code(g, false)
+    j.switch_code(g, false, luau)
 
     // `Vm.finish` for the ecx values at rsi, when they go to a metamethod's or `pcall`'s caller.
     // The instruction's number is in eax, to leave with if that is no plain Lua frame.
@@ -973,8 +973,15 @@ pub fn Asm.head_pop(mut j: Asm, r: u8) { if j.arm { j.ld(r, RSP, 0); j.ri(true, 
 
 /// Loads what depends on the frame at `r14`.
 /// How far the current stack and frames may grow in machine code.
-pub fn Asm.limits(mut j: Asm) {
+pub fn Asm.limits(mut j: Asm, luau: bool) {
     j.ld(RAX, RBX, VM_FRAMES + 16)
+    if luau {
+        let less = j.label()
+        j.ri(true, X_CMP, RAX, LUAU_FRAMES.to_i64() - 16)
+        j.jcc(CC_BE, less)
+        j.movi(RAX, LUAU_FRAMES - 16)
+        j.bind(less)
+    }
     j.scale(RAX, RAX, FRAME_SIZE)
     j.rm(true, X_ADD, RAX, RBX, VM_FRAMES)
     j.ri(true, X_SUB, RAX, PASTE_DEPTH * FRAME_SIZE)
@@ -1117,7 +1124,7 @@ pub fn Asm.oper_code(mut j: Asm, g: Jit, object: bool, eq: u64) -> u64 {
 /// What it does is `Vm.resume`, or `Vm.yield_vals` and `Vm.back`.
 /// What it needs to know of the other thread is looked at once: see `VM_COPY`. An address that may be another one by now is
 /// used first and compared with what it should be: the processor goes on before it knows the answer.
-pub fn Asm.switch_code(mut j: Asm, g: Jit, resume: bool) {
+pub fn Asm.switch_code(mut j: Asm, g: Jit, resume: bool, luau: bool) {
     let no = j.label()
     // Remembered addresses that turned out to be wrong: where from, where to, the register and the one with the right address.
     let wrong: Vec<(u32, u32, u8, u8)> = []
@@ -1137,6 +1144,18 @@ pub fn Asm.switch_code(mut j: Asm, g: Jit, resume: bool) {
         j.jcc(CC_E, no)
         j.mi(false, X_CMP, RBX, VM_X + X_NESTED, 0)
         j.jcc(CC_NE, no)
+        if luau {
+            // As `Vm.in_event`.
+            j.mov(RDX, R14)
+            let next = j.here()
+            j.ldb(RSI, RDX, F_CONT)
+            j.ri(false, X_SUB, RSI, C_STORE.to_i64())
+            j.ri(false, X_CMP, RSI, (C_CONCAT - C_STORE).to_i64())
+            j.jcc(CC_BE, no)
+            j.ri(true, X_SUB, RDX, FRAME_SIZE)
+            j.rm(true, X_CMP, RDX, RBX, VM_FRAMES)
+            j.jcc(CC_AE, next)
+        }
     }
     j.ld(RDI, RBX, VM_CUR_AT)
     j.ld(RDX, RBX, VM_COPY)
@@ -1416,6 +1435,7 @@ struct Gen {
     old: bool
     /// LuaJIT's random numbers.
     tausworthe: bool
+    luau: bool
     j: Asm
     g: Jit
     code: Vec<u64>
@@ -2119,7 +2139,7 @@ pub fn Vm.jit_start(mut vm: Vm) needs { Native } {
         g.newer = g.arm || !OLD_CPU && Native.newer()
         g.loose = vm.mode.old
         let fmod = vm.libm_at(LM_FMOD)
-        let (code, good) = shared(mut g, vm.t.ix.to_u64(), vm.mm[M_EQ].to_u64(), fmod)
+        let (code, good) = shared(mut g, vm.t.ix.to_u64(), vm.mm[M_EQ].to_u64(), fmod, vm.mode.luau)
         g.used = code.len()
         g.base = g.used
         // After `settle` the area is there already.
@@ -2176,7 +2196,7 @@ pub fn Vm.jit_compile(mut vm: Vm, p: u64, base: u64, cl: u64, guess: bool) needs
     if n == 0 || n * regs > 1 << 21 || h.flags & F_SLOW != 0 { return }
     let gen = Gen {
         old: h.flags & F_OLD != 0,
-        tausworthe: vm.mode.binary,
+        tausworthe: vm.mode.binary, luau: vm.mode.luau
         j: Asm.new((vm.jit.used + 63) & ~63u64, vm.jit.arm), g: vm.jit
         code: [], ks: [], first: h.code.to_u64(), pc: 0, regs, orig: [], way_in: [], call: [], inl: [], was: [], temps: regs, odd: [], unmet: [], stubs: [], deep: [], via: [], proto: p, redone: [], place: [], mm: vm.mm, traced: [], counts: [], own: false, rounds: false, entry: 0, begin: 0, kb: h.k.to_i64(), selfs: [], passes: [], mine: [], once: [], summed: [], pool: [], held: (0, NONE.to_u64(), 0), joins: [], wants: [], brings: [], floors: []
         facts: [], shared: Vec.filled<bool>(256, false), seen: [], upvals: [], names: [], count: NONE.to_u64()
@@ -2745,7 +2765,8 @@ priv fn Gen.infer(mut s: Gen) {
                 jump = -1
                 for r in a..a + 3 { t[r] = k }
             }
-            OP_TFORPREP => { next += i_sbx(i); t[a + 2] = ANY; t[a + 3] = ANY }
+            // Luau may put `next` and the table in the first two.
+            OP_TFORPREP => { next += i_sbx(i); if s.luau { t[a] = ANY; t[a + 1] = ANY }; t[a + 2] = ANY; t[a + 3] = ANY }
             OP_TFORCALL => from = a + 3,
             OP_TFORLOOP => jump = next + i_sbx(i),
             _ => (),
@@ -4321,7 +4342,22 @@ priv fn Gen.equal(mut s: Gen, i: u64, a: u64, b: u64) {
     s.j.jcc(CC_E, float)
     s.get(RCX, a)
     s.int_rm(X_CMP, RCX, b)
-    s.j.jcc(CC_E, yes)
+    if s.luau {
+        // There `__eq` is asked about an object and itself, too.
+        let differ = s.j.label()
+        s.j.jcc(CC_NE, differ)
+        s.j.ri(false, X_CMP, RAX, UDATA.to_i64())
+        s.leave(CC_E)
+        s.j.ri(false, X_CMP, RAX, TAB.to_i64())
+        s.j.jcc(CC_NE, yes)
+        s.get(RSI, a)
+        s.get(R8, b)
+        s.shared_call(s.g.no_eq)
+        s.j.flags_of(RAX)
+        s.leave(CC_NE)
+        s.j.jmp(yes)
+        s.j.bind(differ)
+    } else { s.j.jcc(CC_E, yes) }
     // Different tables and userdata may have `__eq`.
     let objects = s.j.label()
     s.j.ri(false, X_CMP, RAX, TAB.to_i64())
@@ -4926,6 +4962,8 @@ priv fn Gen.wrote(mut s: Gen, reg: u8) {
     s.j.m(CMPTOB, RDX, reg, T_MARK)
     s.leave(CC_E)
 }
+/// Leaves if the table at `rax` is one that Luau's `table.freeze` had.
+priv fn Gen.not_frozen(mut s: Gen) { if s.luau { s.j.testb(RAX, T_BITS, T_FROZEN); s.leave(CC_NE) } }
 /// Leaves unless values of this type, STR or INT for all numbers, surely have no `__tostring`. The interpreter's look for one sets the bit.
 priv fn Gen.shown_as_is(mut s: Gen, tag: u32) {
     if tag != STR { s.j.mi(false, X_CMP, RBX, VM_BASEMETA + tag.to_i64() * 4, 0); s.leave(CC_NE); return }
@@ -4940,6 +4978,7 @@ priv fn Gen.not_in(mut s: Gen, phase: u8) {
     s.leave(CC_E)
 }
 priv fn Gen.set_field(mut s: Gen, key: i64, v: Src) {
+    s.not_frozen()
     let slow = s.j.label(); let done = s.j.label()
     if s.may_hold(v) { s.wrote(RAX) }
     let h = hash32(key.to_u64())
@@ -5031,6 +5070,7 @@ priv fn Gen.slot(mut s: Gen, a: u64, far: u32, index: u64) {
 priv fn Gen.set_slot(mut s: Gen, v: Src, raw: bool) {
     let push = s.j.label(); let live = s.j.label(); let nil = s.j.label(); let done = s.j.label()
     if !s.fits(v) { return }
+    s.not_frozen()
     if s.may_hold(v) { s.wrote(RAX) }
     s.tag_of(v)
     let packed = s.g.packed
@@ -5532,6 +5572,13 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
             s.float_op(FLD, 0, a + 1)
             s.j.round(0, 0, if id == N_FLOOR { 9 } else if id == N_CEIL { 10 } else { 11 })
             s.j.r(F2I, RAX, 0)
+            if s.luau {
+                // -0 is not a whole number here.
+                let some = s.j.label()
+                s.j.test(true, RAX); s.j.jcc(CC_NE, some)
+                s.j.r(F2G, 0, RDX); s.j.test(true, RDX); s.leave(CC_NE)
+                s.j.bind(some)
+            }
             // What does not fit comes out as the smallest integer.
             if s.old { s.j.wider(RDX, RAX, 53) } else { s.j.ri(true, X_CMP, RAX, 1) }
             s.leave(CC_O)
@@ -5727,6 +5774,7 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
             s.table_of(a + 1)
             s.j.mi(false, X_CMP, RAX, T_META, 0)
             s.leave(CC_NE)
+            s.not_frozen()
             s.wrote(RAX)
             s.j.mov(RCX, RAX)
             s.table_of(a + 2)
@@ -5768,7 +5816,7 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
             s.need(a + 1, STR)
             s.need(a + 2, STR)
             if b == 4 { s.need(a + 3, INT); s.get(RAX, a + 3); s.pass_r(4, RAX) } else { s.pass_k(4, 1) }
-            s.pass_k(5, (if id == N_FIND { 1 } else { 0 }) + (if s.old { 2 } else { 0 }))
+            s.pass_k(5, (if id == N_FIND { 1 } else { 0 }) + (if s.old && !s.luau { 2 } else { 0 }))
             s.get(RAX, a + 1)
             s.pass_r(2, RAX)
             s.get(RAX, a + 2)
@@ -5800,7 +5848,7 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
             if b >= 4 { s.need(a + 3, INT); s.get(RAX, a + 3); s.pass_r(4, RAX) } else { s.pass_k(4, 1) }
             // Only a plain `true` as the fourth argument, which is how it is written.
             if b == 5 { s.need(a + 4, TRUE) }
-            s.pass_k(5, (if b == 5 { 1 } else { 0 }) + (if s.old { 2 } else { 0 }) + 12)
+            s.pass_k(5, (if b == 5 { 1 } else { 0 }) + (if s.old && !s.luau { 2 } else { 0 }) + 12)
             s.get(RAX, a + 1)
             s.pass_r(2, RAX)
             s.get(RAX, a + 2)
@@ -5865,7 +5913,7 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
             s.j.bind(number)
             s.shown_as_is(INT)
             s.guard(a + 1, INT, float)
-            s.pass_k(2, 17 + if s.old { 8 } else { 0 })
+            s.pass_k(2, 17 + if s.old && !s.luau { 8 } else { 0 })
             s.j.jmp(go)
             s.j.bind(float)
             if s.old { s.need(a + 1, FLT); s.pass_k(2, 1 + 8 + 1024) } else { s.stop() }
@@ -5878,6 +5926,7 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
             s.j.bind(done)
         }
         N_TONUMBER if b == 3 => {
+            if s.luau { s.stop(); return }
             s.need(a + 1, STR)
             s.need(a + 2, INT)
             s.get(RAX, a + 1)
@@ -6058,6 +6107,7 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
         N_REMOVE => {
             let last = s.j.label()
             s.table_of(a + 1)
+            s.not_frozen()
             if !s.old { s.j.mi(false, X_CMP, RAX, T_META, 0); s.leave(CC_NE) }
             s.j.ldw(RCX, RAX, T_N)
             s.j.ri(false, X_SUB, RCX, 1)
@@ -6426,7 +6476,7 @@ priv fn Gen.made_text(mut s: Gen, a: u64) {
 /// Joins the `n` registers from `a` on, if they are strings and numbers that loop_join knows.
 priv fn Gen.join(mut s: Gen, a: u64, n: u64) {
     if n > 6 { s.stop(); return }
-    s.pass_k(2, n.to_i64() + if s.old { 8 } else { 0 })
+    s.pass_k(2, n.to_i64() + if s.old && !s.luau { 8 } else { 0 })
     for i in 0..n {
         let r = a + i
         if s.fact(r) != STR {
@@ -7227,6 +7277,7 @@ priv fn Gen.one(mut s: Gen, i: u64) {
                 s.j.jmp(next)
                 s.j.bind(odd)
             }
+            s.not_frozen()
             s.wrote(RAX)
             s.any_key(b, true)
             s.j.ri(false, X_CMP, R9, INT.to_i64())
@@ -7266,7 +7317,10 @@ priv fn Gen.one(mut s: Gen, i: u64) {
         OP_POWK => {
             if !kc.is_num() || (to_float(kc) != 2.0 && s.libm[LM_POW] == 1) { s.stop(); return }
             s.num(0, .Reg(b))
-            if to_float(kc) == 2.0 { s.j.r(FMUL, 0, 0) } else { s.num(1, .K(kc)); s.c_call(LM_POW) }
+            // As `Vm.pow_k`.
+            if s.luau && to_float(kc) == 0.5 { s.j.r(FSQRT, 0, 0) }
+            else if s.luau && to_float(kc) == 3.0 { s.num(1, .Reg(b)); s.j.r(FMUL, 1, 1); s.j.r(FMUL, 0, 1) }
+            else if to_float(kc) == 2.0 { s.j.r(FMUL, 0, 0) } else { s.num(1, .K(kc)); s.c_call(LM_POW) }
             s.put_float(a)
         }
         OP_BANDK | OP_BORK | OP_BXORK => {
@@ -7345,7 +7399,7 @@ priv fn Gen.one(mut s: Gen, i: u64) {
             s.get(RAX, b)
             s.j.table(RAX)
             // `__len` of a table counts for nothing in LuaJIT and 5.1.
-            if !s.old { s.j.mi(false, X_CMP, RAX, T_META, 0); s.leave(CC_NE) }
+            if !s.old || s.luau { s.j.mi(false, X_CMP, RAX, T_META, 0); s.leave(CC_NE) }
             s.j.ldw(RCX, RAX, T_N)
             s.j.test(false, RCX)
             s.j.jcc(CC_E, done)
@@ -7420,6 +7474,11 @@ priv fn Gen.one(mut s: Gen, i: u64) {
         OP_SETLIST => s.set_list(a, i_b(i), i_c32(i)),
         OP_TFORPREP => {
             if a + 4 >= 256 { s.stop(); return }
+            if s.luau {
+                // Something else than a function takes more.
+                s.j.ldw(RAX, RBP, rt(a)); s.j.ri(false, X_SUB, RAX, FN.to_i64()); s.j.ri(false, X_CMP, RAX, 1)
+                s.leave(CC_A)
+            }
             s.j.mi(false, X_CMP, RBP, rt(a + 3), FALSE.to_i64())
             s.leave(CC_A)
             s.j.ld(R8, RBP, rb(a + 3)); s.j.ldw(R9, RBP, rt(a + 3))

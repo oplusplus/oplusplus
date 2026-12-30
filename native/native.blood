@@ -37,6 +37,7 @@ pub extern service Sys {
     priv fn f_poke(at: u64, kind: u32, v: u64) = "opp_f_poke";
     priv fn f_copy(to: u64, from: u64, n: u64) = "opp_f_copy";
     priv fn f_fill(to: u64, n: u64, c: i32) = "opp_f_fill";
+    priv fn f_write(to: u64, @ptr s: [u8], n: u64) = "opp_f_write";
     priv fn f_strlen(at: u64) -> u64 = "opp_f_strlen";
     priv fn f_errno(set: i32, v: i32) -> i32 = "opp_f_errno";
     priv fn f_call(at: u64, @ptr sig: [u8], w: [u64], @ptr mut out: [u64], wait: i32) -> u64 = "opp_f_call";
@@ -129,6 +130,7 @@ pub layer X64: opp.Native needs { Sys } {
     fn f_poke(at: u64, kind: u32, v: u64) { Sys.f_poke(at, kind, v) }
     fn f_copy(to: u64, from: u64, n: u64) { Sys.f_copy(to, from, n) }
     fn f_fill(to: u64, n: u64, c: i32) { Sys.f_fill(to, n, c) }
+    fn f_write(to: u64, s: [u8]) { Sys.f_write(to, s, s.len()) }
     fn f_strlen(at: u64) -> u64 { Sys.f_strlen(at) }
     fn f_errno(set: bool, v: i32) -> i32 { Sys.f_errno(if set { 1 } else { 0 }, v) }
     fn f_call(at: u64, sig: [u8], w: [u64], mut out: [u64], wait: bool) -> u64 { Sys.f_call(at, sig, w, mut out, if wait { 1 } else { 0 }) }

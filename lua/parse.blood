@@ -46,7 +46,7 @@ priv fn compile_as(mut s: Strs, mut st: Store, mut src: std.bytes.Bytes, source:
         depth: if mode.luau { 0 } else { depth }
         env, brk, glb, mode, copies, again: false, no_colon: false, nav: -1
         place: Place { from: 0, to: 0, line: 1, col: 1 }, mark: Place { from: 0, to: 0, line: 1, col: 1 }, braces: [], suspect: Open { t: 0, line: 0, col: 0 }
-        exports: [], export_type: false, returned: false, bol: 0, type_level: 0, quiet: NO_LEVEL, skipped: (0, 0), missed: 0, late: "", late_line: 0
+        exports: [], naming: 0, export_type: false, returned: false, bol: 0, type_level: 0, quiet: NO_LEVEL, skipped: (0, 0), missed: 0, late: "", late_line: 0
     }
     let r = try c.main_func()
     let Comp { s: pool, msg: text2, st: into, again: retry, src: text, .. } = move c
@@ -421,6 +421,7 @@ pub fn Comp.open_func(mut c: Comp, line: i64) {
     let f = c.spare.pop() ?? Func.new(c.source)
     f.p.line = line.to_u32()
     f.p.source = c.source
+    f.p.name = std.mem.replace(mut c.naming, 0)
     f.first_var = c.vars.len().to_i64()
     f.first_label = c.labels.len()
     c.outer.push(std.mem.replace(mut c.f, move f))
@@ -536,6 +537,7 @@ pub fn Comp.constructor(mut c: Comp) -> Exp fails { Refused } {
             c.needs(61, "table field")?
             let slot = t
             c.indexed(mut slot, key)?
+            if c.mode.luau && c.t.t == TK_FUNCTION && key.k == V_STR { c.naming = key.v.bits.to_u32() }
             let val = c.expr()?
             let had = false
             if id.tag != NIL {
