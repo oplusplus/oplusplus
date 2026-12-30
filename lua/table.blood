@@ -33,14 +33,16 @@ pub struct Table {
     pub absent: u8
     pub mark: u8
     pub live: bool
-    /// `T_FIN` and `T_PACKED`.
+    /// `T_FIN` and the like.
     pub bits: u8
 }
 /// It is on the list of objects to finalize.
 pub const T_FIN: u8 = 1
 /// `arr` has two elements in each `Cell`; see `T_ODD`.
 pub const T_PACKED: u8 = 2
-/// When packed: the last half cell is no slot yet.
+/// Luau's `table.freeze`: no store, and no other metatable.
+pub const T_FROZEN: u8 = 4
+/// When packed: the last half cell is no slot yet. The highest bit, see `slots`.
 pub const T_ODD: u8 = 8
 
 /// How many array slots there are, and room for how many.
@@ -380,11 +382,15 @@ pub fn Tabs.chain_from(t: Tabs, m: u32, key: u64) -> Value {
     if h.tag == TAB { t.chain(h.bits, key) } else { Value { bits: 0, tag: NONE } }
 }
 
+/// Whether any store can go right into it.
+@inline(always)
+pub fn Table.open(t: Table) -> bool { t.meta == 0 && t.bits & T_FROZEN == 0 }
+
 /// Overwrites the value of a key that has one, which needs no metamethod. False if it has none.
 @inline(always)
 pub fn Table.update(mut t: Table, tag: u32, bits: u64, v: Value) -> bool {
     let i = t.find(tag, bits)
-    if i == NONE || t.nodes[i].vt.to_u32() == NIL { return false }
+    if i == NONE || t.nodes[i].vt.to_u32() == NIL || t.bits & T_FROZEN != 0 { return false }
     t.nodes[i].vb = v.bits
     t.nodes[i].vt = v.tag.to_u8()
     true
@@ -393,6 +399,7 @@ pub fn Table.update(mut t: Table, tag: u32, bits: u64, v: Value) -> bool {
 /// Stores into array slot `i` when that needs neither a metamethod nor memory.
 @inline(always)
 pub fn Table.update_int(mut t: Table, i: u64, v: Value) -> bool {
+    if t.bits & T_FROZEN != 0 { return false }
     if i < t.slots() {
         if t.meta != 0 && t.at(i).tag == NIL { return false }
         t.set_slot(i, v)
@@ -764,7 +771,7 @@ pub fn Table.wipe(mut t: Table) {
 }
 pub fn Table.reset(mut t: Table) {
     if t.arr.cap() > 16 { t.arr = [] } else { t.arr.clear() }
-    t.bits &= ~T_ODD
+    t.bits &= ~(T_ODD | T_FROZEN)
     if t.nodes.len() > 8 { t.nodes = [] }
     for i in 0..t.nodes.len() { t.nodes[i] = FREE_NODE }
     t.n = 0

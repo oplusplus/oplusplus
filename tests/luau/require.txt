@@ -1,0 +1,28 @@
+a loaded
+a	true	c
+./modules/dir	true	part
+@lib/a	true	table
+@LIB/a	true	table
+@up/c	true	c
+@nope/x	false	error requiring module "@nope/x": @nope is not a valid alias
+./modules/lib/bad	false	error while running module: ./modules/lib/bad.luau:1: broken
+./modules/lib/syn	true	./modules/lib/syn.luau:1: Expected identifier when parsing expression, got '='
+./modules/lib/two	false	module must return a single value
+./modules/lib/none	false	module must return a single value
+./modules/lib/yields	false	module can not yield
+./modules/lib/nil	true	nil
+./modules/lib/dup	false	error requiring module "./modules/lib/dup": could not resolve child component "dup" (ambiguous)
+./modules/lib/old	true	lua
+lib/a	false	error requiring module "lib/a": require path must start with a valid prefix: ./, ../, or @
+/abs	false	error requiring module "/abs": require path must start with a valid prefix: ./, ../, or @
+./missing	false	error requiring module "./missing": could not resolve child component "missing"
+	false	error requiring module "": require path must start with a valid prefix: ./, ../, or @
+./modules/lib/../lib/a	true	table
+../luau/modules/lib/a	true	table
+./modules/lib/cyc1	false	error while running module: ./modules/lib/cyc1.luau:1: error while running module: ./modules/lib/cyc2.luau:1: error while running module: ./modules/lib/cyc1.luau:1: error while running module: ./modules/lib/cyc2.luau:1: error while running module: ./modules/lib/cyc1.luau:1: error while running module: ./modules/lib/cyc2.luau:1: error while running module: ./modules/lib/cyc1.luau:1: error while running module: ./modules/lib/cyc2.luau:1: error while running module: ./modules/lib/cyc1.luau:1: error while runn
+@self/modules/lib/a	false	error requiring module "@self/modules/lib/a": could not resolve child component "modules"
+./modules/lib/a.luau	false	error requiring module "./modules/lib/a.luau": could not resolve child component "a.luau"
+false	invalid argument #1 to 'require' (string expected, got nil)
+false	error requiring module "5": require path must start with a valid prefix: ./, ../, or @
+false	invalid argument #1 to 'require' (string expected, got table)
+nil	false

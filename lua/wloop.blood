@@ -374,6 +374,7 @@ priv fn Web.one(mut o: Web, i: u64) {
         }
         IR_SETMETA if o.ir[x.a].op == IR_MAKE => { o.table(x.a); o.w.k32(y.k.to_i64()); o.w.mem(S32, T_META) }
         IR_FITS => { o.val(x.a); o.too_wide(46); o.leave(x.snap) }
+        IR_META if x.k == IS_OPEN => { o.table(x.a); o.w.mem(L32_8, T_BITS); o.w.k32(T_FROZEN.to_i64()); o.op(I_AND); o.leave(x.snap) }
         IR_META => { o.table(x.a); o.w.mem(L32, T_META); o.w.k32(x.k.to_i64()); o.op(I_NE); o.leave(x.snap) }
         IR_ARR => { if o.used(i) { o.table(x.a); o.w.mem(L32, T_ARR); o.keep(i) } }
         IR_ALEN => {
@@ -537,6 +538,7 @@ priv fn Web.one(mut o: Web, i: u64) {
             // What does not fit, or is no number.
             let most = if x.op != IR_TRUNC && x.k & 1 != 0 { 9007199254740992.0f64 } else { 9223372036854775808.0f64 }
             o.w.tee(o.f); o.op(D_ABS); o.w.kf(most.to_bits()); o.op(D_LT); o.unless(x.snap)
+            if x.op != IR_TRUNC && x.k & 4 != 0 { o.w.get(o.f); o.op(D_BITS); o.w.k64(1 << 63); o.op(Q_NE); o.unless(x.snap) }
             if o.used(i) { o.w.get(o.f); o.w.to_int(); o.keep(i) }
         }
         IR_BASE => { o.w.get(o.vm); o.w.mem(L32, VM_BASEMETA + (x.k >> 32).to_i64() * 4); o.w.k32((x.k & 0xffffffff).to_i64()); o.op(I_NE); o.leave(x.snap) }
@@ -942,7 +944,7 @@ priv fn Web.save(mut o: Web, r: u32, held: u64) { if o.ir[r].op != IR_K { o.w.k3
 pub fn Vm.enter_web(mut vm: Vm, at: u64, pc: u64) needs { Native } {
     // How far a function's code may go: slots and frames.
     vm.jc[JC_LIMITS] = vm.x.stk.len() - SLACK - 512
-    vm.jc[JC_LIMITS + 1] = vm.x.frames.cap() - 1
+    vm.jc[JC_LIMITS + 1] = (if vm.mode.luau { std.num.min(vm.x.frames.cap(), LUAU_FRAMES - 16) } else { vm.x.frames.cap() }) - 1
     // A function's code begins where the frame says.
     let fi = vm.x.frames.len() - 1
     vm.x.frames[fi].pc = pc.to_u32()

@@ -28,6 +28,7 @@ pub fn Vm.s_byte(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     let j = end_pos(vm.opt_int(a, 3, pi)?, len)
     if i > j { return 0 }
     let n = j - i + 1
+    if vm.mode.luau && n + a.n > LUAU_SLOTS { fail vm.error("stack overflow (string slice too long)") }
     if n >= 900000 { fail vm.error("string slice too long") }
     vm.ensure(a.base + n)?
     for k in 0..n { vm.put(a.base - 1 + k, Value.int(vm.s.view(s.bits)[i - 1 + k].to_i64())) }
@@ -38,7 +39,7 @@ fn Vm.s_char(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     vm.buf.clear()
     for i in 1..a.n + 1 {
         let c = vm.need_int(a, i)?
-        if c < 0 || c > 255 { fail vm.arg_error(i, "value out of range") }
+        if c < 0 || c > 255 { fail vm.arg_error(i, if vm.mode.luau { "invalid value" } else { "value out of range" }) }
         vm.buf.push_byte(c.to_u8())
     }
     vm.ret_buf(a)
@@ -71,10 +72,11 @@ fn Vm.s_reverse(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
 fn Vm.s_rep(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     let s = vm.need_str(a, 1)?
     let n = vm.need_int(a, 2)?
-    let sep = vm.opt_str(a, 3, b"")?
+    let sep = if vm.mode.luau { vm.str(b"") } else { vm.opt_str(a, 3, b"")? }
     let l = vm.s.len(s.bits) + vm.s.len(sep.bits)
     if n <= 0 || l == 0 { return vm.ret_str(a, b"") }
     if l.to_i64() > std.i64.MAX / n { fail vm.error("resulting string too large") }
+    if vm.mode.luau && l * n.to_u64() > 1 << 30 { fail vm.error("resulting string too large") }
     if l * n.to_u64() > 0x7fffffff { fail vm.throw_str("not enough memory") }
     let _ = vm.push(sep)
     vm.fits(l * n.to_u64(), vm.x.top)?
@@ -110,9 +112,10 @@ fn Vm.s_dump(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
 /// Runs the matcher, which leaves the captures in `vm.found`, and turns a bad pattern into a Lua error.
 fn Vm.try_match(mut vm: Vm, s: Value, p: Value, si: u64, pi: u64) -> Option<u64> fails { Throw } {
     let at = p.bits % PLANS
-    if vm.plans[at].knows(p.bits * 2 + pi + 2, vm.s.view(p.bits), pi) { return vm.found.by(vm.s.view(s.bits), vm.plans[at], si) catch { BadPattern { why } => fail vm.error(why) } }
-    vm.found.at(vm.s.view(s.bits), vm.s.view(p.bits), si, pi) catch { BadPattern { why } => fail vm.error(why) }
+    if vm.plans[at].knows(p.bits * 2 + pi + 2, vm.s.view(p.bits), pi) { return vm.found.by(vm.s.view(s.bits), vm.plans[at], si) catch { BadPattern { why } => fail vm.bad_pattern(why) } }
+    vm.found.at(vm.s.view(s.bits), vm.s.view(p.bits), si, pi) catch { BadPattern { why } => fail vm.bad_pattern(why) }
 }
+fn Vm.bad_pattern(mut vm: Vm, why: str) -> Throw { vm.error(if vm.mode.luau { why.replace(" in pattern", if std.text.starts_with(why, "missing") { " in pattern" } else { "" }) } else { why }) }
 /// Whether pattern `p`, from `pi` on, is translated.
 @inline
 pub fn Vm.planned(mut vm: Vm, p: u64, pi: u64) -> bool { vm.plans[p % PLANS].knows(p * 2 + pi + 2, vm.s.view(p), pi) }
@@ -129,7 +132,7 @@ pub fn Vm.s_find(mut vm: Vm, a: Args, find: bool) -> u64 needs { Sys } fails { T
     let p = vm.need_str(a, 2)?
     let ls = vm.s.len(s.bits)
     let init = start_pos(vm.opt_int(a, 3, 1)?, ls) - 1
-    if init > ls { if !vm.mode.old { return vm.ret(a, VNIL) }; init = ls }
+    if init > ls { if !vm.mode.old || vm.mode.luau { return vm.ret(a, VNIL) }; init = ls }
     if find && ((a.n >= 4 && !vm.arg(a, 4).falsy()) || is_plain(vm.s.view(p.bits))) {
         let lp = vm.s.len(p.bits)
         if lp == 0 { return vm.ret2(a, Value.int(init.to_i64() + 1), Value.int(init.to_i64())) }
@@ -291,7 +294,7 @@ fn Vm.s_gsub(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     }
     while n < max {
         if vm.try_match(s, p, si, pi)? is .Some(e) && e.to_i64() != last {
-            vm.fits(out.len(), vm.x.top)?
+            vm.text_fits(out.len(), vm.x.top)?
             n += 1
             if r.tag == STR {
                 if !changed { out.reserve(ls + 32); changed = true }
@@ -337,6 +340,7 @@ fn Vm.s_gsub(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     }
     if !changed { vm.spare = move out; return vm.ret2(a, s, Value.int(n)) }
     out.push_bytes(vm.s.view(s.bits)[done..ls])
+    vm.text_fits(out.len(), vm.x.top)?
     let v = vm.str(out)
     // No more than that is kept for the next one.
     if out.len() <= 4096 { vm.spare = move out }
@@ -357,10 +361,10 @@ fn Vm.expand(mut vm: Vm, mut out: std.bytes.Bytes, s: Value, r: Value, si: u64, 
         else if d == '0' { out.push_bytes(vm.s.view(s.bits)[si..e]) }
         else if is_digit(d) {
             let k = (d - '1').to_u64()
-            if k >= vm.found.level && k != 0 { fail vm.error("invalid capture index %${k + 1} in replacement string") }
+            if k >= vm.found.level && k != 0 { fail vm.error(if vm.mode.luau { "invalid capture index" } else { "invalid capture index %${k + 1} in replacement string" }) }
             let v = vm.capture(k, s, si, e)?
             if v.tag == STR { out.push_bytes(vm.s.view(v.bits)) } else { push_num(mut out, v, vm.mode) }
-        } else if vm.mode.old { out.push_byte(d) } else { fail vm.error("invalid use of '%' in replacement string") }
+        } else if vm.mode.old && !vm.mode.luau { out.push_byte(d) } else { fail vm.error("invalid use of '%' in replacement string") }
     }
 }
 
@@ -483,6 +487,30 @@ fn Vm.read_spec(mut vm: Vm, f: Value, i0: u64, mut sp: Spec) -> u64 fails { Thro
     end
 }
 
+/// The same for Luau, which has messages of its own.
+fn Vm.luau_spec(mut vm: Vm, f: Value, i0: u64, mut sp: Spec) -> u64 fails { Throw } {
+    let n = vm.s.len(f.bits)
+    let i = i0
+    while i < n && std.bytes.find_byte_opt(b"-+ #0", vm.s.view(f.bits)[i]) is .Some(_) {
+        match vm.s.view(f.bits)[i] { '-' => { sp.left = true }, '+' => { sp.plus = true }, ' ' => { sp.space = true }, '#' => { sp.alt = true }, _ => { sp.zero = true } }
+        i += 1
+    }
+    if i - i0 >= 6 { fail vm.error("invalid format (repeated flags)") }
+    for _k in 0..2 { if i < n && is_digit(vm.s.view(f.bits)[i]) { sp.width = sp.width * 10 + (vm.s.view(f.bits)[i] - '0').to_u64(); i += 1 } }
+    if i < n && vm.s.view(f.bits)[i] == '.' {
+        i += 1
+        sp.prec = 0
+        for _k in 0..2 { if i < n && is_digit(vm.s.view(f.bits)[i]) { sp.prec = sp.prec * 10 + (vm.s.view(f.bits)[i] - '0').to_i64(); i += 1 } }
+    }
+    if i < n && is_digit(vm.s.view(f.bits)[i]) { fail vm.error("invalid format (width or precision too long)") }
+    sp.any = i > i0
+    let c: u8 = if i < n { vm.s.view(f.bits)[i] } else { 0 }
+    if c == '*' { fail vm.error("'%*' does not take a form") }
+    if c == 0 { fail vm.error("invalid option '%") }
+    if std.bytes.find_byte_opt(b"cdiuoxXeEfgGqs", c) is .None { let ch = std.text.from_utf8_lossy([c]); fail vm.error("invalid option '%$ch' to 'format'") }
+    i
+}
+
 pub fn Vm.s_format(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     let s = vm.format(a)?
     let n = vm.ret_str(a, s)
@@ -504,15 +532,24 @@ fn Vm.format(mut vm: Vm, a: Args) -> std.bytes.Bytes needs { Sys } fails { Throw
         if next == n { break }
         if i < n && vm.s.view(f.bits)[i] == '%' { out.push_byte('%'); i += 1; continue }
         arg += 1
-        vm.fits(out.len(), vm.x.top)?
+        if vm.mode.luau {
+            if arg > a.n { fail vm.error("missing argument #$arg") }
+            if i < n && vm.s.view(f.bits)[i] == '*' {
+                i += 1
+                let v = vm.show(vm.arg(a, arg))?
+                out.push_bytes(vm.s.view(v.bits))
+                continue
+            }
+        }
+        vm.text_fits(out.len(), vm.x.top)?
         if arg > a.n { fail vm.arg_error(arg, "no value") }
         let sp = Spec { left: false, plus: false, space: false, alt: false, zero: false, width: 0, prec: -1, any: false }
-        i = vm.read_spec(f, i, mut sp)?
+        i = if vm.mode.luau { vm.luau_spec(f, i, mut sp)? } else { vm.read_spec(f, i, mut sp)? }
         let c = vm.s.view(f.bits)[i]
         i += 1
         match c {
             'c' => {
-                let v: i64 = if vm.mode.binary { let x = vm.need_num(a, arg)?; if x > -2147483649.0 && x < 2147483648.0 { x.to_i64() } else { 0 } } else { vm.need_int(a, arg)? }
+                let v: i64 = if vm.mode.luau { as_c_int(vm.need_num(a, arg)?) } else if vm.mode.binary { let x = vm.need_num(a, arg)?; if x > -2147483649.0 && x < 2147483648.0 { x.to_i64() } else { 0 } } else { vm.need_int(a, arg)? }
                 pad(mut out, [(v.to_u64() & 255).to_u8()], sp, false) }
             'd' | 'i' => {
                 let v = vm.need_wide(a, arg, false)?
@@ -556,10 +593,14 @@ fn Vm.format(mut vm: Vm, a: Args) -> std.bytes.Bytes needs { Sys } fails { Throw
                 vm.push_literal(mut out, a, arg)?
             }
             _ => {
-                let v = vm.show(vm.arg(a, arg))?
+                let v = if vm.mode.luau { vm.need_str(a, arg)? } else { vm.show(vm.arg(a, arg))? }
                 // Keeps the new string alive while later arguments' metamethods run.
                 vm.put(a.base + arg - 1, v)
-                if !sp.any { out.push_bytes(vm.s.view(v.bits)) } else {
+                if !sp.any || (vm.mode.luau && sp.prec < 0 && vm.s.len(v.bits) >= 100) { out.push_bytes(vm.s.view(v.bits)) } else if vm.mode.luau {
+                    let l = std.bytes.find_byte(vm.s.view(v.bits), 0, vm.s.len(v.bits), 0)
+                    if sp.prec >= 0 && sp.prec.to_u64() < l { l = sp.prec.to_u64() }
+                    pad(mut out, vm.s.view(v.bits)[0..l], sp, false)
+                } else {
                     if std.bytes.find_byte_opt(vm.s.view(v.bits), 0) is .Some(_) { fail vm.arg_error(arg, "string contains zeros") }
                     let l = vm.s.len(v.bits)
                     if sp.prec >= 0 && sp.prec.to_u64() < l { l = sp.prec.to_u64() }
@@ -568,6 +609,7 @@ fn Vm.format(mut vm: Vm, a: Args) -> std.bytes.Bytes needs { Sys } fails { Throw
             }
         }
     }
+    vm.text_fits(out.len(), vm.x.top)?
     out
 }
 
@@ -612,6 +654,15 @@ priv fn push_digits(mut out: std.bytes.Bytes, v0: u64, base: u64, upper: bool, p
 /// `%q`: a form that Lua reads back as the same value.
 fn Vm.push_literal(mut vm: Vm, mut out: std.bytes.Bytes, a: Args, arg: u64) needs { Sys } fails { Throw } {
     let v = if vm.mode.binary { let any = vm.need_any(a, arg)?; vm.show(any)? } else if vm.mode.old { vm.need_str(a, arg)? } else { vm.arg(a, arg) }
+    if vm.mode.luau {
+        let s = vm.s.view(v.bits)
+        out.push_byte('"')
+        for i in 0..s.len() {
+            match s[i] { '"' | '\\' | '\n' => { out.push_byte('\\'); out.push_byte(s[i]) }, '\r' => out.push_str("\\r"), 0 => out.push_str("\\000"), _ => out.push_byte(s[i]) }
+        }
+        out.push_byte('"')
+        return
+    }
     match v.tag {
         STR => {
             let s = vm.s.view(v.bits)
@@ -678,6 +729,7 @@ fn Vm.pack_num(vm: Vm, mut h: Packer) -> Option<u64> {
 
 fn Vm.pack_size(mut vm: Vm, mut h: Packer, d: u64) -> u64 fails { Throw } {
     let n = vm.pack_num(mut h) ?? d
+    if vm.mode.luau && n > 1 << 30 { fail vm.error("size specifier is too large") }
     if n < 1 || n > 16 { fail vm.error("integral size ($n) out of limits [1,16]") }
     n
 }
@@ -691,6 +743,8 @@ fn Vm.pack_option(mut vm: Vm, mut h: Packer) -> u8 fails { Throw } {
         'B' => { h.size = 1; P_UINT }
         'h' => { h.size = 2; P_INT }
         'H' => { h.size = 2; P_UINT }
+        'j' if vm.mode.luau => { h.size = 4; P_INT }
+        'J' | 'T' if vm.mode.luau => { h.size = 4; P_UINT }
         'l' | 'j' => { h.size = 8; P_INT }
         'L' | 'J' | 'T' => { h.size = 8; P_UINT }
         'f' => { h.size = 4; P_FLOAT }
@@ -700,6 +754,7 @@ fn Vm.pack_option(mut vm: Vm, mut h: Packer) -> u8 fails { Throw } {
         's' => { h.size = vm.pack_size(mut h, 8)?; P_STRING }
         'c' => {
             let .Some(n) = vm.pack_num(mut h) else { fail vm.error("missing size for format option 'c'") }
+            if vm.mode.luau && n > 1 << 30 { fail vm.error("size specifier is too large") }
             h.size = n
             P_CHAR
         }
@@ -746,6 +801,13 @@ priv fn push_int(mut out: std.bytes.Bytes, v: u64, size: u64, little: bool, neg:
 
 fn Vm.new_packer(mut vm: Vm, a: Args) -> Packer fails { Throw } { Packer { fmt: vm.need_str(a, 1)?, i: 0, little: true, max_align: 1, size: 0, pad: 0 } }
 
+/// Luau's numbers are floats, and what is out of range is the smallest integer.
+fn Vm.pack_int(mut vm: Vm, a: Args, i: u64) -> i64 fails { Throw } {
+    let v = vm.arg(a, i)
+    if !vm.mode.luau || v.tag == INT { return if vm.mode.luau { v.as_int() } else { vm.need_int(a, i)? } }
+    let x = vm.need_num(a, i)?
+    if x >= -9223372036854775808.0 && x < 9223372036854775808.0 { x.to_i64() } else { std.i64.MIN }
+}
 fn Vm.s_pack(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     let h = vm.new_packer(a)?
     let out = std.bytes.Bytes.new()
@@ -760,7 +822,7 @@ fn Vm.s_pack(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
         arg += 1
         match op {
             P_INT => {
-                let n = vm.need_int(a, arg)?
+                let n = vm.pack_int(a, arg)?
                 if h.size < 8 {
                     let lim = (1u64 << (h.size * 8 - 1)).to_i64()
                     if n < -lim || n >= lim { fail vm.arg_error(arg, "integer overflow") }
@@ -768,7 +830,7 @@ fn Vm.s_pack(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
                 push_int(mut out, n.to_u64(), h.size, h.little, n < 0)
             }
             P_UINT => {
-                let n = vm.need_int(a, arg)?.to_u64()
+                let n = vm.pack_int(a, arg)?.to_u64()
                 if h.size < 8 && n >= 1 << (h.size * 8) { fail vm.arg_error(arg, "unsigned overflow") }
                 push_int(mut out, n, h.size, h.little, false)
             }
@@ -810,6 +872,7 @@ fn Vm.s_packsize(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
         let op = vm.pack_next(mut h, total)?
         if op == P_STRING || op == P_ZSTR { fail vm.arg_error(1, "variable-length format") }
         if h.size > MAX_LEN - h.pad || total > MAX_LEN - h.size - h.pad { fail vm.arg_error(1, "format result too large") }
+        if vm.mode.luau && total + h.size + h.pad > 1 << 30 { fail vm.arg_error(1, "format result too large") }
         total += h.size + h.pad
     }
     vm.ret(a, Value.int(total.to_i64()))
@@ -848,8 +911,9 @@ fn Vm.s_unpack(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
         if h.pad > ld - pos || h.size > ld - pos - h.pad { fail vm.arg_error(2, "data string too short") }
         pos += h.pad
         vm.ensure(vm.x.top)?
+        if vm.mode.luau && a.n + (vm.x.top - first) + 2 > LUAU_SLOTS { fail vm.error("stack overflow (too many results)") }
         match op {
-            P_INT | P_UINT => { let v = vm.read_int(d, pos, h.size, h.little, op == P_INT)?; let _ = vm.push(Value.int(v)) }
+            P_INT | P_UINT => { let v = vm.read_int(d, pos, h.size, h.little, op == P_INT)?; let _ = vm.push(if vm.mode.luau { luau_num(if op == P_INT { v.to_f64() } else { v.to_u64().to_f64() }) } else { Value.int(v) }) }
             P_FLOAT => { let v = vm.read_int(d, pos, 4, h.little, false)?; let x = Value.float(std.f32.from_bits(v.to_u32()).to_f64()); let _ = vm.push(vm.odd(x.bits)) }
             P_DOUBLE => { let v = vm.read_int(d, pos, 8, h.little, false)?; let _ = vm.push(vm.odd(v.to_u64())) }
             P_CHAR => { let v = vm.sub_str(d, pos, pos + h.size); let _ = vm.push(v) }
@@ -879,11 +943,11 @@ fn Vm.s_unpack(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
 
 // utf8
 
-priv fn u_pos(i: i64, len: u64) -> i64 { if i >= 0 { i } else if i < -(len.to_i64()) { 0 } else { len.to_i64() + i + 1 } }
-priv fn cont(s: [u8], i: u64) -> bool { i < s.len() && s[i] & 0xc0 == 0x80 }
+fn u_pos(i: i64, len: u64) -> i64 { if i >= 0 { i } else if i < -(len.to_i64()) { 0 } else { len.to_i64() + i + 1 } }
+fn cont(s: [u8], i: u64) -> bool { i < s.len() && s[i] & 0xc0 == 0x80 }
 
 /// The code point at `i` and where the next one starts.
-priv fn decode(s: [u8], i: u64, strict: bool) -> Option<(u32, u64)> {
+fn decode(s: [u8], i: u64, strict: bool) -> Option<(u32, u64)> {
     let c = s[i].to_u32()
     if c < 0x80 { return .Some((c, i + 1)) }
     if c >= 0xfe || c & 0x40 == 0 { return .None }

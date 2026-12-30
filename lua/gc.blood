@@ -100,6 +100,14 @@ pub fn Vm.fits(mut vm: Vm, n: u64, top: u64) needs { Sys } fails { Throw } {
     if vm.memory() + n > vm.gc.max { vm.make_room(n, top)? }
 }
 
+/// The same for a string that is being made. Luau has none above 1 GB.
+@inline
+pub fn Vm.text_fits(mut vm: Vm, n: u64, top: u64) needs { Sys } fails { Throw } {
+    if n > LUAU_TEXT && vm.mode.luau { fail vm.throw_str("memory allocation error: string too big (exceeds maximum of 1073741824 bytes)") }
+    vm.fits(n, top)?
+}
+pub const LUAU_TEXT: u64 = 1 << 30
+
 @inline(never)
 fn Vm.make_room(mut vm: Vm, n: u64, top: u64) needs { Sys } fails { Throw } {
     vm.texts.clear()
@@ -216,6 +224,7 @@ pub fn Vm.mark_proto(mut vm: Vm, p: u32) {
     vm.check(vm.protos[p].mark)
     vm.protos[p].mark = m
     if vm.protos[p].source != 0 { vm.mark(Value.string(vm.protos[p].source)) }
+    if vm.protos[p].name != 0 { vm.mark(Value.string(vm.protos[p].name)) }
     let h = vm.hot[p]
     for i in h.k..h.k + h.nk { if vm.k[i].tag == STR || vm.k[i].tag == UDATA { vm.mark(vm.k[i]) } }
     let f = vm.protos[p]
@@ -378,6 +387,11 @@ fn Vm.mark_table(mut vm: Vm, id: u64) {
     }
     if weak == 3 { vm.gc.weak.push(id.to_u32()); return }
     if weak == 1 {
+        // Luau keeps the values whether their keys are alive or not.
+        if vm.mode.luau {
+            for i in 0..vm.t.v[id].slots() { vm.mark(vm.t.v[id].at(i)) }
+            for i in 0..vm.t.v[id].nodes.len() { vm.mark(vm.t.v[id].nodes[i].val()) }
+        }
         vm.gc.ephemerons.push(id.to_u32())
         return
     }
@@ -698,7 +712,7 @@ fn Vm.sweep(mut vm: Vm, most: u64) -> bool {
                 if vm.uds[i].live {
                     if vm.uds[i].mark == m { live += 64 + vm.uds[i].size } else {
                         if vm.uds[i].kind == UD_C { vm.s.dropped.push(vm.uds[i].data) }
-                        if vm.uds[i].kind == UD_CDATA && vm.uds[i].size > 0 { vm.s.dropped.push(vm.uds[i].data) }
+                        if (vm.uds[i].kind == UD_CDATA && vm.uds[i].size > 0) || vm.uds[i].kind == UD_LUAU { vm.s.dropped.push(vm.uds[i].data) }
                         if vm.uds[i].kind == UD_BUF { vm.lib.old_bufs.push(vm.uds[i].data) }
                         vm.uds[i].live = false
                         vm.uds[i].user.clear()

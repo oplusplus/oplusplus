@@ -223,7 +223,7 @@ fn Vm.c_tidy(mut vm: Vm) needs { Sys } {
 fn Vm.c_close(mut vm: Vm) needs { Sys } {
     for i in 0..vm.uds.len() {
         if vm.uds[i].live && vm.uds[i].kind == UD_BUF { vm.lib.old_bufs.push(vm.uds[i].data); vm.uds[i].live = false }
-        if vm.uds[i].live && (vm.uds[i].kind == UD_C || vm.uds[i].kind == UD_CDATA && vm.uds[i].size > 0) && vm.uds[i].data != 0 { vm.s.dropped.push(vm.uds[i].data); vm.uds[i].data = 0 }
+        if vm.uds[i].live && (vm.uds[i].kind == UD_C || vm.uds[i].kind == UD_LUAU || vm.uds[i].kind == UD_CDATA && vm.uds[i].size > 0) && vm.uds[i].data != 0 { vm.s.dropped.push(vm.uds[i].data); vm.uds[i].data = 0 }
     }
     for i in 0..vm.s.copies.len() { if vm.s.copies[i] != 0 { vm.s.dropped.push(vm.s.copies[i]); vm.s.copies[i] = 0 } }
     vm.c_tidy()
@@ -340,7 +340,7 @@ fn Vm.c_answer(mut vm: Vm, base: u64, mut r: [u64]) needs { Sys } fails { Throw 
                 2 => {
                     if vm.raw_order(M_LE, v, w) is .Some(x) { x } else {
                         let m = vm.compare_method(v, w, M_LE)
-                        if m.is_nil() { fail vm.order_error(v, w) }
+                        if m.is_nil() { fail vm.order_error(v, w, "<") }
                         !vm.call1(m, v, w)?.falsy()
                     }
                 }

@@ -37,6 +37,13 @@ pub fn Mode.narrow(m: Mode) -> bool { m.old && !m.wraps }
 pub fn Mode.jit(m: Mode) -> bool { m.binary && !m.wraps }
 /// The number that `text` is, or nil.
 pub fn Mode.number(m: Mode, text: [u8]) -> Value {
+    if m.luau {
+        // It is C's text there, which ends at the first 0, and "-0" has its sign.
+        let end = std.bytes.find_byte(text, 0, text.len(), 0)
+        let v = (Mode { old: true, binary: false, luau: false, wraps: false }).number(text[0..end])
+        if v.tag == INT && v.bits == 0 { for c in text[0..end] { if c == '-' { return Value.float(-0.0) } } }
+        return v
+    }
     let v = str_to_num(text)
     if m.old && !m.wraps && v.tag == INT {
         // At most 15 decimal digits or 13 hex digits after 0x: both fit exactly in a double.
@@ -79,6 +86,7 @@ pub fn Value.rounded(v: Value) -> Value { if v.tag == INT && (v.bits + (1 << 53)
 pub fn Vm.use_mode(mut vm: Vm, mode: Mode) needs { Sys } fails { Throw } {
     if vm.mode.old || !mode.old { return }
     vm.mode = mode
+    if mode.luau { vm.open_luau(); return }
     vm.set_global("newproxy", Value.obj(NAT, N_PROXY))
     vm.set_field(vm.loaded.to_u64(), "utf8", VNIL)
     vm.set_global("library", Value.obj(NAT, N_JIT + 7))

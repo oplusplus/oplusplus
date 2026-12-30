@@ -28,6 +28,8 @@ pub const IR_NODE: u8 = 15
 pub const IR_LACKS: u8 = 16
 /// The table's metatable is number `k`.
 pub const IR_META: u8 = 17
+/// Its `k` for: Luau's `table.freeze` did not have the table.
+pub const IS_OPEN: u64 = 1 << 40
 /// `k` = 1: takes a whole number too, as a float.
 pub const IR_LOAD: u8 = 18
 pub const IR_STORE: u8 = 19
@@ -822,7 +824,7 @@ fn Vm.rec_join(mut vm: Vm, vs: Vec<Value>, rs: Vec<u32>) -> u32 needs { Native }
     while end > 0 {
         let more: u64 = if r == 0 { 6 } else { 5 }
         let n = std.num.min(end, more)
-        let how = n + (if r == 0 { 0 } else { 1 }) + if vm.mode.old { 8 } else { 0 }
+        let how = n + (if r == 0 { 0 } else { 1 }) + if vm.mode.old && !vm.mode.luau { 8 } else { 0 }
         for i in 0..n {
             let v = vs[end - n + i]
             if v.tag == INT { how += 16 << i } else if v.tag == FLT { how += 1024 << i }
@@ -1091,6 +1093,7 @@ pub fn Vm.record(mut vm: Vm, fi: u64) needs { Native } {
             let v = if i_k(i) { vm.k[kb + i_c(i)] } else { vm.at(abs + c) }
             let x = if i_k(i) { vm.tr.k(v) } else { vm.tr.get(o + c, v) }
             if t.tag == UDATA { let key = vm.k[kb + i_b(i)]; vm.rec_poke(t, r, key, 0, v, x); return }
+            if !vm.rec_unfrozen(t.bits, r) { return }
             let key = vm.k[kb + i_b(i)].bits
             let n = vm.t.v[t.bits].find(STR, key)
             let ref: u32 = 0
@@ -1212,6 +1215,7 @@ pub fn Vm.record(mut vm: Vm, fi: u64) needs { Native } {
             }
             if t.tag != TAB || !(k.is_num() || k.tag == STR || k.tag == TAB || k.tag == FN) { vm.tr.stop("store to something else"); return }
             let r = vm.tr.get(o + a, t)
+            if !vm.rec_unfrozen(t.bits, r) { return }
             let kr = if i_op(i) == OP_SETI { vm.tr.k(k) } else { vm.tr.get(o + b, k) }
             if !k.is_num() {
                 let v = if i_k(i) { vm.k[kb + i_c(i)] } else { vm.at(abs + c) }
@@ -1319,9 +1323,9 @@ pub fn Vm.record(mut vm: Vm, fi: u64) needs { Native } {
                 return
             }
             // `__len` of a table counts for nothing in LuaJIT and 5.1.
-            if t.tag != TAB || (vm.t.v[t.bits].meta != 0 && (!vm.mode.old || vm.tr.new_table(vm.tr.get(o + b, t)))) { vm.tr.stop("length of something else"); return }
+            if t.tag != TAB || (vm.t.v[t.bits].meta != 0 && (!vm.mode.old || vm.mode.luau || vm.tr.new_table(vm.tr.get(o + b, t)))) { vm.tr.stop("length of something else"); return }
             let r = vm.tr.get(o + b, t)
-            if !vm.mode.old { let _ = vm.tr.emit(IR_META, 0, r, 0, 0) }
+            if !vm.mode.old || vm.mode.luau { let _ = vm.tr.emit(IR_META, 0, r, 0, 0) }
             let n = vm.tr.emit(IR_LEN, INT, r, 0, 0)
             vm.tr.set(o + a, n)
         }
@@ -1383,8 +1387,9 @@ pub fn Vm.record(mut vm: Vm, fi: u64) needs { Native } {
             rx = vm.rec_made(rx)
             ry = vm.rec_made(ry)
             let _ = vm.tr.emit(if x.bits == y.bits { IR_EQ } else { IR_NE }, 0, rx, ry, 0)
-            if x.bits != y.bits && x.tag == TAB { let _ = vm.rec_event(M_EQ, f, o, x, rx, y, ry, C_TEST, if i_k(i) { 1 } else { 0 }) }
-            else if x.bits != y.bits && x.tag == UDATA { vm.tr.stop("different objects") }
+            let asks = x.bits != y.bits || vm.mode.luau
+            if asks && x.tag == TAB { let _ = vm.rec_event(M_EQ, f, o, x, rx, y, ry, C_TEST, if i_k(i) { 1 } else { 0 }) }
+            else if asks && x.tag == UDATA { vm.tr.stop("different objects") }
         }
         OP_NEWTABLE => {
             let real = false
@@ -1405,7 +1410,10 @@ pub fn Vm.record(mut vm: Vm, fi: u64) needs { Native } {
             if !v.is_num() || !k.is_num() || i_x(i) & 0x80 != 0 || vm.libm[LM_POW] < 2 { vm.tr.stop("power"); return }
             let r = vm.tr.get(o + b, v)
             let x = vm.rec_float(r)
-            let y = if to_float(k) == 2.0 { vm.tr.emit(IR_MUL, FLT, x, x, 0) } else { let e = vm.tr.k(Value.float(to_float(k))); vm.tr.emit(IR_CMATH, FLT, x, e, vm.libm[LM_POW]) }
+            // As `Vm.pow_k`.
+            let own = if vm.mode.luau { to_float(k) } else { 0.0 }
+            let y = if own == 0.5 { vm.tr.emit(IR_SQRT, FLT, x, 0, 0) } else if own == 3.0 { let z = vm.tr.emit(IR_MUL, FLT, x, x, 0); vm.tr.emit(IR_MUL, FLT, z, x, 0) }
+                else if to_float(k) == 2.0 { vm.tr.emit(IR_MUL, FLT, x, x, 0) } else { let e = vm.tr.k(Value.float(to_float(k))); vm.tr.emit(IR_CMATH, FLT, x, e, vm.libm[LM_POW]) }
             vm.tr.set(o + a, y)
         }
         OP_POW => {
@@ -1625,6 +1633,7 @@ pub fn Vm.record(mut vm: Vm, fi: u64) needs { Native } {
             vm.tr.set(o + a + 2, y)
         }
         OP_TFORPREP => {
+            if vm.mode.luau && !vm.at(abs + a).is_func() { vm.tr.stop("loop over a table"); return }
             if vm.tr.from == 0 {
                 let t = vm.at(abs + a + 1)
                 if t.tag != TAB || vm.t.v[t.bits].slots() + vm.t.v[t.bits].nodes.len() > SHORT_LOOP { vm.stop_long(); return }
@@ -1874,6 +1883,14 @@ fn Vm.rec_spans(mut vm: Vm, count: u32, step: u32, index: u32) {
 }
 /// How many of the calls it is in are a `pcall`.
 fn Trace.pcalls(t: Trace) -> u64 { let n: u64 = 0; for l in t.levels { if l.cont == C_PCALL { n += 1 } }; n }
+
+/// Before a store into table `t`, which is `r`. False if it is frozen, and the recording ends.
+fn Vm.rec_unfrozen(mut vm: Vm, t: u64, r: u32) -> bool {
+    if !vm.mode.luau || vm.tr.new_table(r) || vm.tr.ir[r].op == IR_MAKE { return true }
+    if vm.t.v[t].bits & T_FROZEN != 0 { vm.tr.stop("frozen table"); return false }
+    let _ = vm.tr.emit(IR_META, 0, r, 0, IS_OPEN)
+    true
+}
 
 /// Metamethod `ev` of `v`, which is `r`, and what has it in the trace; nil if there is none.
 fn Vm.rec_method(mut vm: Vm, v: Value, r: u32, ev: u64) -> (Value, u32) {
@@ -2481,7 +2498,7 @@ fn Vm.rec_find_text(mut vm: Vm, at: u64, args: Vec<u32>, to: u64, want: i32) nee
     if single { let same = vm.tr.k(p); let _ = vm.tr.emit(IR_EQ, 0, args[1], same, 0) }
     let pool = vm.tr.k(Value.int(VM_ENTS - area(CALL)))
     let start = if n >= 3 { args[2] } else { vm.tr.k(Value.int(1)) }
-    let flags = vm.tr.k(Value.int((if plain { 1 } else { 0 }) + (if vm.mode.old { 2 } else { 0 }) + (if single { 4 } else { 0 })))
+    let flags = vm.tr.k(Value.int((if plain { 1 } else { 0 }) + (if vm.mode.old && !vm.mode.luau { 2 } else { 0 }) + (if single { 4 } else { 0 })))
     let words = [pool, args[0], args[1], start, flags]
     for i in 0..5 { let _ = vm.tr.emit(IR_CARG, 0, words[i], 0, i + 1) }
     let y = vm.tr.emit(IR_CCALL, INT, 0, 0, Native.b_at(11))
@@ -2524,7 +2541,7 @@ fn Vm.rec_match(mut vm: Vm, at: u64, args: Vec<u32>, to: u64, want: i32, find: b
     let text = vm.rec_made(args[0])
     let pool = vm.tr.k(Value.int(VM_ENTS - area(CALL)))
     let start = if n == 3 { args[2] } else { vm.tr.k(Value.int(1)) }
-    let flags = vm.tr.k(Value.int(if vm.mode.old { 2 } else { 0 }))
+    let flags = vm.tr.k(Value.int(if vm.mode.old && !vm.mode.luau { 2 } else { 0 }))
     let nowhere = vm.tr.k(Value.int(0))
     let words = [pool, text, args[1], start, flags, nowhere]
     for i in 0..6 { let _ = vm.tr.emit(IR_CARG, 0, words[i], 0, i + 1) }
@@ -2802,7 +2819,7 @@ fn Vm.rec_call(mut vm: Vm, i: u64, f: Frame, o: u64, abs: u64) needs { Native } 
                 let y = if x.tag == FLT { std.f64.floor(std.f64.from_bits(x.bits)) } else { 0.0 }
                 // In the old modes what is beyond 2^53 stays a float, see `rounded`: `k` = 1 leaves for those.
                 let most = if vm.mode.old { 9007199254740990.0 } else { 9.0e18 }
-                if x.tag == INT { v = args[0] } else if y > -most && y < most { v = vm.tr.emit(if id != N_CEIL { IR_FLOOR } else { IR_CEIL }, INT, args[0], 0, (if vm.mode.old { 1 } else { 0 }) + (if id == N_MODF { 2 } else { 0 })) }
+                if x.tag == INT { v = args[0] } else if vm.mode.luau && (if id == N_CEIL { std.f64.ceil(std.f64.from_bits(x.bits)) } else { y }).to_bits() == 1 << 63 { vm.tr.stop("-0"); return } else if y > -most && y < most { v = vm.tr.emit(if id != N_CEIL { IR_FLOOR } else { IR_CEIL }, INT, args[0], 0, (if vm.mode.old { 1 } else { 0 }) + (if id == N_MODF { 2 } else { 0 }) + (if vm.mode.luau { 4 } else { 0 })) }
             } else if id >= N_EXP && id <= N_ACOS || id == N_LOG && n == 1 {
                 let c = vm.libm[c_name(id)]
                 if c > 1 { let y = vm.rec_float(args[0]); v = vm.tr.emit(IR_CMATH, FLT, y, 0, c) }
@@ -2826,7 +2843,7 @@ fn Vm.rec_call(mut vm: Vm, i: u64, f: Frame, o: u64, abs: u64) needs { Native } 
             if vm.tr.on { vm.rec_result(o + a, want, r) }
             return
         }
-        if id == N_TONUMBER && n == 2 && x.tag == STR && vm.at(abs + a + 2).tag == INT {
+        if id == N_TONUMBER && n == 2 && !vm.mode.luau && x.tag == STR && vm.at(abs + a + 2).tag == INT {
             let pool = vm.tr.k(Value.int(VM_ENTS - area(CALL)))
             let words = [pool, vm.rec_made(args[0]), args[1]]
             for i in 0..3 { let _ = vm.tr.emit(IR_CARG, 0, words[i], 0, i + 1) }
@@ -2899,6 +2916,7 @@ fn Vm.rec_call(mut vm: Vm, i: u64, f: Frame, o: u64, abs: u64) needs { Native } 
         }
         // As `t[#t + 1] = v`.
         if id == N_INSERT && n == 2 && want == 0 && x.tag == TAB && !vm.tr.new_table(args[0]) {
+            if !vm.rec_unfrozen(x.bits, args[0]) { return }
             let k = vm.t.v[x.bits].len() + 1
             let y = vm.at(abs + a + 2)
             if !y.is_nil() && vm.appends(x, k) {
@@ -2937,7 +2955,7 @@ fn Vm.rec_call(mut vm: Vm, i: u64, f: Frame, o: u64, abs: u64) needs { Native } 
         // A simple format, which is a join.
         if id == N_FORMAT && n >= 1 && n <= 5 && x.tag == STR && vm.simple_format(abs + a + 1, n) {
             let pool = vm.tr.k(Value.int(VM_ENTS - area(CALL)))
-            let how = n - 1 + if vm.mode.old { 8 } else { 0 }
+            let how = n - 1 + if vm.mode.old && !vm.mode.luau { 8 } else { 0 }
             for i in 1..n { if vm.at(abs + a + 1 + i).tag == INT { how |= 16 << (i - 1) } }
             if n > 1 { vm.rec_as_is(INT); if !vm.mode.old { vm.rec_as_is(STR) } }
             if !vm.tr.on { return }

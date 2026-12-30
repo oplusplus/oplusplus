@@ -204,6 +204,8 @@ uint32_t opp_s_halted(void) {
 uint64_t opp_s_math(uint64_t f) {
   static double (*const one[])(double) = { sin, cos, tan, asin, acos, NULL, exp, log, log2, log10 };
   static double (*const two[])(double, double) = { pow, fmod };
+  static double (*const more[])(double) = { cosh, sinh, tanh };
+  if (f > 12) return (uint64_t)(uintptr_t)more[f - 13];
   return (uint64_t)(uintptr_t)(f == 5 ? (void *)atan2 : f < 10 ? (void *)one[f] : (void *)two[f - 10]);
 }
 

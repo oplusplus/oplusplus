@@ -1,0 +1,85 @@
+bit32	true	arshift:function band:function bnot:function bor:function btest:function bxor:function byteswap:function countlz:function countrz:function extract:function lrotate:function lshift:function replace:function rrotate:function rshift:function
+buffer	true	copy:function create:function fill:function fromstring:function len:function readbits:function readf32:function readf64:function readi16:function readi32:function readi8:function readstring:function readu16:function readu32:function readu8:function tostring:function writebits:function writef32:function writef64:function writei16:function writei32:function writei8:function writestring:function writeu16:function writeu32:function writeu8:function
+coroutine	true	close:function create:function finally:function isyieldable:function resume:function running:function status:function wrap:function yield:function
+debug	true	info:function traceback:function
+math	true	abs:function acos:function asin:function atan2:function atan:function ceil:function clamp:function cos:function cosh:function deg:function e:number exp:function floor:function fmod:function frexp:function huge:number isfinite:function isinf:function isnan:function ldexp:function lerp:function log10:function log:function map:function max:function min:function modf:function nan:number noise:function phi:number pi:number pow:function rad:function random:function randomseed:function round:function sign:function sin:function sinh:function sqrt2:number sqrt:function tan:function tanh:function tau:number
+os	true	clock:function date:function difftime:function time:function
+string	true	byte:function char:function find:function format:function gmatch:function gsub:function len:function lower:function match:function pack:function packsize:function rep:function reverse:function split:function sub:function unpack:function upper:function
+table	true	clear:function clone:function concat:function create:function find:function foreach:function foreachi:function freeze:function getn:function insert:function isfrozen:function maxn:function move:function pack:function remove:function sort:function unpack:function
+utf8	true	char:function charpattern:string codepoint:function codes:function len:function offset:function
+_G:table _VERSION:string assert:function bit32:table buffer:table collectgarbage:function coroutine:table debug:table error:function gcinfo:function getfenv:function getmetatable:function ipairs:function loadstring:function math:table newproxy:function next:function os:table pairs:function pcall:function print:function rawequal:function rawget:function rawlen:function rawset:function require:function select:function setfenv:function setmetatable:function string:table table:table tonumber:function tostring:function type:function typeof:function unpack:function utf8:table xpcall:function
+false nil Luau table true true true
+false ./library.luau:12: attempt to modify a readonly table
+false ./library.luau:12: attempt to modify a readonly table
+false attempt to modify a readonly table
+false attempt to modify a readonly table
+-0	nan	inf	-inf	1000000000000000	1e+21	1e+22	1.5e+300	123456789012345680	0.1	0.00001	0.000001	1e-07	5e-324	0.3333333333333333	100	9007199254740992	1e+100	-1.25e-09	123456789
+-0	-0	-0	-0	0	-0	0	0	-inf	-1	1	2	-4	3	inf	-inf	-1	-0.5	nan	nan
+4294967295 0 0 true 4294967295 255 5 0 0 1
+-33 0 0 0 3221225472 3
+-32 0 0 0 2147483649 2147483649
+-31 1 2147483648 2147483648 3 3221225472
+-1 1073741824 2 2 3221225472 3
+0 2147483649 2147483649 2147483649 2147483649 2147483649
+1 2 1073741824 3221225472 3 3221225472
+31 2147483648 1 4294967295 3221225472 3
+32 0 0 4294967295 2147483649 2147483649
+33 0 0 4294967295 3 3221225472
+0 188 44029 32 31 32 3 67305985 4294967295
+false invalid argument #2 to 'extract' (field cannot be negative)
+false invalid argument #3 to 'extract' (width must be positive)
+false trying to access non-existent bits
+false trying to access non-existent bits
+false invalid argument #1 to 'band' (number expected, got string)
+false invalid argument #1 to 'band' (number expected, got nil)
+false missing argument #1 to 'bnot' (number expected)
+false missing argument #2 to 'lshift' (number expected)
+true 16
+0 0 4294967295 0
+buffer buffer 16 true
+239 -17 48879 -16657 3735928559 -559038737
+0.10000000149011612 -0 93 3735928559 0
+305419896 2443359175 200
+44 65535
+1410065408
+false buffer access out of bounds
+false buffer access out of bounds
+true 0
+false buffer access out of bounds
+false buffer access out of bounds
+true 0
+false buffer access out of bounds
+false buffer access out of bounds
+false buffer access out of bounds
+false buffer access out of bounds
+false buffer access out of bounds
+false buffer access out of bounds
+false buffer access out of bounds
+false buffer access out of bounds
+false buffer access out of bounds
+false buffer access out of bounds
+false missing argument #3 to 'writeu8' (number expected)
+false missing argument #1 to 'readu8' (buffer expected)
+false invalid argument #1 to 'readu8' (buffer expected, got table)
+false invalid argument #1 to 'create' (size)
+false invalid argument #3 to 'readstring' (size)
+false buffer access out of bounds
+false string length overflow
+false buffer access out of bounds
+false invalid argument #4 to 'writestring' (count)
+false bit count is out of range of [0; 32]
+false buffer access out of bounds
+false buffer access out of bounds
+false bit count is out of range of [0; 32]
+false buffer access out of bounds
+false buffer access out of bounds
+false buffer access out of bounds
+hehelloorld
+hAAAlloorld AAAl
+hAAAlBBBBBB
+xyAAlBBBBBB
+0 true false true
+false buffer access out of bounds
+false ./library.luau:31: attempt to index buffer with 'x'
+false ./library.luau:31: attempt to get length of a buffer value
+false ./library.luau:31: attempt to index buffer with 'x'

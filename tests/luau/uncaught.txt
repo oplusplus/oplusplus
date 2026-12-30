@@ -1,0 +1,6 @@
+./uncaught.luau:2: attempt to index nil with 'y'
+stacktrace:
+./uncaught.luau:2 function f
+./uncaught.luau:3 function g
+./uncaught.luau:4
+exit code 1

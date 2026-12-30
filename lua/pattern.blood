@@ -627,7 +627,7 @@ pub fn Vm.capture(mut vm: Vm, i: u64, s: Value, si: u64, ei: u64) -> Value fails
         from = vm.found.from[i]
         to = from + vm.found.len[i].to_u64()
     } else if i != 0 {
-        fail vm.error("invalid capture index %${i + 1}")
+        fail vm.error(if vm.mode.luau { "invalid capture index" } else { "invalid capture index %${i + 1}" })
     }
     vm.sub_str(s, from, to)
 }

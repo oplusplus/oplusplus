@@ -76,6 +76,7 @@ pub service Native {
     fn f_poke(at: u64, kind: u32, v: u64);
     fn f_copy(to: u64, from: u64, n: u64);
     fn f_fill(to: u64, n: u64, c: i32);
+    fn f_write(to: u64, s: [u8]);
     fn f_strlen(at: u64) -> u64;
     fn f_errno(set: bool, v: i32) -> i32;
     fn f_call(at: u64, sig: [u8], w: [u64], mut out: [u64], wait: bool) -> u64;
@@ -133,6 +134,7 @@ pub layer Native.Off: Native {
     fn f_poke(at: u64, kind: u32, v: u64) {}
     fn f_copy(to: u64, from: u64, n: u64) {}
     fn f_fill(to: u64, n: u64, c: i32) {}
+    fn f_write(to: u64, s: [u8]) {}
     fn f_strlen(at: u64) -> u64 { 0 }
     fn f_errno(set: bool, v: i32) -> i32 { 0 }
     fn f_call(at: u64, sig: [u8], w: [u64], mut out: [u64], wait: bool) -> u64 { 0 }
@@ -405,6 +407,8 @@ pub struct Vm {
     pub spare: std.bytes.Bytes
     /// The last texts that `load` got, with their names and functions, and how many more collections each of them stays for.
     pub texts: Vec<(u64, u64, u32, u32)>
+    /// The table with the functions of `coroutine.finally` for each thread, or 0 if it was never called.
+    pub finals: u32
 }
 
 pub const PLANS: u64 = 128
@@ -430,8 +434,9 @@ pub const NO_TOSTRING: u32 = 128
 pub const M_METATABLE: u64 = 27
 pub const M_PAIRS: u64 = 28
 pub const S_N: u64 = 29
+pub const M_ITER: u64 = 30
 
-priv const MM_NAMES: str = "__index __newindex __gc __mode __len __eq __add __sub __mul __mod __pow __div __idiv __band __bor __bxor __shl __shr __unm __bnot __lt __le __concat __call __close __name __tostring __metatable __pairs n"
+priv const MM_NAMES: str = "__index __newindex __gc __mode __len __eq __add __sub __mul __mod __pow __div __idiv __band __bor __bxor __shl __shr __unm __bnot __lt __le __concat __call __close __name __tostring __metatable __pairs n __iter"
 
 /// Slots kept free above every frame, so a frame's 256 registers and a native's results always fit.
 pub const SLACK: u64 = 600
@@ -440,6 +445,9 @@ const WHOLE: u64 = SLACK * 2
 /// 20 MB of stacks, or 40 if all have grown once.
 const MAX_LENT: u64 = 1024
 priv const MAX_STACK: u64 = 1000000
+pub const LUAU_FRAMES: u64 = 19999
+/// What a built-in function may use of the stack there.
+pub const LUAU_SLOTS: u64 = 8000
 /// What a built-in function has to have above itself and its arguments, as in Lua.
 pub const NATIVE_ROOM: u64 = 20
 pub const MAX_DEPTH_CALLS: u32 = 200
@@ -475,7 +483,7 @@ pub fn Vm.blank(stack: u64) -> Vm {
         globals: 0, registry: 0, loaded: 0
         gc: Gc.new()
         lib: Lib.new()
-        hosts: 0, mode: LUA55, capi: Capi.new(), tr: Trace.new(), traces: [], tried: [], real: [], shapes: [], wide: [], floats: [], mixed: [], rare: [], ups_of: [], begins: [0; 64]
+        hosts: 0, mode: LUA55, capi: Capi.new(), tr: Trace.new(), traces: [], tried: [], real: [], shapes: [], wide: [], floats: [], mixed: [], rare: [], ups_of: [], begins: [0; 64], finals: 0
     }
 }
 
@@ -562,9 +570,24 @@ pub fn Vm.ensure_frame(mut vm: Vm, top: u64, size: u64) needs { Sys } fails { Th
     }
     vm.ensure(top + size)?
 }
+/// Luau has a limit for how many calls are active, whatever they need. In machine code `Asm.limits` stops a little before it; only
+/// calls that a loop's code has put into it come without a check.
+@inline(always)
+pub fn Vm.count_frames(mut vm: Vm) needs { Sys } fails { Throw } { if vm.mode.luau && vm.x.frames.len() >= LUAU_FRAMES { vm.deep()? } }
+@inline(never)
+fn Vm.deep(mut vm: Vm) needs { Sys } fails { Throw } {
+    if !vm.overflow { vm.overflow = true; fail vm.rt_error("stack overflow") }
+    if vm.x.frames.len() < LUAU_FRAMES + 2500 { return }
+    vm.err = vm.str(b"error in error handling")
+    vm.handled = true
+    fail Throw {}
+}
 /// Whether machine code may run in a frame at `base`.
 @inline(always)
-pub fn Vm.roomy(vm: Vm, base: u64) -> bool { base + 256 + SLACK <= vm.x.stk.len() }
+pub fn Vm.roomy(vm: Vm, base: u64) -> bool { base + 256 + SLACK <= vm.x.stk.len() && vm.shallow() }
+/// Whether functions that are part of another one's machine code stay below Luau's limit: they are not counted there.
+@inline(always)
+pub fn Vm.shallow(vm: Vm) -> bool { !vm.mode.luau || vm.x.frames.len() <= LUAU_FRAMES - 16 }
 
 @inline(never)
 fn Vm.grow_stack(mut vm: Vm, n: u64) needs { Sys } fails { Throw } {
@@ -615,9 +638,17 @@ pub fn Vm.rt_error(mut vm: Vm, msg: str) -> Throw {
     vm.buf.clear()
     let n = vm.x.frames.len()
     if vm.nat == 0 && n > 0 && vm.x.frames[n - 1].kind == K_LUA { vm.push_where(vm.x.frames[n - 1]) }
-    vm.buf.push_str(msg)
+    let told = vm.as_told(std.bytes.of_str(msg)).len()
+    vm.buf.push_bytes(std.bytes.of_str(msg)[0..told])
     let v = Value.string(vm.s.intern(vm.buf))
     vm.throw(v)
+}
+/// The text of an error as its program sees it: Luau writes them to a buffer of C, which holds 511 bytes and ends at the first 0.
+pub fn Vm.as_told(vm: Vm, msg: [u8]) -> [u8] {
+    if !vm.mode.luau { return msg }
+    let n = std.num.min(msg.len(), 511)
+    for i in 0..n { if msg[i] == 0 { return msg[0..i] } }
+    msg[0..n]
 }
 
 /// Appends `source:line: ` for a Lua frame.
@@ -645,7 +676,7 @@ pub fn Vm.line_of(vm: Vm, f: Frame) -> i64 {
 /// An error raised by a native: `error` at level 1.
 pub fn Vm.error(mut vm: Vm, msg: str) -> Throw {
     let m = std.bytes.Bytes.new()
-    m.push_str(msg)
+    m.push_bytes(vm.as_told(std.bytes.of_str(msg)))
     vm.error_at(1, m)
 }
 
@@ -704,6 +735,7 @@ pub fn Vm.precall(mut vm: Vm, func: u64, n0: u64, want: i32, cont: u8, cdst: u32
                 // As in Lua, on overflow the running function is the caller, at its call; a vararg function, which needs
                 // room once more for its arguments, is running itself.
                 let vararg = i_op(vm.code[h.code]) == OP_VARARGPREP
+                vm.count_frames()?
                 if !vararg { vm.ensure_frame(base + n, h.stack.to_u64())? }
                 vm.x.frames.push(Frame { func: func.to_u32(), base: base.to_u32(), pc: h.code, cl: f.bits.to_u32(), kb: h.k, nvar: n.to_u32(), want, cdst, saved, nret: 0, kind: K_LUA, cont, flags: 0, ext })
                 if vararg { vm.ensure_frame(base + n, h.stack.to_u64())? }
@@ -716,6 +748,7 @@ pub fn Vm.precall(mut vm: Vm, func: u64, n0: u64, want: i32, cont: u8, cdst: u32
             id = f.bits.to_u32()
         }
         if id != NATIVE {
+            vm.count_frames()?
             vm.ensure_frame(func + 1 + n, NATIVE_ROOM)?
             let fr = Frame { func: func.to_u32(), base: func.to_u32() + 1, pc: 0, cl: 0, kb: 0, nvar: 0, want, cdst, saved, nret: 0, kind: K_NAT, cont, flags: 0, ext }
             let nr = vm.call_native(id, n, fr)?
@@ -731,7 +764,7 @@ pub fn Vm.precall(mut vm: Vm, func: u64, n0: u64, want: i32, cont: u8, cdst: u32
             }
         }
         let m = vm.metamethod(f, M_CALL)
-        if m.is_nil() { fail vm.call_error(f, func) }
+        if m.is_nil() || (vm.mode.luau && !m.is_func()) { fail vm.call_error(f, func) }
         if ext >= 15 { fail vm.rt_error("'__call' chain too long") }
         vm.ensure(func + n + 1)?
         let i = func + n + 1
@@ -762,7 +795,8 @@ pub struct Nest { nat: u64, pend: Frame, depth: u64, level: u32, pcalls: u32 }
 /// Refuses calls that are nested as deeply as the reference allows. `pcall` needs no nesting here, but counts too.
 @inline
 fn Vm.check_depth(mut vm: Vm) needs { Sys } fails { Throw } {
-    let depth = vm.depth + vm.x.pcalls
+    // A Luau script runs in a coroutine, which the host started.
+    let depth = if vm.mode.luau { vm.depth.saturating_sub(1) } else { vm.depth + vm.x.pcalls }
     if depth < MAX_DEPTH_CALLS { return }
     if depth >= MAX_DEPTH_CALLS / 10 * 11 {
         vm.err = vm.str(b"error in error handling")
@@ -772,6 +806,7 @@ fn Vm.check_depth(mut vm: Vm) needs { Sys } fails { Throw } {
     if depth == MAX_DEPTH_CALLS {
         // Handlers for this very error still get a few levels.
         vm.depth += 1
+        if vm.mode.luau { vm.overflow = true }
         let e = vm.rt_error("C stack overflow")
         vm.handle()
         vm.depth -= 1
@@ -828,7 +863,7 @@ fn Vm.call_nested(mut vm: Vm, func: u64, n: u64, want: i32) needs { Sys } fails 
     if vm.exit { vm.exit = false } else {
         let _ = vm.settle()
         let f = vm.x.frames[vm.x.frames.len() - 1]
-        let at: u32 = if vm.jit.off || vm.x.hmask != 0 || f.kind != K_LUA { 0 } else { vm.jat[f.pc] }
+        let at: u32 = if vm.jit.off || !vm.shallow() || vm.x.hmask != 0 || f.kind != K_LUA { 0 } else { vm.jat[f.pc] }
         // Straight into machine code; if that leaves early the interpreter goes on from there.
         if at == 0 || !vm.machine_nested(at, f.pc, me, floor)? { vm.exec(me, floor)? }
     }
@@ -911,7 +946,7 @@ fn Vm.test_nested(mut vm: Vm, f: Value, x: Value, y: Value) -> bool needs { Sys 
     let id = if f.tag == FN { vm.clos[f.bits].proto } else { NATIVE }
     let _ = vm.settle()
     let h = if id < NATIVE { vm.hot[id] } else { Hot { code: 0, ncode: 0, k: 0, nk: 0, entry: 0, heat: 0, misses: 0, params: 0, stack: 0, flags: 0 } }
-    if h.entry != 0 && vm.x.hmask == 0 && !vm.jit.off {
+    if h.entry != 0 && vm.x.hmask == 0 && !vm.jit.off && vm.shallow() {
         // What `call_nested` does for a Lua function with machine code.
         let floor = vm.x.frames.len()
         vm.x.frames.push(Frame { func: p.to_u32(), base: p.to_u32() + 1, pc: h.code, cl: f.bits.to_u32(), kb: h.k, nvar: 2, want: 1, cdst: 0, saved: 0, nret: 0, kind: K_LUA, cont: C_FRESH, flags: 0, ext: 0 })
@@ -1011,7 +1046,8 @@ fn Vm.unwind(mut vm: Vm) needs { Sys } fails { Throw } {
     vm.close_ups(level)
     vm.x.frames.truncate(vm.x.frames.len() - 1)
     vm.x.pcalls = p.kb
-    vm.overflow = false
+    // In Luau a handler that goes on after an error in it is still above the limit.
+    vm.overflow = vm.mode.luau && vm.overflow && (vm.depth > MAX_DEPTH_CALLS + 1 || vm.x.frames.len() >= LUAU_FRAMES)
     // The room above the limit was only for the handler.
     if vm.x.stk.len() > MAX_STACK + SLACK { vm.x.stk.truncate(MAX_STACK + SLACK) }
     vm.put(p.func.to_u64(), Value.bool(false))
@@ -1331,10 +1367,12 @@ fn Vm.trade(mut vm: Vm, a: u64, b: u64) {
 pub fn Vm.resume(mut vm: Vm, co: u32, from: u64, n: u64, kind: u8) -> Option<str> needs { Sys } fails { Throw } {
     let st = vm.thrs[co].status
     if st == T_DEAD || st == T_FAILED { return .Some("cannot resume dead coroutine") }
+    if vm.mode.luau && (st == T_RUNNING || st == T_NORMAL) { return .Some(if st == T_RUNNING { "cannot resume running coroutine" } else { "cannot resume normal coroutine" }) }
     if st != T_NEW && st != T_YIELDED { return .Some("cannot resume non-suspended coroutine") }
-    if vm.depth >= MAX_DEPTH_CALLS - 5 { return .Some("C stack overflow") }
+    if vm.depth >= if vm.mode.luau { MAX_DEPTH_CALLS + 1 } else { MAX_DEPTH_CALLS - 5 } { return .Some("C stack overflow") }
     // The arguments cross into the other stack.
     let at = vm.thrs[co].x.top
+    if vm.mode.luau && n + (if st == T_NEW { 1 } else { 0 }) > LUAU_SLOTS { fail vm.error("too many arguments to resume") }
     vm.room(co, n)
     vm.thrs[co].idle = false
     for i in 0..n { vm.thrs[co].x.stk[at + i] = vm.x.stk[from + i] }
@@ -1370,6 +1408,14 @@ fn Vm.back(mut vm: Vm, status: u8, from: u64, n: u64) needs { Sys } fails { Thro
     vm.depth -= 1
     let r = vm.pop_frame()
     let to = r.func.to_u64()
+    if vm.finals != 0 && status == T_DEAD && vm.ended(r, co, from, n, "finished")? { return }
+    if vm.mode.luau && n + (if r.kind == K_RESUME { 2 } else { 1 }) > LUAU_SLOTS {
+        // shortcut: a coroutine that ended like this is dead here and "suspended" in Luau, which can resume it once more.
+        r.kind = K_NAT
+        vm.pend = r
+        vm.nat = to
+        fail vm.error("too many results to resume")
+    }
     if r.kind == K_RESUME { vm.put(to, Value.bool(true)); to += 1 }
     vm.nat = 0
     vm.ensure(to + n)?
@@ -1377,9 +1423,15 @@ fn Vm.back(mut vm: Vm, status: u8, from: u64, n: u64) needs { Sys } fails { Thro
     vm.finish(r, n + (to - r.func.to_u64()))?
 }
 
+/// Whether the running thread is in a metamethod, where Luau does not let it yield. `Asm.switch_code` looks, too.
+pub fn Vm.in_event(vm: Vm) -> bool {
+    for f in vm.x.frames { if f.cont == C_STORE || f.cont == C_TEST || f.cont == C_DROP || f.cont == C_CONCAT { return true } }
+    false
+}
 /// `coroutine.yield`, with the `n` values from slot `from` on.
 pub fn Vm.yield_vals(mut vm: Vm, from: u64, n: u64) needs { Sys } fails { Throw } {
-    if vm.x.nested > 0 {
+    if vm.x.nested > 0 || (vm.mode.luau && vm.in_event()) {
+        if vm.mode.luau { fail vm.rt_error("attempt to yield across metamethod/C-call boundary") }
         if vm.mode.old { fail vm.error("attempt to yield across C-call boundary") }
         fail vm.rt_error(if vm.cur == 0 { "attempt to yield from outside a coroutine" } else { "attempt to yield across a C-call boundary" })
     }
@@ -1387,6 +1439,24 @@ pub fn Vm.yield_vals(mut vm: Vm, from: u64, n: u64) needs { Sys } fails { Throw 
     // Everything below `from` is live; the resume values will land there.
     vm.x.top = from
     vm.back(T_YIELDED, from, n)?
+}
+
+/// Whether `coroutine.finally` has functions for thread `co`, which has ended: then they run, with the `n` values from its slot `from`
+/// on, before the call in frame `r` that resumed it returns.
+@inline(never)
+fn Vm.ended(mut vm: Vm, r: Frame, co: u32, from: u64, n: u64, how: str) -> bool needs { Sys } fails { Throw } {
+    if vm.t.v[vm.finals].get(Value.obj(THR, co)).is_nil() { return false }
+    vm.pend = r
+    vm.nat = r.func.to_u64()
+    if r.kind == K_WRAP {
+        vm.t.fresh += vm.t.v[vm.finals].set(Value.obj(THR, co), VNIL)
+        fail vm.error("cannot run finalizers from a wrapped coroutine")
+    }
+    let at = r.func.to_u64() + 1
+    vm.ensure(at + n)?
+    for i in 0..n { vm.put(at + i, vm.thrs[co].x.stk[from + i]) }
+    vm.pend.kind = K_NAT
+    vm.run_finally(co, at, n, how)?
 }
 
 fn Vm.body_done(mut vm: Vm, func: u64, n: u64) needs { Sys } fails { Throw } {
@@ -1418,6 +1488,10 @@ fn Vm.body_failed(mut vm: Vm) needs { Sys } fails { Throw } {
     vm.depth -= 1
     let r = vm.pop_frame()
     let to = r.func.to_u64()
+    if vm.finals != 0 {
+        vm.thrs[co].x.stk[1] = e
+        if vm.ended(r, co, 1, 1, "error")? { return }
+    }
     if r.kind == K_RESUME {
         vm.put(to, Value.bool(false))
         vm.put(to + 1, e)
@@ -1429,6 +1503,7 @@ fn Vm.body_failed(mut vm: Vm) needs { Sys } fails { Throw } {
     vm.nat = 0
     if !killed { e = vm.close_thread(co) }
     vm.x.frames.truncate(vm.x.frames.len() - 1)
+    if vm.mode.luau && e.is_num() { e = vm.to_str(e) }
     if e.tag == STR {
         vm.nat = to
         let text = std.bytes.Bytes.new()

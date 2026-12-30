@@ -3,7 +3,7 @@ namespace opp
 
 /// Broken-down time, as in C: `year` counts from 0, `mon` from 0, `wday` from Sunday.
 @derive(Copy)
-priv struct Tm { year: i64, mon: i64, day: i64, hour: i64, min: i64, sec: i64, yday: i64, wday: i64, dst: bool, off: i64 }
+struct Tm { year: i64, mon: i64, day: i64, hour: i64, min: i64, sec: i64, yday: i64, wday: i64, dst: bool, off: i64 }
 
 priv fn days_of(y0: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y0 - 1 } else { y0 }
@@ -13,7 +13,7 @@ priv fn days_of(y0: i64, m: i64, d: i64) -> i64 {
     era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
 }
 
-priv fn split_time(t: i64, off: i64, dst: bool) -> Tm {
+fn split_time(t: i64, off: i64, dst: bool) -> Tm {
     let s = t + off
     let days = int_floor_div(s, 86400)
     let r = s - days * 86400
@@ -35,7 +35,7 @@ priv fn zone(t: i64) -> i64 needs { Sys } {
     std.sys.Clock.zone_offset(std.time.Timestamp { ns: s * 1000000000 }) ?? 0
 }
 
-priv fn local_time(t: i64) -> Tm needs { Sys } {
+fn local_time(t: i64) -> Tm needs { Sys } {
     let (known, dst) = Native.zone(t)
     if dst >= 0 { return split_time(t, known, dst > 0) }
     let off = zone(t)
@@ -79,7 +79,7 @@ priv fn iso_week(t: Tm) -> (i64, i64) {
 }
 
 /// `strftime` for one conversion, in the C locale.
-priv fn push_date(mut out: std.bytes.Bytes, c: u8, t: Tm, utc: bool, at: i64) needs { Sys } {
+fn push_date(mut out: std.bytes.Bytes, c: u8, t: Tm, utc: bool, at: i64) needs { Sys } {
     let h12 = if t.hour % 12 == 0 { 12 } else { t.hour % 12 }
     match c {
         'a' => out.push_str_range(nth(DAYS, t.wday), 0, 3),

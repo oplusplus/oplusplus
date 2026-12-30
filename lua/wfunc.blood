@@ -229,10 +229,11 @@ priv fn Fun.equal(mut o: Fun, s: Gen, i: u64, a: u64, c: Src) {
             // The same thing twice, unless it is a nan.
             o.tag(s, a); o.w.tee(o.p); o.tag(s, b); o.op(I_EQ); o.w.get(o.p); o.w.k32(FLT.to_i64()); o.op(I_NE); o.op(I_AND)
             o.bits(s, a); o.bits(s, b); o.op(Q_EQ); o.op(I_AND)
+            if s.luau { o.w.get(o.p); o.w.k32(TAB.to_i64()); o.op(I_NE); o.op(I_AND); o.w.get(o.p); o.w.k32(UDATA.to_i64()); o.op(I_NE); o.op(I_AND) }
             let _ = o.w.open(W_IF, W_I32)
             o.w.k32(1)
             o.op(W_ELSE)
-            o.w.get(o.vm); o.reg(a); o.reg(b); o.w.k32(0); o.asked(19)
+            o.w.get(o.vm); o.reg(a); o.reg(b); o.w.k32(if s.luau { 1 } else { 0 }); o.asked(19)
             o.w.end()
         }
     }
@@ -354,6 +355,7 @@ priv fn Fun.set_field(mut o: Fun, s: Gen, k: u64, v: Src, kc: u64) {
     let none = o.w.open(W_BLOCK, 0)
     let may = match v { .Reg(r) => s.fact(r) >= STR, .K(k) => k.tag >= STR }
     if may { o.w.get(o.r); o.w.mem(L32_8, T_MARK); o.w.get(o.vm); o.w.mem(L32_8, VM_BLACK); o.op(I_EQ); o.w.br_if(none) }
+    if s.luau { o.w.get(o.r); o.w.mem(L32_8, T_BITS); o.w.k32(T_FROZEN.to_i64()); o.op(I_AND); o.w.br_if(none) }
     o.find(key, none)
     o.w.get(o.p); o.w.mem(L32_8, N_VT); o.op(I_EQZ); o.w.br_if(none)
     o.w.get(o.p)
@@ -569,6 +571,8 @@ priv fn Fun.one(mut o: Fun, s: Gen, i: u64) {
         }
         OP_TAILCALL => { o.w.get(o.vm); o.reg(a); o.w.k32(i_b(i).to_i64() - 1); o.w.k32(if i_k(i) { 1 } else { 0 }); o.steps(7); o.go_on() }
         OP_TFORPREP => {
+            // Something else than a function takes more.
+            if s.luau { o.tag(s, a); o.w.k32(FN.to_i64()); o.op(I_SUB); o.w.k32(1); o.op(I_GTU); o.leave() }
             o.tag(s, a + 3); o.w.k32(FALSE.to_i64()); o.op(I_GTU); o.leave()
             // What is to be closed is the fourth value, the control variable the third.
             o.w.get(o.base); o.w.mem(L64, (a.to_i64() + 3) * 16); o.w.set(o.x); o.tag(s, a + 3); o.w.set(o.q)
@@ -583,7 +587,7 @@ priv fn Fun.one(mut o: Fun, s: Gen, i: u64) {
         OP_CLOSE => { o.w.get(o.vm); o.reg(a); o.w.k32(0); o.w.k32(0); o.do_step(17) }
         OP_MODK => o.any_arith(s, if s.old { 30 } else { 20 }, a, b, .K(kc), i_c(i)),
         OP_IDIVK => o.any_arith(s, 21, a, b, .K(kc), i_c(i)),
-        OP_POWK => o.any_arith(s, 22, a, b, .K(kc), i_c(i)),
+        OP_POWK => o.any_arith(s, if s.luau && kc.is_num() && (to_float(kc) == 0.5 || to_float(kc) == 3.0) { 31 } else { 22 }, a, b, .K(kc), i_c(i)),
         OP_BANDK | OP_BORK | OP_BXORK => o.any_arith(s, 23 + (op - OP_BANDK).to_u64(), a, b, .K(kc), i_c(i)),
         OP_MOD => o.any_arith(s, if s.old { 30 } else { 20 }, a, b, .Reg(c), 0),
         OP_IDIV => o.any_arith(s, 21, a, b, .Reg(c), 0),

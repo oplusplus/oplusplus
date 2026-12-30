@@ -1,0 +1,19 @@
+false	./depth.luau:3: stack overflow
+1	
+10000
+2	
+true	19997
+false	./depth.luau:9: stack overflow
+3	
+false	ok
+false	error in error handling
+4	
+true	123
+5	
+false	./depth.luau:15: cannot resume dead coroutine
+6	
+true	123
+7	
+false	./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: ./depth.luau:19: C stack overflow
+200
+8	
