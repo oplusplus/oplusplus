@@ -44,14 +44,14 @@ for b in out/opp out/opp-eager; do timeout 60 $b --lua51 tests/lists51.lua || { 
 for b in out/opp out/opp-eager; do timeout 60 $b tests/loops.lua 2>&1 | cmp - "$W/want" && echo "hot loops are as in C Lua" || { echo "FAIL loops.lua with $b"; bad=1; }; done
 # What LuaJIT 2.1 prints for it is in loops51.txt.
 for b in out/opp out/opp-eager; do for o in --luajit --lua51; do timeout 60 $b $o tests/loops51.lua 2>&1 | cmp - tests/loops51.txt && echo "hot loops are as in LuaJIT" || { echo "FAIL loops51.lua with $b $o"; bad=1; }; done; done
-for t in ipairs builtins counts types hold; do "$W/ref/lua" tests/$t.lua > "$W/want" 2>&1 || bad=1
+for t in ipairs builtins counts types hold swapped; do "$W/ref/lua" tests/$t.lua > "$W/want" 2>&1 || bad=1
 for b in "out/opp" "out/opp -joff" "out/opp-eager"; do timeout 60 $b tests/$t.lua 2>&1 | cmp - "$W/want" && echo "$t is as in C Lua" || { echo "FAIL $t.lua with $b"; bad=1; }; done; done
 for z in America/New_York Europe/Dublin Australia/Lord_Howe; do TZ=$z "$W/ref/lua" tests/shown.lua > "$W/want" 2>&1 || bad=1
 for b in "out/opp" "out/opp -joff" "out/opp-eager"; do TZ=$z timeout 60 $b tests/shown.lua 2>&1 | cmp - "$W/want" && echo "shown is as in C Lua" || { echo "FAIL shown.lua with $b in $z"; bad=1; }; done; done
 # A link's name counts for the options too, and what `require` gives may be nothing.
 "$W/luajit" -O3 -jon -e 'assert(jit)' && out/opp -e 'function require() end' -l x -e 'assert(x == nil)' || { echo "FAIL options"; bad=1; }
 # The interpreter alone says what is right: lists that end in nil have another length in LuaJIT.
-for t in returns objects lookups heads order far layouts edges area funcs newlist crowded counts types; do for m in "" --lua51 --luajit; do out/opp $m -joff tests/$t.lua > "$W/want" 2>&1 || bad=1
+for t in returns objects lookups heads order far layouts edges area funcs newlist crowded counts types swapped; do for m in "" --lua51 --luajit; do out/opp $m -joff tests/$t.lua > "$W/want" 2>&1 || bad=1
 for b in out/opp out/opp-eager; do timeout 60 $b $m tests/$t.lua 2>&1 | cmp - "$W/want" && echo "$t are as in the interpreter" || { echo "FAIL $t.lua $m with $b"; bad=1; }; done; done; done
 "$W/ref/lua" tests/numbers.lua > "$W/want" 2>&1 || bad=1
 for b in out/opp out/opp-eager; do timeout 60 $b tests/numbers.lua 2>&1 | cmp - "$W/want" && echo "numbers are as in C Lua" || { echo "FAIL numbers.lua with $b"; bad=1; }; done

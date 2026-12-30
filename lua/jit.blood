@@ -6598,7 +6598,7 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
                 s.j.ri(false, X_ADD, R9, a.to_i64())
                 s.j.st(RBX, VM_TOP, R9)
                 // As below, but with all of them.
-                if tail { s.pc += 1; s.give_all(a); s.pc -= 1; s.j.bind(lua); return }
+                if tail { s.pc += 1; s.give_all(a); s.pc -= 1; s.j.bind(lua); s.need(a, FN); return }
             }
         }
         N_SELECT => {

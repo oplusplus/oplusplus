@@ -793,6 +793,8 @@ Started 2026-12-28. The interpreter, C modules, the FFI and callbacks work on AR
   Left: a fifth of compiler-physics, sat and typeset is compiling in runs of 0.2 s, without one cause; functions that make closures (air), and coroutines (sieve).
 - A wrong result in all versions up to 0.6.2, in 5.5 mode, that `changes` found: `n >= n - 0.0` with `n` = `math.maxinteger` was compared after rounding in loops, and the recorder rounded too (`Vm.num_less`), so it noted the opposite of what
   the program did, and the loop was wrong for small numbers as well. Now such loops leave above 2^53 (`Trace.exact`; `tests/rounded.lua`). Whatever the recorder works out by itself has to be what the interpreter does.
+- A crash in all versions with `return unpack(t)` in compiled code (0.6.2 too), if `unpack` is a field that is something else later, also nothing: the way through `Gen.natives` that returns early left out the look whether there is a function at
+  all. The stress build's `counts` failed by chance once tables got another layout. `tests/swapped.lua` puts other things in the place of 35 built-in functions, in 8 kinds of call.
 - `tests/fuzz/moves.py` runs in three modes. It did not find a missing `Tabs.changed`; only `tests/queue.lua` with the stress build does.
 
 ## WebAssembly
