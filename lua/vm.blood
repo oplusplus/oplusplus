@@ -625,12 +625,12 @@ pub fn Vm.push_where(mut vm: Vm, f: Frame) {
     let p = vm.clos[f.cl].proto.to_u64()
     if vm.protos[p].source == 0 || vm.protos[p].nlines == 0 {
         if vm.protos[p].source == 0 { vm.buf.push_str("?:?: ") } else {
-            push_chunk_id(mut vm.buf, vm.s.view(vm.protos[p].source.to_u64()))
+            push_chunk_id(mut vm.buf, vm.s.view(vm.protos[p].source.to_u64()), vm.mode.id_size())
             vm.buf.push_str(":?: ")
         }
         return
     }
-    push_chunk_id(mut vm.buf, vm.s.view(vm.protos[p].source.to_u64()))
+    push_chunk_id(mut vm.buf, vm.s.view(vm.protos[p].source.to_u64()), vm.mode.id_size())
     vm.buf.push_byte(':')
     vm.buf.push_i64(vm.line_of(f))
     vm.buf.push_str(": ")
@@ -1520,7 +1520,7 @@ pub fn Vm.load(mut vm: Vm, move src: std.bytes.Bytes, name: [u8], text: bool, bi
     if is_bin {
         let list = undump(mut vm.s, src) catch { std.Malformed => {
             vm.buf.clear()
-            push_chunk_id(mut vm.buf, vm.s.view(source.to_u64()))
+            push_chunk_id(mut vm.buf, vm.s.view(source.to_u64()), vm.mode.id_size())
             vm.buf.push_str(": bad binary format (truncated or corrupted chunk)")
             let v = Value.string(vm.s.intern(vm.buf))
             fail vm.throw(v)

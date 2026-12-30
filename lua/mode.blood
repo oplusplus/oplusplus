@@ -11,20 +11,26 @@ pub struct Mode {
     pub old: bool
     /// The syntax that LuaJIT has beyond 5.1, such as 0b101, `a ?? b` and `x -> x + 1`.
     pub binary: bool
+    /// Luau: its own syntax (`luau.blood`) and library, on the rules of 5.1.
+    pub luau: bool
     /// Whole numbers wrap around at 2^63 all the same, for the library's own code.
     pub wraps: bool
 }
-pub const LUA55: Mode = Mode { old: false, binary: false, wraps: false }
-pub const LUA51: Mode = Mode { old: true, binary: false, wraps: false }
-pub const LUAJIT: Mode = Mode { old: true, binary: true, wraps: false }
+pub const LUA55: Mode = Mode { old: false, binary: false, luau: false, wraps: false }
+pub const LUA51: Mode = Mode { old: true, binary: false, luau: false, wraps: false }
+pub const LUAJIT: Mode = Mode { old: true, binary: true, luau: false, wraps: false }
+pub const LUAU: Mode = Mode { old: true, binary: false, luau: true, wraps: false }
 
 /// The mode that a program's name or a script's first line asks for.
 pub fn mode_for(text: str) -> Mode {
     if std.text.contains(text, "luajit") { LUAJIT }
+    else if std.text.contains(text, "luau") { LUAU }
     else if std.text.contains(text, "lua5.1") || std.text.contains(text, "lua51") { LUA51 }
     else { LUA55 }
 }
 
+/// How long the name of a source may get in messages.
+pub fn Mode.id_size(m: Mode) -> u64 { if m.luau { 256 } else { 60 } }
 /// Whether `//`, `&` and the like are refused, or in LuaJIT are for 32 bits.
 pub fn Mode.narrow(m: Mode) -> bool { m.old && !m.wraps }
 /// Whether there is what `binary` says.

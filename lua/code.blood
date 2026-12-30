@@ -189,6 +189,26 @@ pub struct Comp {
     pub again: bool
     /// In the middle part of `a ? b : c`, where `b:c` is no method.
     pub no_colon: bool
+    /// Where the current token is, and the last one that was read; what the open braces are (true: a template's); the last block
+    /// whose end was not indented as its start; the exported names. See `luau.blood`.
+    pub place: Place
+    pub mark: Place
+    pub braces: Vec<bool>
+    pub suspect: Open
+    pub exports: Vec<u32>
+    pub export_type: bool
+    pub returned: bool
+    /// Where the current line begins.
+    pub bol: u64
+    /// Below which level of functions a type function can't see variables; the level whose variables are only looked at by a type.
+    pub type_level: u64
+    pub quiet: u64
+    /// In the condition of `repeat ... until`: the variables that a `continue` jumped over, and the one that was used.
+    pub skipped: (u64, u64)
+    pub missed: u32
+    /// A mistake that Luau looks for only after the whole source has been read.
+    pub late: str
+    pub late_line: i64
     /// The instruction that gives nil in `a?.b()`, for more results; -1 if that was not last.
     pub nav: i64
 }
@@ -216,6 +236,7 @@ pub fn Comp.fix_line(mut c: Comp, line: i64) {
 
 pub fn Comp.limit(mut c: Comp, v: i64, max: i64, what: str) fails { Refused } {
     if v <= max { return }
+    if c.mode.luau { fail c.bad(c.last_line, if what == "registers" { "Out of registers when trying to allocate ${v - c.f.free} registers: exceeded limit $max" } else { "Exceeded $what limit; simplify the code to compile" }) }
     let line = c.f.p.line
     let place = if line == 0 { "main function" } else { "function at line $line" }
     fail c.syntax("too many $what (limit is $max) in $place")

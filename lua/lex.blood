@@ -73,6 +73,9 @@ pub struct Refused { pub line: u32 }
 
 @derive(Copy)
 pub struct Token { pub t: i64, pub v: Value }
+/// Where a token is in the source: its bytes, and the line and column that it begins in. Only for Luau.
+@derive(Copy)
+pub struct Place { pub from: u64, pub to: u64, pub line: i64, pub col: i64 }
 
 pub const EOZ: i64 = -1
 
@@ -86,8 +89,7 @@ priv fn Comp.save(mut c: Comp) {
 }
 
 /// How the source is named in messages.
-pub fn push_chunk_id(mut out: std.bytes.Bytes, src: [u8]) {
-    let max: u64 = 60
+pub fn push_chunk_id(mut out: std.bytes.Bytes, src: [u8], max: u64) {
     let n = src.len()
     if n > 0 && src[0] == '=' {
         out.push_bytes(src[1..std.num.min(n, max)])
@@ -128,7 +130,7 @@ priv fn Comp.push_token(mut c: Comp, t: i64) {
 /// Refuses the source at token `t`; 0 names no token.
 pub fn Comp.lex_error(mut c: Comp, what: str, t: i64) -> Refused {
     c.msg.clear()
-    push_chunk_id(mut c.msg, c.s.view(c.source.to_u64()))
+    push_chunk_id(mut c.msg, c.s.view(c.source.to_u64()), c.mode.id_size())
     c.msg.push_byte(':')
     c.msg.push_i64(c.line)
     c.msg.push_str(": ")
@@ -182,6 +184,7 @@ pub fn Comp.next(mut c: Comp) fails { Refused } {
     } else {
         c.t = c.scan()?
     }
+    c.place = c.mark
 }
 
 pub fn Comp.look_ahead(mut c: Comp) -> i64 fails { Refused } {
@@ -195,6 +198,7 @@ priv fn Comp.pair(mut c: Comp, second: i64, both: i64, alone: i64) -> Token {
 
 priv fn Comp.scan(mut c: Comp) -> Token fails { Refused } {
     c.buf.clear()
+    if c.mode.luau { return c.scan_luau() }
     loop {
         let ch = c.cur()
         if ch == EOZ { return Token { t: TK_EOS, v: VNIL } }

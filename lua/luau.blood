@@ -1,0 +1,1336 @@
+/// Luau's half of the scanner and the parser, after its `Lexer.cpp` and `Parser.cpp`, whose messages these are too. What it shares with
+/// Lua is in `lex.blood` and `parse.blood`, which ask for `mode.luau`. Types are read and then ignored.
+namespace opp
+
+/// Templates: `x`, `x{, }x{ and }x`.
+pub const TK_TEXT: i64 = 297
+pub const TK_TEXT_BEGIN: i64 = 298
+pub const TK_TEXT_MID: i64 = 299
+pub const TK_TEXT_END: i64 = 300
+/// `+=` and the other seven, in the order of `COMPOUND`.
+pub const TK_COMPOUND: i64 = 301
+/// `@name`, with the name as its value, and `@[`.
+pub const TK_ATTR: i64 = 309
+pub const TK_ATTRS: i64 = 310
+/// What the scanner can't make sense of: the parser says so when it gets there.
+pub const TK_BAD_STRING: i64 = 311
+pub const TK_BAD_COMMENT: i64 = 312
+pub const TK_BAD_BRACES: i64 = 313
+pub const TK_BAD_CHAR: i64 = 314
+
+/// Exported variables live in the table that the module returns, not in registers.
+pub const VAR_EXPORT: u8 = 7
+pub const VAR_EXPORT_CONST: u8 = 8
+
+pub const NO_LEVEL: u64 = 0xffffffffffffffff
+
+/// The token that a later one has to match, as in `Expected 'end' (to close 'then' at line 3)`.
+@derive(Copy)
+pub struct Open { pub t: i64, pub line: i64, pub col: i64 }
+
+// Tokens.
+
+priv fn Comp.byte_at(c: Comp, i: u64) -> u8 { if i < c.src.len() { c.src.byte(i) } else { 0 } }
+/// Steps over the current byte, whatever it is.
+priv fn Comp.skip(mut c: Comp) {
+    let b = c.byte_at(c.pos)
+    c.pos += 1
+    if b == '\n' { c.line += 1; c.bol = c.pos }
+}
+priv fn tok(t: i64) -> Token { Token { t, v: VNIL } }
+
+/// Reads a token and leaves its place in `mark`.
+pub fn Comp.scan_luau(mut c: Comp) -> Token {
+    loop {
+        let b = c.byte_at(c.pos)
+        if b == '-' && c.byte_at(c.pos + 1) == '-' {
+            c.mark = c.start()
+            c.pos += 2
+            let sep = if c.byte_at(c.pos) == '[' { c.long_open() } else { 0 }
+            if sep > 0 {
+                if !c.long_close(sep) { c.mark.to = c.pos; return tok(TK_BAD_COMMENT) }
+            } else {
+                while c.byte_at(c.pos) != 0 && c.byte_at(c.pos) != '\r' && c.byte_at(c.pos) != '\n' { c.pos += 1 }
+            }
+        } else if b != 0 && is_space(b) { c.skip() } else { break }
+    }
+    c.mark = c.start()
+    let t = c.scan_one()
+    c.mark.to = c.pos
+    t
+}
+priv fn Comp.start(c: Comp) -> Place { Place { from: c.pos, to: c.pos, line: c.line, col: (c.pos - c.bol).to_i64() + 1 } }
+
+/// `both` if a `=` follows, else the token that is just `n` bytes long.
+priv fn Comp.with_eq(mut c: Comp, n: u64, alone: i64, both: i64) -> Token {
+    c.pos += n
+    if c.byte_at(c.pos) == '=' { c.pos += 1; tok(both) } else { tok(alone) }
+}
+
+priv fn Comp.scan_one(mut c: Comp) -> Token {
+    let b = c.byte_at(c.pos)
+    let next = c.byte_at(c.pos + 1)
+    match b {
+        0 => tok(TK_EOS),
+        '-' => if next == '>' { c.pos += 2; tok(TK_ARROW) } else { c.with_eq(1, 45, TK_COMPOUND + 1) },
+        '+' => c.with_eq(1, 43, TK_COMPOUND),
+        '*' => c.with_eq(1, 42, TK_COMPOUND + 2),
+        '/' => if next == '/' { c.with_eq(2, TK_IDIV, TK_COMPOUND + 4) } else { c.with_eq(1, 47, TK_COMPOUND + 3) },
+        '%' => c.with_eq(1, 37, TK_COMPOUND + 5),
+        '^' => c.with_eq(1, 94, TK_COMPOUND + 6),
+        '=' => c.with_eq(1, 61, TK_EQ),
+        '<' => c.with_eq(1, 60, TK_LE),
+        '>' => c.with_eq(1, 62, TK_GE),
+        '~' => c.with_eq(1, 126, TK_NE),
+        ':' => { c.pos += 1; if next == ':' { c.pos += 1; tok(TK_DBCOLON) } else { tok(58) } }
+        '[' => {
+            let from = c.pos
+            let sep = c.long_open()
+            if sep == 0 { return if c.pos > from + 1 { tok(TK_BAD_STRING) } else { tok(91) } }
+            let first = c.pos
+            if !c.long_close(sep) { return tok(TK_BAD_STRING) }
+            c.long_text(first, c.pos - sep - 1)
+            Token { t: TK_STRING, v: Value.string(c.s.intern(c.buf)) }
+        }
+        '{' => { c.pos += 1; if c.braces.len() > 0 { c.braces.push(false) }; tok(123) }
+        '}' => {
+            c.pos += 1
+            if c.braces.pop() ?? false { c.template_part(TK_TEXT_MID, TK_TEXT_END) } else { tok(125) }
+        }
+        '"' | '\'' => {
+            c.pos += 1
+            let from = c.pos
+            loop {
+                let x = c.byte_at(c.pos)
+                if x == b { break }
+                if x == 0 || x == '\r' || x == '\n' { return tok(TK_BAD_STRING) }
+                if x == '\\' { c.skip_escape() } else { c.pos += 1 }
+            }
+            c.pos += 1
+            Token { t: TK_STRING, v: c.unescape(from, c.pos - 1) }
+        }
+        '`' => { c.pos += 1; c.template_part(TK_TEXT_BEGIN, TK_TEXT) }
+        '.' => {
+            if is_digit(next) { return c.scan_number() }
+            if next != '.' { c.pos += 1; return tok(46) }
+            if c.byte_at(c.pos + 2) == '.' { c.pos += 3; return tok(TK_DOTS) }
+            c.with_eq(2, TK_CONCAT, TK_COMPOUND + 7)
+        }
+        '@' => {
+            c.pos += 1
+            if next == '[' { c.pos += 1; return tok(TK_ATTRS) }
+            Token { t: TK_ATTR, v: Value.string(if is_name_start(next) { c.scan_name() } else { c.s.intern(b"") }) }
+        }
+        _ => {
+            if is_digit(b) { return c.scan_number() }
+            if is_name_start(b) {
+                let id = c.scan_name()
+                let w = c.s.ents[id].word
+                return if w != 0 && 255 + w.to_i64() != TK_GOTO { tok(255 + w.to_i64()) } else { Token { t: TK_NAME, v: Value.string(id) } }
+            }
+            if b >= 0x80 { return c.scan_utf8() }
+            c.pos += 1
+            tok(b.to_i64())
+        }
+    }
+}
+
+priv fn Comp.scan_name(mut c: Comp) -> u32 {
+    let from = c.pos
+    while is_name(c.byte_at(c.pos)) { c.pos += 1 }
+    c.s.intern(c.src.view_range(from, c.pos))
+}
+
+/// Steps over `[`, some `=` and a `[`: gives 1 + the number of `=`, or 0 if it is no long bracket.
+priv fn Comp.long_open(mut c: Comp) -> u64 {
+    c.pos += 1
+    let n: u64 = 1
+    while c.byte_at(c.pos) == '=' { c.pos += 1; n += 1 }
+    if c.byte_at(c.pos) == '[' { c.pos += 1; n } else { 0 }
+}
+/// Goes on past the long bracket that closes one of size `sep`, if there is any.
+priv fn Comp.long_close(mut c: Comp, sep: u64) -> bool {
+    loop {
+        let b = c.byte_at(c.pos)
+        if b == 0 { return false }
+        if b != ']' { c.skip(); continue }
+        c.pos += 1
+        let n: u64 = 1
+        while c.byte_at(c.pos) == '=' { c.pos += 1; n += 1 }
+        if n == sep && c.byte_at(c.pos) == ']' { c.pos += 1; return true }
+    }
+}
+/// Puts what is between long brackets into `buf`: a line ends with `\n` alone, and the first one is not there if it is empty.
+priv fn Comp.long_text(mut c: Comp, from: u64, end: u64) {
+    c.buf.clear()
+    let i = from
+    if c.byte_at(i) == '\r' && c.byte_at(i + 1) == '\n' { i += 2 } else if c.byte_at(i) == '\n' { i += 1 }
+    while i < end {
+        if c.src.byte(i) == '\r' && i + 1 < end && c.src.byte(i + 1) == '\n' { i += 1 }
+        c.buf.push_byte(c.src.byte(i))
+        i += 1
+    }
+}
+
+priv fn Comp.skip_escape(mut c: Comp) {
+    c.pos += 1
+    let b = c.byte_at(c.pos)
+    if b == 0 { return }
+    c.skip()
+    if b == '\r' && c.byte_at(c.pos) == '\n' { c.skip() }
+    if b == 'z' { while c.byte_at(c.pos) != 0 && is_space(c.byte_at(c.pos)) { c.skip() } }
+}
+
+/// The string that the source from `from` up to `end` stands for, or nil if an escape sequence is wrong.
+priv fn Comp.unescape(mut c: Comp, from: u64, end: u64) -> Value {
+    c.buf.clear()
+    let i = from
+    while i < end {
+        let b = c.src.byte(i)
+        i += 1
+        if b != '\\' { c.buf.push_byte(b); continue }
+        if i == end { return VNIL }
+        let e = c.src.byte(i)
+        i += 1
+        match e {
+            '\r' => { c.buf.push_byte('\n'); if i < end && c.src.byte(i) == '\n' { i += 1 } }
+            'x' => {
+                if i + 2 > end { return VNIL }
+                let hi = hex_val(c.src.byte(i))
+                let lo = hex_val(c.src.byte(i + 1))
+                if hi > 15 || lo > 15 { return VNIL }
+                c.buf.push_byte((hi * 16 + lo).to_u8())
+                i += 2
+            }
+            'z' => { while i < end && is_space(c.src.byte(i)) { i += 1 } }
+            'u' => {
+                if i + 3 > end || c.src.byte(i) != '{' || c.src.byte(i + 1) == '}' { return VNIL }
+                i += 1
+                let code: u64 = 0
+                let n: u32 = 0
+                while n < 16 && i < end && c.src.byte(i) != '}' {
+                    let d = hex_val(c.src.byte(i))
+                    if d > 15 { return VNIL }
+                    // As in Luau, only the low 32 bits count.
+                    code = (code * 16 + d.to_u64()) & 0xffffffff
+                    i += 1
+                    n += 1
+                }
+                if i == end || c.src.byte(i) != '}' || code > 0x10ffff { return VNIL }
+                i += 1
+                push_utf8(mut c.buf, code.to_u32())
+            }
+            'a' => c.buf.push_byte(7), 'b' => c.buf.push_byte(8), 'f' => c.buf.push_byte(12), 'n' => c.buf.push_byte(10),
+            'r' => c.buf.push_byte(13), 't' => c.buf.push_byte(9), 'v' => c.buf.push_byte(11),
+            _ => {
+                if !is_digit(e) { c.buf.push_byte(e); continue }
+                let code = (e - '0').to_u32()
+                let n: u32 = 0
+                while n < 2 && i < end && is_digit(c.src.byte(i)) { code = code * 10 + (c.src.byte(i) - '0').to_u32(); i += 1; n += 1 }
+                if code > 255 { return VNIL }
+                c.buf.push_byte(code.to_u8())
+            }
+        }
+    }
+    Value.string(c.s.intern(c.buf))
+}
+
+/// The text of a template up to its next `{`, or to its end.
+priv fn Comp.template_part(mut c: Comp, goes_on: i64, ends: i64) -> Token {
+    let from = c.pos
+    loop {
+        let b = c.byte_at(c.pos)
+        if b == '`' { break }
+        if b == 0 || b == '\r' || b == '\n' { return tok(TK_BAD_STRING) }
+        if b == '\\' {
+            // The braces of `\u{...}` are no expression.
+            if c.byte_at(c.pos + 1) == 'u' && c.byte_at(c.pos + 2) == '{' { c.pos += 3 } else { c.skip_escape() }
+        } else if b == '{' {
+            c.braces.push(true)
+            c.pos += 1
+            if c.byte_at(c.pos) == '{' { c.pos += 1; return tok(TK_BAD_BRACES) }
+            return Token { t: goes_on, v: c.unescape(from, c.pos - 1) }
+        } else { c.pos += 1 }
+    }
+    c.pos += 1
+    Token { t: ends, v: c.unescape(from, c.pos - 1) }
+}
+
+/// A number; its value is nil if it is malformed.
+priv fn Comp.scan_number(mut c: Comp) -> Token {
+    let from = c.pos
+    c.pos += 1
+    while is_digit(c.byte_at(c.pos)) || c.byte_at(c.pos) == '.' || c.byte_at(c.pos) == '_' { c.pos += 1 }
+    if c.byte_at(c.pos) | 0x20 == 'e' {
+        c.pos += 1
+        if c.byte_at(c.pos) == '+' || c.byte_at(c.pos) == '-' { c.pos += 1 }
+    }
+    while is_name(c.byte_at(c.pos)) { c.pos += 1 }
+    c.buf.clear()
+    for i in from..c.pos { if c.src.byte(i) != '_' { c.buf.push_byte(c.src.byte(i)) } }
+    let v = luau_number(c.buf)
+    Token { t: if v.tag == INT { TK_INT } else { TK_FLT }, v }
+}
+
+/// The number that `text`, which begins with a digit or a point, is; or nil. Hexadecimal and binary ones are whole, and at most 2^64 - 1.
+@overflow(wrap)
+pub fn luau_number(text: [u8]) -> Value {
+    let kind: u8 = if text.len() > 1 && text[0] == '0' { text[1] | 0x20 } else { 0 }
+    if kind != 'x' && kind != 'b' {
+        for b in text { if b | 0x20 == 'x' { return VNIL } }
+        return str_to_num(text).rounded()
+    }
+    if text.len() == 2 { return VNIL }
+    let shift: u64 = if kind == 'x' { 4 } else { 1 }
+    let r: u64 = 0
+    let full = false
+    for b in text[2..text.len()] {
+        let d = hex_val(b).to_u64()
+        if d >= 1 << shift { return VNIL }
+        if r >> (64 - shift) != 0 { full = true }
+        r = r << shift | d
+    }
+    if full { r = 0xffffffffffffffff }
+    if r < 1 << 53 { Value.int(r.to_i64()) } else { Value.float(r.to_f64()) }
+}
+
+/// A character that is no ASCII: its number is the token's value, or nil if its bytes are wrong.
+priv fn Comp.scan_utf8(mut c: Comp) -> Token {
+    let b = c.byte_at(c.pos).to_i64()
+    let n: u64 = if b & 0xe0 == 0xc0 { 2 } else if b & 0xf0 == 0xe0 { 3 } else if b & 0xf8 == 0xf0 { 4 } else { 1 }
+    c.pos += 1
+    if n == 1 { return tok(TK_BAD_CHAR) }
+    let code = b & (0x7f >> n).to_i64()
+    for _i in 1..n {
+        let x = c.byte_at(c.pos)
+        if x & 0xc0 != 0x80 { return tok(TK_BAD_CHAR) }
+        code = code << 6 | (x & 0x3f).to_i64()
+        c.pos += 1
+    }
+    Token { t: TK_BAD_CHAR, v: Value.int(code) }
+}
+
+/// The token after the current one.
+priv fn Comp.peek(mut c: Comp) -> i64 fails { Refused } { if c.ahead.t != TK_EOS { c.ahead.t } else { c.look_ahead()? } }
+
+// Messages.
+
+priv const COMPOUND: [str; 8] = ["+=", "-=", "*=", "/=", "//=", "%=", "^=", "..="]
+
+/// Refuses the source at `line`.
+pub fn Comp.bad(mut c: Comp, line: i64, what: str) -> Refused {
+    c.line = line
+    c.lex_error(what, 0)
+}
+priv fn Comp.bad_here(mut c: Comp, what: str) -> Refused { c.bad(c.place.line, what) }
+
+/// How messages show token `t`.
+priv fn token_name(t: i64) -> str {
+    if t == TK_EOS { "<eof>" }
+    else if t >= TK_COMPOUND && t < TK_COMPOUND + 8 { "'${COMPOUND[(t - TK_COMPOUND).to_u64()]}'" }
+    else if t == TK_ATTRS { "'@['" }
+    else if t >= 256 { "'${token_text(t)}'" }
+    else { let b = std.bytes.Bytes.new(); b.push_byte('\''); b.push_byte(t.to_u8()); b.push_byte('\''); (move b).into_str_lossy() }
+}
+/// How they show the current one.
+priv fn Comp.got(c: Comp) -> str {
+    let text = std.text.from_utf8_lossy(c.src.view_range(c.place.from, c.place.to))
+    match c.t.t {
+        TK_NAME | TK_FLT | TK_INT => "'$text'",
+        TK_STRING => {
+            let n: u64 = 1
+            if c.src.byte(c.place.from) == '[' { n = 2; while c.src.byte(c.place.from + n - 1) == '=' { n += 1 } }
+            "\"${std.text.from_utf8_lossy(c.src.view_range(c.place.from + n, c.place.to - n))}\""
+        }
+        TK_TEXT | TK_TEXT_BEGIN | TK_TEXT_MID | TK_TEXT_END => text,
+        TK_ATTR => "'${c.show(c.t.v.bits.to_u32())}'",
+        TK_BAD_STRING => "malformed string",
+        TK_BAD_COMMENT => "unfinished comment",
+        TK_BAD_BRACES => "'{{', which is invalid (did you mean '\\{'?)",
+        // shortcut: Luau also names the ASCII character that some of these look like.
+        TK_BAD_CHAR => if c.t.v.is_nil() { "invalid UTF-8 sequence" } else { "Unicode character U+${hex(c.t.v.bits)}" },
+        _ => token_name(c.t.t),
+    }
+}
+priv fn hex(x0: u64) -> str {
+    let x = x0
+    let s = ""
+    loop {
+        s = "${std.text.from_utf8_lossy(b"0123456789abcdef"[x & 15..(x & 15) + 1])}$s"
+        x = x >> 4
+        if x == 0 { return s }
+    }
+}
+
+/// Steps over token `t`, which has to be here in a `what`.
+priv fn Comp.wants(mut c: Comp, t: i64, what: str) fails { Refused } {
+    if c.t.t == t { return c.next()? }
+    let when = if what == "" { "" } else { " when parsing $what" }
+    fail c.bad_here("Expected ${token_name(t)}$when, got ${c.got()}")
+}
+/// The same in the parts that Lua has too, with Lua's words for that.
+pub fn Comp.needs(mut c: Comp, t: i64, what: str) fails { Refused } {
+    if c.mode.luau { return c.wants(t, what)? }
+    if c.t.t != t { fail c.expected(t) }
+    c.next()?
+}
+pub fn Comp.here(c: Comp) -> Open { Open { t: c.t.t, line: c.place.line, col: c.place.col } }
+/// Steps over token `t`, which matches `open`.
+pub fn Comp.closes(mut c: Comp, t: i64, open: Open, hint: str) fails { Refused } {
+    if c.t.t == t { return c.next()? }
+    let at = if c.place.line == open.line { "column ${open.col}" } else { "line ${open.line}" }
+    fail c.bad_here("Expected ${token_name(t)} (to close ${token_name(open.t)} at $at), got ${c.got()}$hint")
+}
+/// The same for blocks: one that is indented otherwise than its end may be the one that is not closed.
+pub fn Comp.ends(mut c: Comp, t: i64, open: Open) fails { Refused } {
+    let s = c.suspect
+    if c.t.t != t { return c.closes(t, open, if s.t != 0 && s.line > open.line { "; did you forget to close ${token_name(s.t)} at line ${s.line}?" } else { "" })? }
+    if c.place.line != open.line && c.place.col != open.col && (s.t == 0 && open.line > 1 || s.t != 0 && s.line < open.line) { c.suspect = open }
+    c.next()?
+}
+/// The name that has to be here in a `what`.
+priv fn Comp.word(mut c: Comp, what: str) -> u32 fails { Refused } {
+    if c.t.t != TK_NAME { fail c.bad_here("Expected identifier${if what == "" { "" } else { " when parsing $what" }}, got ${c.got()}") }
+    let id = c.t.v.bits.to_u32()
+    c.next()?
+    id
+}
+priv fn Comp.is_word(c: Comp, w: [u8]) -> bool { c.t.t == TK_NAME && c.s.view(c.t.v.bits) == w }
+/// One more level of nesting. Whoever calls this puts `depth` back.
+pub fn Comp.deeper(mut c: Comp, what: str) fails { Refused } {
+    c.depth += 1
+    if c.depth > 1000 { fail c.bad_here("Exceeded allowed recursion depth; simplify your $what to make the code compile") }
+}
+
+// Statements.
+
+/// The statements of a block. After the last one there may be one `;`, as after each other.
+pub fn Comp.stats(mut c: Comp) fails { Refused } {
+    let depth = c.depth
+    while !c.block_follow(true) {
+        c.deeper("block")?
+        let last = c.stat()?
+        c.depth = depth
+        c.f.free = c.vars_top()
+        if c.t.t == 59 { c.next()? }
+        if last { break }
+    }
+}
+
+/// Reads a statement; whether it has to be the last one in its block.
+priv fn Comp.stat(mut c: Comp) -> bool fails { Refused } {
+    let open = c.here()
+    let line = open.line
+    match c.t.t {
+        TK_IF => c.if_luau()?,
+        TK_WHILE => c.while_luau()?,
+        TK_DO => { c.next()?; c.block()?; c.ends(TK_END, open)? }
+        TK_FOR => c.for_stat(line)?,
+        TK_REPEAT => c.repeat_luau()?,
+        TK_FUNCTION => c.func_luau()?,
+        TK_LOCAL => { c.next()?; c.local_luau(open, false, false)? }
+        TK_RETURN => { c.next()?; c.return_luau(line)?; return true }
+        TK_BREAK => {
+            c.next()?
+            let i = c.loop_block()
+            if i == 0 { fail c.bad(line, "break statement must be inside a loop") }
+            c.f.blocks[i - 1].looping = 2
+            c.new_goto(c.brk, line)
+            return true
+        }
+        TK_ATTR | TK_ATTRS => {
+            c.attributes()?
+            if c.t.t == TK_FUNCTION { c.func_luau()? }
+            else if c.t.t == TK_LOCAL || c.is_word(b"const") { let konst = c.t.t != TK_LOCAL; c.next()?; c.local_luau(open, konst, true)? }
+            else if c.is_word(b"export") { c.next()?; c.export_luau(open, true)? }
+            else { fail c.bad_here("Expected 'function', 'local function', 'const function', 'declare function' or a function type declaration after attribute, but got ${c.got()} instead") }
+        }
+        _ => return c.other_stat(open)?,
+    }
+    false
+}
+
+/// The number of the innermost loop's block + 1, or 0.
+priv fn Comp.loop_block(c: Comp) -> u64 {
+    let i = c.f.blocks.len()
+    while i > 0 && c.f.blocks[i - 1].looping == 0 { i -= 1 }
+    i
+}
+
+/// A call, an assignment, or what begins with a word that is a name everywhere else.
+priv fn Comp.other_stat(mut c: Comp, open: Open) -> bool fails { Refused } {
+    let v = Exp.new(V_VOID, 0)
+    if c.t.t == TK_NAME {
+        let id = c.t.v.bits.to_u32()
+        c.next()?
+        if !c.goes_on()? && c.t.t != 44 && c.t.t != 61 && c.compound_op() == B_NONE {
+            let w = c.s.view(id.to_u64())
+            if w == b"type" { c.type_alias()?; return false }
+            if w == b"const" { c.local_luau(open, true, false)?; return false }
+            if w == b"export" && c.is_word(b"type") {
+                c.next()?
+                if c.depth == 1 { c.export_type = true }
+                c.type_alias()?
+                return false
+            }
+            if w == b"export" && (c.t.t == TK_LOCAL || c.t.t == TK_FUNCTION || c.is_word(b"const")) { c.export_luau(open, false)?; return false }
+            if w != b"continue" { let _ = c.named_var(id)?; fail c.bad(open.line, NO_STATEMENT) }
+            if c.loop_block() == 0 { fail c.bad(open.line, "continue statement must be inside a loop") }
+            let to = c.s.intern(CONTINUE)
+            c.new_goto(to, open.line)
+            return true
+        }
+        v = c.named_var(id)?
+        v = c.rest(v, open.line)?
+    } else { v = c.chain()? }
+    if v.k == V_CALL { let at = v.info.to_u64(); c.f.p.code[at] = set_c(c.f.p.code[at], 1) }
+    else if c.t.t == 61 || c.t.t == 44 { c.assignment(v)? }
+    else if !c.compound(v)? { fail c.bad(open.line, NO_STATEMENT) }
+    false
+}
+priv const NO_STATEMENT: str = "Incomplete statement: expected assignment or a function call"
+
+/// What `+=` and the like do, if the current token is one.
+pub fn Comp.compound_op(c: Comp) -> u8 {
+    match c.t.t - TK_COMPOUND { 0 => ADD, 1 => SUB, 2 => MUL, 3 => DIV, 4 => IDIV, 5 => MOD, 6 => POW, 7 => B_CONCAT, _ => B_NONE }
+}
+
+/// `v`, as the target of an assignment to several: its table is looked up now.
+pub fn Comp.held(mut c: Comp, v: Exp) -> Exp fails { Refused } {
+    if v.k != V_INDEX_UP || c.f.p.ups[v.tab.to_u64()].name == c.env { return v }
+    let t = v
+    t.k = V_INDEX_STR
+    t.tab = c.f.free
+    let _ = c.abc(OP_GETUPVAL, t.tab, v.tab, 0)
+    c.reserve(1)?
+    t
+}
+
+/// Whether `if local x = f() then` or the like is here.
+priv fn Comp.binds(mut c: Comp) -> bool fails { Refused } { c.t.t == TK_LOCAL || c.is_word(b"const") && c.peek()? == TK_NAME }
+/// Reads `local x = f()`, which leaves the value in the last register; gives the variable, and the jumps to take when the value is false.
+priv fn Comp.binding_cond(mut c: Comp, what: str) -> (u32, u8, i64) fails { Refused } {
+    let kind = if c.t.t == TK_LOCAL { VAR_REG } else { VAR_CONST }
+    c.next()?
+    let name = c.binding()?
+    if c.t.t == 44 { fail c.bad_here("Expected '=' after variable name in '$what local', got ','; only a single binding is allowed") }
+    c.wants(61, "$what local declaration")?
+    let e = c.expr()?
+    c.next_reg(mut e)?
+    let r = e.info
+    c.go_if_true(mut e)?
+    c.f.free = r + 1
+    (name, kind, e.f)
+}
+/// Starts the scope of a variable that is in the last register, wherever that is.
+priv fn Comp.bind(mut c: Comp, name: u32, kind: u8) {
+    let _ = c.new_var(name, kind)
+    let at = c.vars.len() - 1
+    c.f.nact += 1
+    c.vars[at].reg = c.f.free - 1
+    // No entry for the debugger, which finds names by the number of the register: there may be others below.
+    c.vars[at].info = -1
+}
+
+priv fn Comp.if_luau(mut c: Comp) fails { Refused } {
+    let depth = c.depth
+    let escape = NO_JUMP
+    let open = c.here()
+    loop {
+        c.next()?
+        let bound = c.binds()?
+        let none: (u32, u8) = (0, 0)
+        let (name, kind, no) = if bound { c.binding_cond("if")? } else { (none.0, none.1, c.cond()?) }
+        open = c.here()
+        c.wants(TK_THEN, "if statement")?
+        if bound { c.enter_block(0); c.f.blocks[c.f.blocks.len() - 1].nact = c.f.nact; c.bind(name, kind) }
+        c.block()?
+        if bound { c.leave_block()? }
+        if c.t.t == TK_ELSE || c.t.t == TK_ELSEIF {
+            let j = c.jump()
+            escape = c.concat_jumps(escape, j)
+        }
+        c.patch_here(no)
+        if c.t.t != TK_ELSEIF { break }
+        c.deeper("elseif")?
+    }
+    if c.t.t == TK_ELSE { open = c.here(); c.next()?; c.block()? }
+    c.ends(TK_END, open)?
+    c.patch_here(escape)
+    c.depth = depth
+}
+
+priv fn Comp.while_luau(mut c: Comp) fails { Refused } {
+    c.next()?
+    let start = c.label_here()
+    let bound = c.binds()?
+    let none: (u32, u8) = (0, 0)
+    let (name, kind, exit) = if bound { c.binding_cond("while")? } else { (none.0, none.1, c.cond()?) }
+    let open = c.here()
+    c.wants(TK_DO, "while loop")?
+    c.enter_block(1)
+    if bound { c.enter_block(0); c.bind(name, kind) }
+    c.block()?
+    if bound { c.leave_block()? }
+    c.continue_here(true)
+    let back = c.jump()
+    c.patch(back, start)
+    c.ends(TK_END, open)?
+    c.leave_block()?
+    c.patch_here(exit)
+}
+
+priv fn Comp.repeat_luau(mut c: Comp) fails { Refused } {
+    let open = c.here()
+    let start = c.label_here()
+    c.enter_block(1)
+    c.enter_block(0)
+    c.next()?
+    c.stats()?
+    c.ends(TK_UNTIL, open)?
+    // The condition can't use the variables that the first `continue` jumped over.
+    let before = (c.skipped, c.missed)
+    let from: i64 = -1
+    let id = c.s.intern(CONTINUE)
+    for i in c.f.blocks[c.f.blocks.len() - 1].first_goto..c.gotos.len() {
+        if from < 0 && c.gotos[i].name == id { c.skipped = ((c.f.first_var + c.gotos[i].nact).to_u64(), c.vars.len()); from = c.gotos[i].line }
+    }
+    c.missed = 0
+    c.continue_here(false)
+    let line = c.place.line
+    let exit = c.cond()?
+    if from >= 0 && c.missed != 0 && c.late.len() == 0 {
+        c.late_line = line
+        c.late = "Local ${c.show(c.missed)} used in the repeat..until condition is undefined because continue statement on line $from jumps over it"
+    }
+    c.skipped = before.0
+    c.missed = before.1
+    exit = c.close_round(exit)
+    c.patch(exit, start)
+    c.leave_block()?
+    c.leave_block()?
+}
+
+/// The next variable's name, and its type.
+pub fn Comp.binding(mut c: Comp) -> u32 fails { Refused } {
+    let id = c.word("variable name")?
+    c.colon_type()?
+    id
+}
+priv fn Comp.colon_type(mut c: Comp) fails { Refused } { if c.t.t == 58 { c.next()?; c.type_expr()? } }
+
+/// What comes after `local` or `const`; `open` is the statement's first token.
+priv fn Comp.local_luau(mut c: Comp, open: Open, konst: bool, attributes: bool) fails { Refused } {
+    let kind = if konst { VAR_CONST } else { VAR_REG }
+    if c.t.t == TK_FUNCTION {
+        let func = c.here()
+        if func.line == open.line { func.col = open.col }
+        c.next()?
+        let at = c.f.p.locs.len()
+        let _ = c.new_var(c.word("variable name")?, kind)
+        c.activate(1)?
+        let _ = c.body_luau(false, func)?
+        c.f.p.locs[at].from = c.pc().to_u32()
+        return
+    }
+    if attributes { fail c.bad_here("Expected 'function' after local declaration with attribute, but got ${c.got()} instead") }
+    let n: i64 = 0
+    loop {
+        let _ = c.new_var(c.binding()?, kind)
+        n += 1
+        if c.t.t != 44 { break }
+        c.next()?
+    }
+    let e = Exp.new(V_VOID, 0)
+    let nexps: i64 = 0
+    if c.t.t == 61 { c.next()?; nexps = c.expr_list(mut e)? }
+    if konst && nexps != n && !e.multi() { fail c.bad(open.line, "Missing initializer in const declaration") }
+    let k: Option<Value> = if konst && n == nexps { c.const_value(e) } else { .None }
+    if k is .Some(v) {
+        let at = c.vars.len() - 1
+        c.vars[at].v = v
+        c.vars[at].kind = VAR_CTC
+        c.activate(n - 1)?
+        c.f.nact += 1
+    } else {
+        c.adjust_assign(n, nexps, mut e)?
+        c.activate(n)?
+    }
+}
+
+priv fn Comp.func_luau(mut c: Comp) fails { Refused } {
+    let open = c.here()
+    c.next()?
+    let depth = c.depth
+    let v = c.named_var(c.word("function name")?)?
+    while c.t.t == 46 { c.next()?; c.field(mut v, "field name")?; c.deeper("function name")? }
+    c.depth = depth
+    let method = c.t.t == 58
+    if method { c.next()?; c.field(mut v, "method name")? }
+    c.check_writable(v)?
+    let b = c.body_luau(method, open)?
+    c.store(v, mut b)?
+    c.fix_line(open.line)
+}
+/// Makes `v` stand for its field with the name that follows.
+priv fn Comp.field(mut c: Comp, mut v: Exp, what: str) fails { Refused } {
+    c.any_reg_up(mut v)?
+    let name = c.word(what)?
+    c.indexed(mut v, Exp.str_lit(Value.string(name)))?
+}
+
+/// The rest of a function after `function` and its name; `open` is that token.
+priv fn Comp.body_luau(mut c: Comp, method: bool, open: Open) -> Exp fails { Refused } {
+    c.open_func(open.line)
+    if c.t.t == 60 { c.type_params(false)? }
+    let paren = c.here()
+    c.wants(40, "function")?
+    if method { c.new_internal("self"); c.activate(1)? }
+    let n: i64 = 0
+    let dots = false
+    if c.t.t != 41 {
+        loop {
+            if c.t.t == TK_DOTS {
+                dots = true
+                c.next()?
+                if c.t.t == 58 { c.next()?; if c.t.t == TK_NAME && c.at_pack()? { c.type_pack()? } else { c.type_expr()? } }
+                break
+            }
+            let _ = c.new_var(c.binding()?, VAR_REG)
+            n += 1
+            if c.t.t != 44 { break }
+            c.next()?
+        }
+    }
+    c.closes(41, paren, "")?
+    if c.t.t == TK_ARROW { fail c.bad_here("Function return type annotations are written after ':' instead of '->'") }
+    if c.t.t == 58 {
+        c.next()?
+        let depth = c.depth
+        c.return_type()?
+        if c.t.t == 44 { fail c.bad_here("Expected a statement, got ','; did you forget to wrap the list of return types in parentheses?") }
+        c.depth = depth
+    }
+    c.activate(n)?
+    c.f.p.params = c.f.nact.to_u8()
+    if dots { c.new_internal("(vararg table)"); c.vars[c.vars.len() - 1].kind = VAR_VARARG; c.set_vararg(); c.activate(1)? }
+    c.reserve(c.f.nact)?
+    c.stats()?
+    c.f.p.last_line = c.place.line.to_u32()
+    c.f.p.source = c.source
+    c.ends(TK_END, open)?
+    c.closure()?
+}
+
+priv fn Comp.return_luau(mut c: Comp, line: i64) fails { Refused } {
+    let n: i64 = 0
+    let e = Exp.new(V_VOID, 0)
+    if !c.block_follow(true) && c.t.t != 59 { n = c.expr_list(mut e)? }
+    if c.outer.len() == 0 {
+        if c.exports.len() > 0 { fail c.bad(line, "Exporting values is not compatible with top-level return (export/return conflict)") }
+        c.returned = true
+    }
+    c.return_list(mut e, n)?
+}
+
+/// Reads the attributes that are here. O++ has no use for them.
+/// shortcut: what is in a table given to one is not looked at, though Luau takes only constants, and for `deprecated` only `use` and `reason`.
+priv fn Comp.attributes(mut c: Comp) fails { Refused } {
+    let seen: Vec<u32> = []
+    while c.t.t == TK_ATTR || c.t.t == TK_ATTRS {
+        if c.t.t == TK_ATTR {
+            c.attribute_name(mut seen, c.t.v.bits.to_u32(), c.place.line)?
+            c.next()?
+            continue
+        }
+        let open = c.here()
+        c.next()?
+        if c.t.t == 93 { fail c.bad(open.line, "Attribute list cannot be empty") }
+        loop {
+            let line = c.place.line
+            let id = c.word("attribute name")?
+            if c.t.t == 40 || c.t.t == 123 || c.t.t == TK_STRING {
+                let paren = c.here()
+                if c.t.t == 40 { c.next()? }
+                let n: u32 = 0
+                while c.t.t != 41 {
+                    let at = c.t.t
+                    if !c.unused_expr()? && at != 123 { fail c.bad(paren.line, "Only literals can be passed as arguments for attributes") }
+                    n += 1
+                    if at != 123 && c.s.view(id.to_u64()) == b"deprecated" { fail c.bad(paren.line, "Unknown argument type for @deprecated") }
+                    if paren.t != 40 || c.t.t != 44 { break }
+                    c.next()?
+                    if c.t.t == 41 { fail c.bad_here("Expected expression after ',' but got ')' instead") }
+                }
+                if n > 1 && c.s.view(id.to_u64()) == b"deprecated" { fail c.bad(line, "@deprecated can be parametrized only by 1 argument") }
+                if paren.t == 40 { c.closes(41, paren, "")? }
+            }
+            c.attribute_name(mut seen, id, line)?
+            if c.t.t != 44 { break }
+            c.next()?
+        }
+        c.closes(93, open, "")?
+    }
+}
+priv fn Comp.attribute_name(mut c: Comp, mut seen: Vec<u32>, id: u32, line: i64) fails { Refused } {
+    let w = c.show(id)
+    if w == "" { fail c.bad(line, "Attribute name is missing") }
+    if w != "native" && w != "checked" && w != "deprecated" && w != "noinline" { fail c.bad(line, "Invalid attribute '@$w'") }
+    if seen.contains(id) { fail c.bad(line, "Cannot duplicate attribute '@$w'") }
+    seen.push(id)
+}
+
+// Exports.
+
+/// What comes after `export`, but for types.
+priv fn Comp.export_luau(mut c: Comp, start: Open, attributes: bool) fails { Refused } {
+    let line = start.line
+    if c.outer.len() != 0 || c.depth != 1 { fail c.bad(line, "'export' may only be applied to top-level statements") }
+    if c.returned { fail c.bad(line, "Exporting values is not compatible with top-level return (export/return conflict)") }
+    if attributes && c.t.t != TK_FUNCTION { fail c.bad_here("Expected 'function' after export declaration with attribute, but got ${c.got()} instead") }
+    if c.exports.len() == 0 {
+        // The table that the module returns.
+        let _ = c.abc(OP_NEWTABLE, c.f.free, 0, 0)
+        c.reserve(1)?
+        c.new_internal(EXPORTS)
+        c.activate(1)?
+    }
+    if c.t.t == TK_FUNCTION {
+        let open = c.here()
+        if open.line == line { open.col = start.col }
+        c.next()?
+        let name = c.word("variable name")?
+        c.export_name(name, VAR_EXPORT_CONST, open.line)?
+        let b = c.body_luau(false, open)?
+        let v = c.exported(name, VAR_EXPORT)?
+        c.store(v, mut b)?
+        return
+    }
+    let konst = c.t.t != TK_LOCAL
+    if !konst && c.t.t != TK_LOCAL || konst && !c.is_word(b"const") { fail c.bad(line, "'export' must be followed by an identifier or 'function'") }
+    c.next()?
+    if c.t.t == TK_FUNCTION { fail c.bad(line, if konst { "'export' must be followed by an identifier or 'function'" } else { "'export' must be followed by an identifier or 'function'; try removing 'local'" }) }
+    let names: Vec<u32> = []
+    loop {
+        names.push(c.binding()?)
+        if c.t.t != 44 { break }
+        c.next()?
+    }
+    let n = names.len().to_i64()
+    let e = Exp.new(V_VOID, 0)
+    let nexps: i64 = 0
+    if c.t.t == 61 { c.next()?; nexps = c.expr_list(mut e)? }
+    if konst && nexps != n && !e.multi() { fail c.bad(line, "Missing initializer in const declaration") }
+    c.adjust_assign(n, nexps, mut e)?
+    let base = c.f.free - n
+    for i in 0..names.len() {
+        c.export_name(names[i], if konst { VAR_EXPORT_CONST } else { VAR_EXPORT }, line)?
+        let v = c.exported(names[i], VAR_EXPORT)?
+        let from = Exp.new(V_REG, base + i.to_i64())
+        c.store(v, mut from)?
+    }
+}
+priv const EXPORTS: str = "(exports)"
+priv fn Comp.export_name(mut c: Comp, name: u32, kind: u8, line: i64) fails { Refused } {
+    if c.exports.contains(name) { fail c.bad(line, "Duplicate exported identifier '${c.show(name)}'") }
+    c.exports.push(name)
+    let _ = c.new_var(name, kind)
+    c.f.nact += 1
+}
+/// The field of the exports' table that is variable `name`.
+pub fn Comp.exported(mut c: Comp, name: u32, kind: u8) -> Exp fails { Refused } {
+    let var = Exp.new(V_GLOBAL, -1)
+    let table = c.s.intern(EXPORTS)
+    c.find_name(c.outer.len(), table, mut var, true)?
+    c.any_reg_up(mut var)?
+    c.indexed(mut var, Exp.str_lit(Value.string(name)))?
+    var.ro = kind == VAR_EXPORT_CONST
+    var
+}
+pub fn Comp.end_chunk(mut c: Comp) fails { Refused } {
+    if c.t.t != TK_EOS { fail c.bad_here("Expected <eof>, got ${c.got()}") }
+    if c.late.len() > 0 { fail c.bad(c.late_line, c.late) }
+    if c.exports.len() == 0 && (!c.export_type || c.returned) { return }
+    let e = Exp.new(V_GLOBAL, -1)
+    if c.exports.len() > 0 { c.find_name(0, c.s.intern(EXPORTS), mut e, true)? } else {
+        e = Exp.new(V_REG, c.f.free)
+        let _ = c.abc(OP_NEWTABLE, e.info, 0, 0)
+        c.reserve(1)?
+    }
+    let r = c.any_reg(mut e)?
+    c.ret(r, 1)
+}
+
+// Expressions.
+
+/// An operand, which may have a type: that leaves one value of a call.
+pub fn Comp.asserted(mut c: Comp) -> Exp fails { Refused } {
+    let v = c.simple_luau()?
+    if c.t.t != TK_DBCOLON { return v }
+    c.next()?
+    c.set_one(mut v)
+    c.type_expr()?
+    v
+}
+
+priv fn Comp.simple_luau(mut c: Comp) -> Exp fails { Refused } {
+    let line = c.place.line
+    let e = match c.t.t {
+        TK_ATTR | TK_ATTRS => {
+            c.attributes()?
+            if c.t.t != TK_FUNCTION { fail c.bad(line, "Expected 'function' declaration after attribute, but got ${c.got()} instead") }
+            return c.simple_luau()?
+        }
+        TK_FLT | TK_INT => {
+            if c.t.v.is_nil() { fail c.bad(line, "Malformed number") }
+            Exp.num_lit(c.t.v)
+        }
+        TK_STRING | TK_TEXT => return c.text_lit()?,
+        TK_TEXT_BEGIN => return c.template()?,
+        TK_BAD_STRING => fail c.bad(line, "Malformed string; did you forget to finish it?"),
+        TK_BAD_BRACES => fail c.bad(line, "Double braces are not permitted within interpolated strings; did you mean '\\{'?"),
+        TK_NIL => Exp.new(V_NIL, 0),
+        TK_TRUE => Exp.new(V_TRUE, 0),
+        TK_FALSE => Exp.new(V_FALSE, 0),
+        TK_DOTS => {
+            if c.f.p.flags & F_VARARG == 0 { fail c.bad(line, "Cannot use '...' outside of a vararg function") }
+            Exp.new(V_VARARG, c.abc(OP_VARARG, 0, c.f.p.params.to_i64(), 1))
+        }
+        123 => return c.constructor()?,
+        TK_FUNCTION => { let open = c.here(); c.next()?; return c.body_luau(false, open)? }
+        TK_IF => return c.if_expr()?,
+        _ => return c.chain()?,
+    }
+    c.next()?
+    e
+}
+
+/// The string that is here.
+pub fn Comp.text_lit(mut c: Comp) -> Exp fails { Refused } {
+    if c.t.v.is_nil() { fail c.bad_here("String literal contains malformed escape sequence") }
+    let e = Exp.str_lit(c.t.v)
+    c.next()?
+    e
+}
+
+/// Whether the current token goes on with an expression that a name began.
+priv fn Comp.goes_on(mut c: Comp) -> bool fails { Refused } {
+    match c.t.t { 46 | 91 | 58 | 40 | 123 | TK_STRING => true, 60 => c.peek()? == 60, _ => false }
+}
+/// A name or something in parentheses, with the fields and calls after it.
+pub fn Comp.chain(mut c: Comp) -> Exp fails { Refused } {
+    let open = c.here()
+    if open.t != 40 { let v = c.named_var(c.word("expression")?)?; return c.rest(v, open.line)? }
+    c.next()?
+    let v = c.expr()?
+    c.closes(41, open, if c.t.t == 61 { "; did you mean to use '{' when defining a table?" } else { "" })?
+    c.discharge_vars(mut v)
+    c.rest(v, open.line)?
+}
+/// `line` is where it began.
+priv fn Comp.rest(mut c: Comp, v0: Exp, line: i64) -> Exp fails { Refused } {
+    let v = v0
+    let depth = c.depth
+    while c.goes_on()? {
+        match c.t.t {
+            46 => { c.next()?; c.field(mut v, "")? }
+            91 => {
+                c.any_reg_up(mut v)?
+                let key = c.bracket()?
+                c.indexed(mut v, key)?
+            }
+            58 => {
+                c.next()?
+                let id = c.word("method name")?
+                let at = c.last_line
+                let key = Exp.str_lit(Value.string(id))
+                c.code_self(mut v, mut key)?
+                if c.t.t == 60 && c.peek()? == 60 { c.instantiate()? }
+                c.same_line(at)?
+                if c.t.t != 40 && c.t.t != 123 && c.t.t != TK_STRING {
+                    fail c.bad(line, if c.place.line != c.last_line { "Expected function call arguments after '('" } else { "Expected '(', '{' or <string> when parsing function call, got ${c.got()}" })
+                }
+                c.call_args(mut v)?
+            }
+            60 => { c.instantiate()?; c.discharge_vars(mut v) }
+            _ => { let at = c.last_line; c.same_line(at)?; c.next_reg(mut v)?; c.call_args(mut v)? }
+        }
+        c.deeper("expression")?
+    }
+    c.depth = depth
+    v
+}
+/// Refuses arguments that begin in another line than `line`.
+priv fn Comp.same_line(mut c: Comp, line: i64) fails { Refused } {
+    if c.t.t == 40 && c.place.line != line { fail c.bad_here("Ambiguous syntax: this looks like an argument list for a function call, but could also be a start of new statement; use ';' to separate statements") }
+}
+/// Refuses an operator of other languages.
+pub fn Comp.confused(mut c: Comp, limit: u8) fails { Refused } {
+    let t = c.t.t
+    if t != 38 && t != 124 && t != 33 { return }
+    let line = c.place.line
+    let end = c.place.to
+    let next = c.peek()?
+    if c.mark.from != end { return }
+    if t == 38 && next == 38 && limit < 2 { fail c.bad(line, "Unexpected '&&'; did you mean 'and'?") }
+    if t == 124 && next == 124 && limit < 1 { fail c.bad(line, "Unexpected '||'; did you mean 'or'?") }
+    if t == 33 && next == 61 && limit < 3 { fail c.bad(line, "Unexpected '!='; did you mean '~='?") }
+}
+
+/// `if a then b else c` as a value. The parts all end in the same register.
+priv fn Comp.if_expr(mut c: Comp) -> Exp fails { Refused } {
+    let r = c.f.free
+    c.next()?
+    let no = NO_JUMP
+    if c.binds()? {
+        let (name, kind, jumps) = c.binding_cond("if")?
+        no = jumps
+        c.wants(TK_THEN, "if then else expression")?
+        // Variables that are being declared come after this one.
+        let later: Vec<Var> = []
+        let first = (c.f.first_var + c.f.nact).to_u64()
+        for i in first..c.vars.len() { later.push(c.vars[i]) }
+        c.vars.truncate(first)
+        c.enter_block(0)
+        c.bind(name, kind)
+        let v = c.expr()?
+        c.next_reg(mut v)?
+        let from = v.info
+        // Some of what is below are not variables: only what inner functions took has to be closed.
+        c.leave_block()?
+        for v in later { c.vars.push(v) }
+        let _ = c.abc(OP_MOVE, r, from, 0)
+        c.f.free = r + 1
+    } else {
+        no = c.cond()?
+        c.wants(TK_THEN, "if then else expression")?
+        let v = c.expr()?
+        c.next_reg(mut v)?
+    }
+    let done = c.jump()
+    c.patch_here(no)
+    c.f.free = r
+    let depth = c.depth
+    let v = if c.t.t == TK_ELSEIF { c.deeper("expression")?; c.if_expr()? } else { c.wants(TK_ELSE, "if then else expression")?; c.expr()? }
+    c.depth = depth
+    c.next_reg(mut v)?
+    c.patch_here(done)
+    v
+}
+
+/// A template with expressions: all of them are evaluated first, and then `tostring` makes them strings.
+priv fn Comp.template(mut c: Comp) -> Exp fails { Refused } {
+    let line = c.place.line
+    let base = c.f.free
+    let values: Vec<i64> = []
+    loop {
+        let t = c.t
+        let at = c.place.line
+        if t.v.is_nil() { fail c.bad(line, "Interpolated string literal contains malformed escape sequence") }
+        if c.s.len(t.v.bits) > 0 { let e = Exp.str_lit(t.v); c.next_reg(mut e)? }
+        c.next()?
+        if t.t == TK_TEXT_END || t.t == TK_TEXT { break }
+        match c.t.t {
+            TK_TEXT_MID | TK_TEXT_END => fail c.bad(at, "Malformed interpolated string, expected expression inside '{}'"),
+            TK_BAD_STRING => fail c.bad(at, "Malformed interpolated string; did you forget to add a '`'?"),
+            _ => (),
+        }
+        let e = c.expr()?
+        c.next_reg(mut e)?
+        values.push(e.info)
+        match c.t.t {
+            TK_TEXT_BEGIN | TK_TEXT_MID | TK_TEXT_END => (),
+            TK_BAD_BRACES => fail c.bad(at, "Double braces are not permitted within interpolated strings; did you mean '\\{'?"),
+            TK_BAD_STRING | TK_EOS => {
+                let n = c.braces.len()
+                if n > 0 && !c.braces[n - 1] { fail c.bad_here("Expected '}', got ${c.got()}") }
+                fail c.bad(c.last_line, if n > 0 { "Malformed interpolated string; did you forget to add a '}'?" } else { "Malformed interpolated string; did you forget to add a '`'?" })
+            }
+            _ => fail c.bad(at, "Malformed interpolated string, got ${c.got()}"),
+        }
+    }
+    let r = c.f.free
+    c.check_regs(2)?
+    for v in values {
+        let k = c.add_k(Value.obj(NAT, N_TOSTRING))
+        let _ = c.emit(mkx(OP_LOADK, r, k))
+        let _ = c.abc(OP_MOVE, r + 1, v, 0)
+        let _ = c.abc(OP_CALL, r, 2, 2)
+        c.fix_line(line)
+        let _ = c.abc(OP_MOVE, v, r, 0)
+    }
+    if r - base > 1 { let _ = c.abc(OP_CONCAT, base, r - base, 0); c.fix_line(line) }
+    // Nothing may be added to this: another `..` is one of its own.
+    let _ = c.label_here()
+    c.f.free = base + 1
+    Exp.new(V_REG, base)
+}
+
+// Types. They are read as Luau reads them, and leave nothing.
+
+/// Reads an expression that is never evaluated; whether it is a constant.
+priv fn Comp.unused_expr(mut c: Comp) -> bool fails { Refused } {
+    let dots = c.f.p.flags & F_VARARG
+    let before = c.quiet
+    c.open_func(c.place.line)
+    c.f.p.flags |= dots
+    if before == NO_LEVEL { c.quiet = c.outer.len() - 1 }
+    let e = c.expr()?
+    let plain = e.plain()
+    c.next_reg(mut e)?
+    c.quiet = before
+    let _ = c.close_func()?
+    plain
+}
+/// Called for each variable `n` that is found, `level` functions in.
+pub fn Comp.look_at(mut c: Comp, level: u64, n: u32, var: Exp) fails { Refused } {
+    if level < c.type_level && n != c.env { fail c.bad(c.last_line, "Type function cannot reference outer local '${c.show(n)}'") }
+    if c.skipped.1 == 0 || c.missed != 0 || n == c.env { return }
+    let first = if level == c.outer.len() { c.f.first_var } else { c.outer[level].first_var }
+    let at = (if var.k == V_CONST || var.k == V_GLOBAL { var.info } else { first + var.info }).to_u64()
+    if at >= c.skipped.0 && at < c.skipped.1 { c.missed = n }
+}
+
+/// What comes after `type`.
+priv fn Comp.type_alias(mut c: Comp) fails { Refused } {
+    if c.t.t == TK_FUNCTION {
+        // Its body is for the type checker. It can't see the variables around it.
+        let open = c.here()
+        c.next()?
+        let _ = c.word("type function name")?
+        let before = c.type_level
+        c.open_func(open.line)
+        c.type_level = c.outer.len()
+        let _ = c.body_luau(false, open)?
+        c.type_level = before
+        let _ = c.close_func()?
+        return
+    }
+    let _ = c.word("type name")?
+    if c.t.t == 60 { c.type_params(true)? }
+    c.wants(61, "type alias")?
+    c.type_expr()?
+}
+
+/// `<T, U = number, V...>`: the parameters of a function or, with `defaults`, of a type.
+priv fn Comp.type_params(mut c: Comp, defaults: bool) fails { Refused } {
+    let open = c.here()
+    c.next()?
+    let packs = false
+    let had_default = false
+    loop {
+        let _ = c.word("")?
+        if c.t.t == TK_DOTS || packs {
+            packs = true
+            if c.t.t != TK_DOTS { fail c.bad_here("Generic types come before generic type packs") }
+            c.next()?
+            if defaults && c.t.t == 61 {
+                had_default = true
+                c.next()?
+                let line = c.place.line
+                if c.at_pack()? { c.type_pack()? } else {
+                    let depth = c.depth
+                    if !c.simple_type(true)? { fail c.bad(line, "Expected type pack after '=', got type") }
+                    c.depth = depth
+                }
+            } else if had_default { fail c.bad_here("Expected default type pack after type pack name") }
+        } else if defaults && c.t.t == 61 {
+            had_default = true
+            c.next()?
+            c.type_expr()?
+        } else if had_default { fail c.bad_here("Expected default type after type name") }
+        if c.t.t != 44 { break }
+        c.next()?
+        if c.t.t == 62 { fail c.bad_here("Expected type after ',' but got '>' instead") }
+    }
+    c.closes(62, open, "")?
+}
+/// `<number, ...string>` after a type's name.
+priv fn Comp.type_args(mut c: Comp) fails { Refused } {
+    let open = c.here()
+    c.next()?
+    let first = true
+    loop {
+        if first && c.t.t == 62 { break }
+        first = false
+        if c.at_pack()? { c.type_pack()? }
+        else if c.t.t == 40 {
+            let line = c.place.line
+            if !c.simple_type(true)? { c.type_suffix(true, line)? }
+        } else { c.type_expr()? }
+        if c.t.t != 44 { break }
+        c.next()?
+    }
+    c.closes(62, open, "")?
+}
+/// `<<number>>` after a function.
+priv fn Comp.instantiate(mut c: Comp) fails { Refused } {
+    let open = c.here()
+    c.next()?
+    c.type_args()?
+    c.closes(62, open, "")?
+}
+
+priv fn Comp.at_pack(mut c: Comp) -> bool fails { Refused } { c.t.t == TK_DOTS || c.t.t == TK_NAME && c.peek()? == TK_DOTS }
+/// `...number` or `T...`.
+priv fn Comp.type_pack(mut c: Comp) fails { Refused } {
+    if c.t.t == TK_DOTS { c.next()?; c.type_expr()? } else { c.next()?; c.next()? }
+}
+
+pub fn Comp.type_expr(mut c: Comp) fails { Refused } {
+    let depth = c.depth
+    let line = c.place.line
+    let first = c.t.t != 124 && c.t.t != 38
+    if first { let _ = c.simple_type(false)?; c.depth = depth }
+    c.type_suffix(first, line)?
+    c.depth = depth
+}
+/// What follows a type that began in `line`: `?`, `| T` and `& T`.
+priv fn Comp.type_suffix(mut c: Comp, first: bool, line: i64) fails { Refused } {
+    c.deeper("type annotation")?
+    let n: u64 = if first { 1 } else { 0 }
+    let either = false
+    let both = false
+    loop {
+        match c.t.t {
+            124 | 38 => {
+                if c.t.t == 124 { either = true } else { both = true }
+                c.next()?
+                let depth = c.depth
+                let at = c.place.line
+                let _ = c.simple_type(false)?
+                c.depth = depth
+                n += 1
+                if n > 1000 { fail c.bad(at, "Exceeded allowed type length; simplify your type annotation to make the code compile") }
+            }
+            63 => { either = true; c.next()? }
+            TK_DOTS => fail c.bad_here("Unexpected '...' after type annotation"),
+            _ => break,
+        }
+    }
+    if either && both { fail c.bad(line, "Mixing union and intersection types is not allowed; consider wrapping in parentheses.") }
+}
+
+/// Reads a type without what may follow it. With `packs` it may be a list such as `(number, string)`: whether it is one.
+priv fn Comp.simple_type(mut c: Comp, packs: bool) -> bool fails { Refused } {
+    c.deeper("type annotation")?
+    match c.t.t {
+        TK_ATTR | TK_ATTRS => fail c.bad_here("attributes are not allowed in declaration context"),
+        TK_NIL | TK_TRUE | TK_FALSE => c.next()?,
+        TK_STRING => { let _ = c.text_lit()? }
+        TK_TEXT | TK_TEXT_BEGIN => {
+            let line = c.place.line
+            let _ = c.unused_expr()?
+            fail c.bad(line, "Interpolated string literals cannot be used as types")
+        }
+        TK_BAD_STRING => fail c.bad_here("Malformed string; did you forget to finish it?"),
+        TK_NAME => {
+            let of = c.is_word(b"typeof")
+            c.next()?
+            if c.t.t == 46 { c.next()?; let _ = c.word("field name")? }
+            else if c.t.t == TK_DOTS { fail c.bad_here("Unexpected '...' after type name; type pack is not allowed in this context") }
+            else if of {
+                let open = c.here()
+                c.wants(40, "typeof type")?
+                let _ = c.unused_expr()?
+                c.closes(41, open, "")?
+                return false
+            }
+            if c.t.t == 60 { c.type_args()? }
+        }
+        123 => c.table_type()?,
+        40 | 60 => return c.func_type(packs)?,
+        TK_FUNCTION => fail c.bad_here("Using 'function' as a type annotation is not supported, consider replacing with a function type annotation e.g. '(...any) -> ...any'"),
+        _ => fail c.bad(c.last_line, "Expected type, got ${c.got()}"),
+    }
+    false
+}
+
+/// `{number}`, `{ x: number, [string]: any }`.
+priv fn Comp.table_type(mut c: Comp) fails { Refused } {
+    c.deeper("type annotation")?
+    let open = c.here()
+    c.next()?
+    let any = false
+    let indexer = false
+    while c.t.t != 125 {
+        if (c.is_word(b"read") || c.is_word(b"write")) && c.peek()? != 58 { c.next()? }
+        let bracket = c.here()
+        let second = false
+        if c.t.t == 91 {
+            c.next()?
+            if c.t.t == TK_STRING && c.peek()? == 93 {
+                let zero = !c.t.v.is_nil() && std.bytes.find_byte_opt(c.s.view(c.t.v.bits), 0) is .Some(_)
+                if c.t.v.is_nil() || zero { fail c.bad(bracket.line, "String literal contains malformed escape sequence or \\0") }
+                c.next()?
+                any = true
+            } else {
+                second = indexer
+                indexer = true
+                c.type_expr()?
+            }
+            c.closes(93, bracket, "")?
+        } else {
+            if !any && !indexer && !(c.t.t == TK_NAME && c.peek()? == 58) { c.type_expr()?; break }
+            let _ = c.word("table field")?
+            any = true
+        }
+        c.wants(58, "table field")?
+        c.type_expr()?
+        if second { fail c.bad(bracket.line, "Cannot have more than one table indexer") }
+        if c.t.t != 44 && c.t.t != 59 { break }
+        c.next()?
+    }
+    c.closes(125, open, "")?
+}
+
+/// Types in parentheses: how many, whether some have names, whether a pack ends them.
+priv fn Comp.type_list(mut c: Comp) -> (u32, bool, bool) fails { Refused } {
+    let n: u32 = 0
+    let named = false
+    if c.t.t == 41 { return (0, false, false) }
+    loop {
+        if c.at_pack()? { c.type_pack()?; return (n, named, true) }
+        if c.t.t == TK_NAME && c.peek()? == 58 { named = true; c.next()?; c.next()? }
+        c.type_expr()?
+        n += 1
+        if c.t.t != 44 { return (n, named, false) }
+        c.next()?
+        if c.t.t == 41 { fail c.bad_here("Expected type after ',' but got ')' instead") }
+    }
+}
+/// `(number) -> string`, or a type in parentheses.
+priv fn Comp.func_type(mut c: Comp, packs: bool) -> bool fails { Refused } {
+    c.deeper("type annotation")?
+    let generic = c.t.t == 60
+    let line = c.place.line
+    if generic { c.type_params(false)? }
+    let open = c.here()
+    c.wants(40, "function parameters")?
+    let (n, named, pack) = c.type_list()?
+    c.closes(41, open, "")?
+    if c.t.t != TK_ARROW && c.t.t != 58 && !generic && !named {
+        let one = n == 1 && !pack
+        if packs && !(one && (c.t.t == 63 || c.t.t == 124 || c.t.t == 38)) { return true }
+        if one { return false }
+    }
+    c.func_result(line, !generic && n == 0)?
+    false
+}
+priv fn Comp.func_result(mut c: Comp, line: i64, empty: bool) fails { Refused } {
+    c.deeper("type annotation")?
+    if c.t.t == 58 { fail c.bad_here("Return types in function type annotations are written after '->' instead of ':'") }
+    if c.t.t != TK_ARROW && empty { fail c.bad(line, "Expected '->' after '()' when parsing function type; did you mean 'nil'?") }
+    c.wants(TK_ARROW, "function type")?
+    c.return_type()?
+}
+/// What a function returns: a type, a pack or a list.
+priv fn Comp.return_type(mut c: Comp) fails { Refused } {
+    c.deeper("type annotation")?
+    if c.t.t != 40 { if c.at_pack()? { c.type_pack()? } else { c.type_expr()? }; return }
+    let open = c.here()
+    c.next()?
+    let (n, named, _) = c.type_list()?
+    c.closes(41, open, "")?
+    if c.t.t == TK_ARROW || named { c.func_result(open.line, n == 0)? } else if n == 1 { c.type_suffix(true, open.line)? }
+}
