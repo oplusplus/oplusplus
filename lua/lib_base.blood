@@ -94,7 +94,7 @@ fn Vm.finish_load(mut vm: Vm, a: Args, move src: std.bytes.Bytes, name: [u8], mo
         binary = std.bytes.find_byte_opt(vm.bytes(mode), 'b') is .Some(_)
         if !text && !binary { fail vm.throw_str("attempt to load a text chunk (mode is '${vm.text(mode.bits.to_u32())}')") }
     }
-    let f = vm.load(move src, name, text, binary)?
+    let f = vm.load(move src, name, text, binary, true)?
     vm.with_env(f, env)
     vm.ret(a, f)
 }
@@ -206,7 +206,7 @@ fn Vm.b_dofile(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     let stdin = vm.arg(a, 1).none_or_nil()
     let path = if stdin { "stdin" } else { let p = vm.need_str(a, 1)?; vm.text(p.bits.to_u32()) }
     let src = vm.read_chunk(path, stdin)?
-    let f = vm.load(move src, if stdin { "=stdin" } else { "@$path" }, true, true)?
+    let f = vm.load(move src, if stdin { "=stdin" } else { "@$path" }, true, true, true)?
     vm.stand_in(K_PASS)
     vm.put(a.base, f)
     vm.precall(a.base, 0, -1, C_PASS, 0, 0)?
@@ -801,7 +801,7 @@ fn Vm.p_lua_file(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     match search_path(mod, vm.text(path.bits.to_u32()), ".", "/") {
         .Err(e) => vm.ret_str(a, e),
         .Ok(file) => {
-            let f = try { let src = vm.read_chunk(file, false)?; vm.load(move src, "@$file", true, true)? } catch { Throw { .. } => {
+            let f = try { let src = vm.read_chunk(file, false)?; vm.load(move src, "@$file", true, true, true)? } catch { Throw { .. } => {
                 let why = vm.text(vm.err.bits.to_u32())
                 fail vm.error("error loading module '$mod' from file '$file':\n\t$why")
             } }

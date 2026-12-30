@@ -51,8 +51,10 @@ for b in "out/opp" "out/opp -joff" "out/opp-eager"; do TZ=$z timeout 60 $b tests
 # A link's name counts for the options too, and what `require` gives may be nothing.
 "$W/luajit" -O3 -jon -e 'assert(jit)' && out/opp -e 'function require() end' -l x -e 'assert(x == nil)' || { echo "FAIL options"; bad=1; }
 # The interpreter alone says what is right: lists that end in nil have another length in LuaJIT.
-for t in returns objects lookups heads order far layouts edges area funcs newlist crowded counts types swapped; do for m in "" --lua51 --luajit; do out/opp $m -joff tests/$t.lua > "$W/want" 2>&1 || bad=1
+for t in returns objects lookups heads chains bounds idx2 idx3 wrapup appends tighten order far layouts edges area funcs newlist crowded counts types swapped; do for m in "" --lua51 --luajit; do out/opp $m -joff tests/$t.lua > "$W/want" 2>&1 || bad=1
 for b in out/opp out/opp-eager; do timeout 60 $b $m tests/$t.lua 2>&1 | cmp - "$W/want" && echo "$t are as in the interpreter" || { echo "FAIL $t.lua $m with $b"; bad=1; }; done; done; done
+for t in chains bounds idx2 idx3 wrapup appends tighten; do out/opp --luau -joff tests/$t.lua > "$W/want" 2>&1 || bad=1
+for b in out/opp out/opp-eager; do timeout 60 $b --luau tests/$t.lua 2>&1 | cmp - "$W/want" && echo "$t are as in the interpreter with --luau" || { echo "FAIL $t.lua --luau with $b"; bad=1; }; done; done
 "$W/ref/lua" tests/numbers.lua > "$W/want" 2>&1 || bad=1
 for b in out/opp out/opp-eager; do timeout 60 $b tests/numbers.lua 2>&1 | cmp - "$W/want" && echo "numbers are as in C Lua" || { echo "FAIL numbers.lua with $b"; bad=1; }; done
 "$W/ref/lua" tests/text.lua > "$W/want" 2>&1 || bad=1

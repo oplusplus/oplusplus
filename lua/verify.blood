@@ -109,7 +109,7 @@ pub fn sound(b: Body, all: [Body]) -> bool {
     let end = i_op(b.code[n - 1])
     if end != OP_RETURN && end != OP_RETURN0 && end != OP_RETURN1 && end != OP_JMP { return false }
     // The innermost loop around each instruction, by where it is prepared; `n` for none.
-    let inside: Vec<u64> = []
+    let inside = Vec.with_capacity<u64>(n)
     let open: Vec<(u64, u64)> = []
     // The earliest place that each instruction is jumped to from, from 1: 0 for a jump back, `n` + 1 for none.
     let joins = Vec.filled<u64>(n, n + 1)
@@ -120,9 +120,9 @@ pub fn sound(b: Body, all: [Body]) -> bool {
         joins[t] = std.num.min(joins[t], if t > pc { pc + 1 } else { 0 })
     }
     // Where the table in each register was made, from 1, if it is surely still there; 0 if not. `OP_SETLIST` counts on it.
-    let made = Vec.filled<u64>(256, 0)
+    let made: [u64; 256] = [0; 256]
     // And how many list entries it has.
-    let filled = Vec.filled<u64>(256, 0)
+    let filled: [u64; 256] = [0; 256]
     for pc in 0..n {
         let i = b.code[pc]
         let op = i_op(i)

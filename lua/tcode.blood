@@ -13,7 +13,7 @@ priv const KEEP: u64 = 36
 /// `kept` is the value whose copy is in xmm15 all through the loop, or 0. `cold` has divisions that need `floor_div`: where from, where to, by what, whether for the rest, the registers, and the way out for what is not exact as a float. `ways` has the label of each in `outs`,
 /// twice for each snapshot, and `goes` which values are others in the next round. `given` has the registers from `Vm.given`,
 /// `near` is from `Trace.near` and `soon` from `Trace.soon`. `saved` has the value that each register's place in memory has since the last call of a C function, 0 if none. `whole_ones` has loads that find a whole number: where from, where to, which, and its register.
-struct Out { j: Asm, ir: Vec<Ins>, at: Vec<u8>, last: Vec<u32>, full: Vec<bool>, outs: Vec<(u32, u32)>, cold: Vec<(u32, u32, u64, bool, u8, u8, u32)>, pool: Vec<(u32, u64)>, whole: Vec<(u32, u64, u64)>, kept: u64, packed: bool, ways: Vec<u32>, goes: Vec<bool>, given: Vec<u8>, near: Vec<bool>, soon: Vec<u32>, saved: [u32; 32], modulo: u64, loose: bool, newer: bool, whole_ones: Vec<(u32, u32, u64, u8)> }
+struct Out { j: Asm, ir: Vec<Ins>, at: Vec<u8>, last: Vec<u32>, full: Vec<bool>, outs: Vec<(u32, u32)>, cold: Vec<(u32, u32, u64, bool, u8, u8, u32)>, pool: Vec<(u32, u64)>, whole: Vec<(u32, u64, u64)>, kept: u64, packed: bool, ways: Vec<u32>, goes: Vec<bool>, given: Vec<u8>, near: Vec<bool>, soon: Vec<u32>, saved: [u32; 32], modulo: u64, loose: bool, newer: bool, whole_ones: Vec<(u32, u32, u64, u8)>, b_tab: [u32; 16], b_max: [u64; 16], b_len: u32, push_ok: bool, push_tab: u32, push_base: u32, push_c: i64, cap_left: u32, ix: u64 }
 
 /// Where a value with place `p` is in memory: the last of them are at the end of `area`.
 fn in_area(p: u8) -> u64 { if p < 96 { p.to_u64() } else { p.to_u64() + 376 } }
@@ -52,6 +52,7 @@ priv fn Trace.soon(t: Trace, at: Vec<u8>) -> Vec<u32> {
     let n = t.ir.len()
     let soon = Vec.filled<u32>(n, ~0)
     let read: u32 = ~0
+    let held: Vec<u32> = []
     for back in 1..n {
         let i = n - back
         let x = t.ir[i]
@@ -59,7 +60,8 @@ priv fn Trace.soon(t: Trace, at: Vec<u8>) -> Vec<u32> {
         if x.op == IR_LOOP { read = ~0 }
         for r in t.reads(x) { if at[r] < 32 { read |= 1u32 << at[r].to_u32() } }
         if x.snap == NONE { continue }
-        for r in t.held(x.snap) {
+        t.held_into(x.snap, mut held)
+        for r in held {
             let op = t.ir[r].op
             if unmade(op) { read = ~0 }
             if at[r] < 32 { read |= 1u32 << at[r].to_u32() }
@@ -81,6 +83,7 @@ priv fn Trace.lives(mut t: Trace, mut last: Vec<u32>, mut full: Vec<bool>) -> st
     let n = t.ir.len()
     let end = n.to_u32()
     for _i in 0..n { last.push(0) }
+    let held: Vec<u32> = []
     for back in 1..n {
         let i = n - back
         let x = t.ir[i]
@@ -102,7 +105,10 @@ priv fn Trace.lives(mut t: Trace, mut last: Vec<u32>, mut full: Vec<bool>) -> st
         }
         if (x.op == IR_STORE || x.op == IR_SETUP) && t.ir[x.b].op == IR_NEW { t.needs(x.b); return "a table is needed" }
         if x.op == IR_PHI && (t.ir[x.a].op == IR_NEW) != (t.ir[x.b].op == IR_NEW) { t.needs(if t.ir[x.a].op == IR_NEW { x.a } else { x.b }); return "a table is needed" }
-        if x.snap != NONE { for r in t.held(x.snap) { full[r] = true; if last[r] < at { last[r] = at } } }
+        if x.snap != NONE {
+            t.held_into(x.snap, mut held)
+            for r in held { full[r] = true; if last[r] < at { last[r] = at } }
+        }
     }
     // What a table that was not made would hold is needed as long as the table is.
     for i in 1..n {
@@ -127,17 +133,21 @@ priv fn Trace.lives(mut t: Trace, mut last: Vec<u32>, mut full: Vec<bool>) -> st
 
 fn Trace.places(t: Trace, last: Vec<u32>, given: Vec<u8>) -> Option<Vec<u8>> {
     let at: Vec<u8> = Vec.filled<u8>(t.ir.len(), 0)
-    let taken: Vec<bool> = Vec.filled<bool>(SPILL.to_u64() + SPILLS, false)
+    let taken: [bool; 252] = [false; 252]
     let n = t.ir.len()
     // For each value that becomes another one: which, and where it is really read last.
     let next: Vec<u32> = Vec.filled<u32>(n, 0)
     let read: Vec<u32> = Vec.filled<u32>(n, 0)
     let goes: Vec<bool> = Vec.filled<bool>(n, false)
+    let held: Vec<u32> = []
     for i in 1..n {
         let x = t.ir[i]
         if x.op == IR_PHI { if next[x.b] == 0 { next[x.b] = x.a }; goes[x.b] = true; continue }
         for r in t.reads(x) { if r != 0 { read[r] = i.to_u32() } }
-        if x.snap != NONE { for r in t.held(x.snap) { read[r] = i.to_u32() } }
+        if x.snap != NONE {
+            t.held_into(x.snap, mut held)
+            for r in held { read[r] = i.to_u32() }
+        }
     }
     // A way out that makes a table or a string reads what is in it.
     for back in 1..n {
@@ -164,7 +174,7 @@ fn Trace.places(t: Trace, last: Vec<u32>, given: Vec<u8>) -> Option<Vec<u8>> {
     let calls: Vec<u64> = []
     for i in 1..n { if runs_c(t.ir[i].op) { calls.push(i) } }
     // The value in each place, 0 if there are two.
-    let who: Vec<u32> = Vec.filled<u32>(SPILL.to_u64() + SPILLS, 0)
+    let who: [u32; 252] = [0; 252]
     let deep = SPILL.to_u64()
     for i in 1..n {
         let x = t.ir[i]
@@ -225,7 +235,10 @@ fn Trace.places(t: Trace, last: Vec<u32>, given: Vec<u8>) -> Option<Vec<u8>> {
         // Operands are free only after the result has its place, so the two are never the same.
         let rs = t.reads(x)
         for r in [if early { 0u32 } else { rs[0] }, rs[1], rs[2], rs[3]] { if r != 0 && at[r] != 0 && last[r] == i.to_u32() { taken[at[r]] = false } }
-        if x.snap != NONE { for r in t.held(x.snap) { if !(early && r == x.a) && at[r] != 0 && last[r] == i.to_u32() { taken[at[r]] = false } } }
+        if x.snap != NONE {
+            t.held_into(x.snap, mut held)
+            for r in held { if !(early && r == x.a) && at[r] != 0 && last[r] == i.to_u32() { taken[at[r]] = false } }
+        }
     }
     .Some(at)
 }
@@ -469,10 +482,33 @@ priv fn Out.upval(mut o: Out, x: Ins) {
     o.j.ri(true, X_ADD, RCX, at * 16)
 }
 
+/// Whether `x` leaves every list as it found it: no change of length or array pointer, so list lengths known before
+/// it are still known after it.
+priv fn list_safe(ir: Vec<Ins>, x: Ins) -> bool {
+    x.op == IR_K || x.op == IR_SLOT || x.op == IR_UP || x.op == IR_LOAD || x.op == IR_NODE || x.op == IR_ELEM ||
+        (x.op >= IR_ADD && x.op <= IR_IDIV && x.op != IR_LOOP && x.op != IR_PHI) || x.op == IR_ARR || x.op == IR_ALEN ||
+        x.op == IR_BOUND || x.op == IR_OFS || x.op == IR_THERE || x.op == IR_NODES || x.op == IR_META || x.op == IR_GONE ||
+        x.op == IR_LACKS || x.op == IR_FITS || x.op == IR_AMONG || x.op == IR_WITHIN || x.op == IR_BYTE || x.op == IR_BIT ||
+        (x.op == IR_STORE && ir[x.a].op == IR_PUSH)
+}
+
+/// If `y` is `base + c` with an integer constant `c`, gives `(true, base, c)`; else `(false, 0, 0)`.
+priv fn key_add(ir: Vec<Ins>, y: Ins) -> (bool, u32, i64) {
+    if y.op == IR_ADD && y.t.to_u32() == INT {
+        let a = ir[y.a]
+        let b = ir[y.b]
+        if b.op == IR_K && b.t.to_u32() == INT { return (true, y.a, b.k.to_i64()) }
+        if a.op == IR_K && a.t.to_u32() == INT { return (true, y.b, a.k.to_i64()) }
+    }
+    (false, 0, 0)
+}
+
 @overflow(wrap)
 fn Out.one(mut o: Out, i: u64) {
     let x = o.ir[i]
     let int = x.t.to_u32() == INT
+    if x.op == IR_STORE || x.op == IR_PUSH || x.op == IR_CLEAR || x.op == IR_KEYED || x.op == IR_CCALL || x.op == IR_LOOP || x.op == IR_LINK || x.op == IR_NEW || x.op == IR_MAKE || x.op == IR_SETMETA || x.op == IR_SETUP || x.op == IR_POKE { o.b_len = 0 }
+    if x.op != IR_PUSH && !list_safe(o.ir, x) { o.push_ok = false }
     match x.op {
         IR_SLOT => {
             if o.given[i] != 0 { if o.at[i] != 0 { o.move_to(o.at[i], o.given[i]) }; return }
@@ -582,8 +618,10 @@ fn Out.one(mut o: Out, i: u64) {
                 o.element(how, d, o.ir[x.b].a, 0)
             } else {
                 let b = o.xmm(x.b, 1)
-                if d != a { o.j.r(QMOV, d, a) }
-                o.j.r(how, d, b)
+                if !o.j.arm && o.newer && d != a { o.j.vflt3(how, d, a, b) } else {
+                    if d != a { o.j.r(QMOV, d, a) }
+                    o.j.r(how, d, b)
+                }
             }
             o.keep(i, d, true)
         }
@@ -866,20 +904,70 @@ fn Out.one(mut o: Out, i: u64) {
         }
         IR_BOUND => {
             let y = o.ir[x.b]
+            if y.op == IR_K && y.k < 1 << 31 {
+                let known: u64 = 0
+                let seen = false
+                for bi in 0..o.b_len.to_u64() { if o.b_tab[bi] == x.a { known = o.b_max[bi]; seen = true } }
+                if seen && known >= y.k { return }
+                // Check the largest constant bound for this length that follows before anything can change it.
+                let maxk: u64 = y.k
+                let j = i + 1
+                while j < o.ir.len() {
+                    let z = o.ir[j]
+                    if z.op == IR_BOUND && z.a == x.a && o.ir[z.b].op == IR_K && o.ir[z.b].k < 1 << 31 {
+                        if o.ir[z.b].k > maxk { maxk = o.ir[z.b].k }
+                        j += 1; continue
+                    }
+                    if !list_safe(o.ir, z) { break }
+                    j += 1
+                }
+                let p = o.at[x.a]
+                let q = o.at[x.b]
+                if p >= SPILL && q != 0 && q < 16 { o.j.rm(true, X_CMP, q, RBX, spot(p)); o.leave(CC_AE, x.snap) } else {
+                    let n = o.gpr(x.a, RAX)
+                    o.j.ri(true, X_CMP, n, maxk.to_i64()); o.leave(CC_BE, x.snap)
+                }
+                let found = false
+                for bi in 0..o.b_len.to_u64() { if o.b_tab[bi] == x.a { o.b_max[bi] = maxk; found = true } }
+                if !found && o.b_len < 16 { o.b_tab[o.b_len] = x.a; o.b_max[o.b_len] = maxk; o.b_len += 1 }
+                return
+            }
             let p = o.at[x.a]
             let q = o.at[x.b]
             if p >= SPILL && q != 0 && q < 16 { o.j.rm(true, X_CMP, q, RBX, spot(p)); o.leave(CC_AE, x.snap); return }
             let n = o.gpr(x.a, RAX)
-            if y.op == IR_K && y.k < 1 << 31 { o.j.ri(true, X_CMP, n, y.k.to_i64()); o.leave(CC_BE, x.snap) }
-            else { let b = o.gpr(x.b, RCX); o.j.rr(true, X_CMP, b, n); o.leave(CC_AE, x.snap) }
+            let b = o.gpr(x.b, RCX); o.j.rr(true, X_CMP, b, n); o.leave(CC_AE, x.snap)
         }
         IR_AMONG => {
-            let p = o.ir[i - 1]
-            if !o.near[x.a] && !((p.op == IR_ARR || p.op == IR_ALEN) && p.a == x.a && o.at[i - 1] != 0) { o.place(x.a) }
             let y = o.ir[x.b]
             let len = if o.packed { T_N } else { T_LEN }.to_u8()
-            if y.op == IR_K && fits32(y.k.to_i64()) { o.j.cmp_md(!o.packed, R12, RAX, len, y.k.to_i64()); o.leave(CC_B, x.snap) }
-            else { let b = o.gpr(x.b, RCX); o.j.md(if o.packed { CMPW } else { CMPQ }, b, R12, RAX, len); o.leave(CC_A, x.snap) }
+            if y.op == IR_K && y.k > 0 && fits32(y.k.to_i64()) {
+                let slot: i64 = -1
+                let known: u64 = 0
+                for bi in 0..o.b_len.to_u64() {
+                    if o.b_tab[bi] == x.a { slot = bi.to_i64(); known = o.b_max[bi] }
+                }
+                if slot >= 0 && known >= y.k { return }
+                let maxk: u64 = y.k
+                let j = i + 1
+                while j < o.ir.len() {
+                    let z = o.ir[j]
+                    if z.op == IR_AMONG && z.a == x.a && o.ir[z.b].op == IR_K && o.ir[z.b].k > 0 && fits32(o.ir[z.b].k.to_i64()) {
+                        if o.ir[z.b].k > maxk { maxk = o.ir[z.b].k }
+                        j += 1; continue
+                    }
+                    if !list_safe(o.ir, z) { break }
+                    j += 1
+                }
+                let p = o.ir[i - 1]
+                if !o.near[x.a] && !((p.op == IR_ARR || p.op == IR_ALEN) && p.a == x.a && o.at[i - 1] != 0) { o.place(x.a) }
+                o.j.cmp_md(!o.packed, R12, RAX, len, maxk.to_i64()); o.leave(CC_B, x.snap)
+                if slot >= 0 { o.b_max[slot.to_u64()] = maxk } else if o.b_len < 16 { o.b_tab[o.b_len] = x.a; o.b_max[o.b_len] = maxk; o.b_len += 1 }
+                return
+            }
+            let p = o.ir[i - 1]
+            if !o.near[x.a] && !((p.op == IR_ARR || p.op == IR_ALEN) && p.a == x.a && o.at[i - 1] != 0) { o.place(x.a) }
+            let b = o.gpr(x.b, RCX); o.j.md(if o.packed { CMPW } else { CMPQ }, b, R12, RAX, len); o.leave(CC_A, x.snap)
         }
         IR_OFS => {
             let a = o.gpr(x.a, RCX)
@@ -900,22 +988,66 @@ fn Out.one(mut o: Out, i: u64) {
             o.table(x.a)
             let y = o.ir[x.b]
             if y.op == IR_K { o.j.movi(RCX, y.k - 1) } else { let b = o.gpr(x.b, RCX); o.j.lea(RCX, b, -1) }
+            let d = o.dest(i, RCX)
+            let early = o.packed && d != 0 && d < 16 && d != RAX && d != RCX && d != RDX
+            let (has, base, c) = key_add(o.ir, y)
+            let skip = o.push_ok && has && o.push_tab == x.a && o.push_base == base && c == o.push_c + 1
+            if !skip { o.cap_left = 0 }
+            let cap_done = false
+            if o.packed {
+                if skip && o.cap_left > 0 { o.cap_left -= 1; cap_done = true }
+                else if has {
+                    // How many pushes follow on the same table with consecutive keys.
+                    let rl: u32 = 1
+                    let lastc = c
+                    let j = i + 1
+                    while j < o.ir.len() {
+                        let z = o.ir[j]
+                        if z.op == IR_PUSH {
+                            let w = o.ir[z.b]
+                            let (wz, zb, zc) = key_add(o.ir, w)
+                            if z.a == x.a && wz && zb == base && zc == lastc + 1 { rl += 1; lastc = zc; j += 1; continue }
+                            break
+                        }
+                        if !list_safe(o.ir, z) { break }
+                        j += 1
+                    }
+                    if rl >= 3 {
+                        o.j.ld(RDX, RAX, T_LEN)
+                        o.j.ri(true, X_ADD, RDX, ((rl + 1) / 2).to_i64())
+                        o.j.rm(true, X_CMP, RDX, RAX, T_CAP)
+                        o.leave(CC_A, x.snap)
+                        o.cap_left = rl - 1
+                        cap_done = true
+                    }
+                }
+            }
             if o.packed {
                 // The slot may be there already, as the second half of the last cell.
                 let have = o.j.label(); let done = o.j.label()
-                o.j.ldw(RDX, RAX, T_N)
-                o.j.rr(true, X_CMP, RCX, RDX)
-                o.leave(CC_NE, x.snap)
+                if !skip {
+                    o.j.ldw(RDX, RAX, T_N)
+                    o.j.rr(true, X_CMP, RCX, RDX)
+                    o.leave(CC_NE, x.snap)
+                }
+                if early {
+                    o.j.mov(d, RCX)
+                    o.j.shift(true, 4, d, 3)
+                    o.j.rm(true, X_ADD, d, RAX, T_ARR)
+                }
                 o.j.slots(true, RCX, RDX)
                 o.j.jcc(CC_B, have)
-                o.leave(CC_NE, x.snap)
-                o.j.ld(RDX, RAX, T_LEN)
-                o.j.rm(true, X_CMP, RDX, RAX, T_CAP)
-                o.leave(CC_AE, x.snap)
+                if !cap_done {
+                    o.j.ld(RDX, RAX, T_LEN)
+                    o.j.rm(true, X_CMP, RDX, RAX, T_CAP)
+                    o.leave(CC_AE, x.snap)
+                }
                 o.j.mi(true, X_ADD, RAX, T_LEN, 1)
-                o.j.mov(RDX, RCX)
-                o.j.slot(true, RDX)
-                o.j.sti(RDX, 8, -1)
+                if early { o.j.sti(d, 8, -1) } else {
+                    o.j.mov(RDX, RCX)
+                    o.j.slot(true, RDX)
+                    o.j.sti(RDX, 8, -1)
+                }
                 o.j.mib(X_OR, RAX, T_BITS, T_ODD)
                 o.j.jmp(done)
                 o.j.bind(have)
@@ -934,10 +1066,14 @@ fn Out.one(mut o: Out, i: u64) {
             }
             o.j.lea(RDX, RCX, 1)
             o.j.stw(RAX, T_N, RDX)
-            let d = o.dest(i, RCX)
-            o.j.slot(o.packed, RCX)
-            if d != RCX { o.j.mov(d, RCX) }
-            o.keep(i, d, false)
+            if early {
+                o.keep(i, d, false)
+            } else {
+                o.j.slot(o.packed, RCX)
+                if d != RCX { o.j.mov(d, RCX) }
+                o.keep(i, d, false)
+            }
+            if has { o.push_ok = true; o.push_tab = x.a; o.push_base = base; o.push_c = c } else { o.push_ok = false }
         }
         IR_MAKE => {
             // As `Gen.new_table` does it. The interpreter gets more of them, or collects.
@@ -1448,6 +1584,24 @@ fn Out.one(mut o: Out, i: u64) {
             o.j.stwi(RCX, 8, y.t.to_i64())
         }
         IR_STORE if o.ir[x.a].op == IR_NODE || o.ir[x.a].op == IR_HERE => {
+            let t = o.ir[x.a]
+            let tab: u32 = 0
+            let key: u64 = 0
+            if t.op == IR_NODE {
+                key = t.k
+                let n = o.ir[t.a]
+                if n.op == IR_NODES { tab = n.a }
+            } else if o.ir[t.a].op == IR_FIND {
+                let f = o.ir[t.a]
+                tab = f.a
+                if f.k == STR.to_u64() && o.ir[f.b].op == IR_K { key = o.ir[f.b].k } else if f.k != STR.to_u64() { key = 1 }
+            }
+            if tab != 0 && (key == o.ix || key == 0) && o.ix != 0 {
+                let a = o.gpr(tab, RDX)
+                if a != RDX { o.j.mov(RDX, a) }
+                o.j.table(RDX)
+                o.j.mib(X_AND, RDX, T_ABSENT, ~SELF_INDEX)
+            }
             let r = o.gpr(o.ir[x.a].a, RCX)
             let d = o.ir[x.a].b.to_i64() * N_SIZE
             o.store(x.b, r, d + N_VB)
@@ -1682,7 +1836,9 @@ pub fn Vm.trace_compile(mut vm: Vm) needs { Native } {
     if (std.os.target() is .Wasm && vm.jit.web) { vm.web_compile(parent, after, sums, hoped, last); return }
     let at: Vec<u8> = []
     if vm.tr.places(last, given) is .Some(p) { at = p.clone() } else { vm.tr.why = "too many values"; return }
-    let o = Out { j: Asm.new((vm.jit.used + 63) & ~63u64, vm.jit.arm), ir: vm.tr.ir.clone(), at, last, full, outs: [], cold: [], pool: [], whole: [], kept: 0, packed: vm.t.packed, ways: Vec.filled<u32>(vm.tr.snaps.len() * 2, NONE), goes: Vec.filled<bool>(vm.tr.ir.len(), false), given, soon: vm.tr.soon(at), saved: [0; 32], near: vm.tr.near(last, at), modulo: vm.jit.modulo, loose: vm.jit.loose, newer: vm.jit.newer, whole_ones: [] }
+    let aj = Asm.new((vm.jit.used + 63) & ~63u64, vm.jit.arm)
+    aj.buf.reserve(vm.tr.ir.len() * 8 + 256)
+    let o = Out { j: aj, ir: vm.tr.ir.clone(), at, last, full, outs: [], cold: [], pool: [], whole: [], kept: 0, packed: vm.t.packed, ways: Vec.filled<u32>(vm.tr.snaps.len() * 2, NONE), goes: Vec.filled<bool>(vm.tr.ir.len(), false), given, soon: vm.tr.soon(at), saved: [0; 32], near: vm.tr.near(last, at), modulo: vm.jit.modulo, loose: vm.jit.loose, newer: vm.jit.newer, whole_ones: [], b_tab: [0; 16], b_max: [0; 16], b_len: 0, push_ok: false, push_tab: 0, push_base: 0, push_c: 0, cap_left: 0, ix: vm.t.ix.to_u64() }
     o.j.join = true
     for i in 1..o.ir.len() { if o.ir[i].op == IR_PHI { o.goes[o.ir[i].a] = true } }
     let id = vm.traces.len()
@@ -1705,6 +1861,8 @@ pub fn Vm.trace_compile(mut vm: Vm) needs { Native } {
                 if free && !o.packed && x.op == IR_STORE && (o.ir[x.a].op == IR_ELEM || o.ir[x.a].op == IR_PUSH) && o.ir[x.b].op == IR_K { let y = o.ir[x.b]; o.load_whole(15, y); o.kept = x.b.to_u64(); break }
             }
             o.saved = [0; 32]
+            o.b_len = 0
+            o.push_ok = false
             o.j.bind(top)
             o.j.rm(true, X_CMP, RBX, RBX, VM_STOP)
             o.leave(CC_E, snap | UNCOUNTED)
@@ -1751,6 +1909,8 @@ pub fn Vm.trace_compile(mut vm: Vm) needs { Native } {
         for _round in 1..rounds {
             o.shuffle()
             o.saved = [0; 32]
+            o.b_len = 0
+            o.push_ok = false
             o.ir = ir.clone()
             for i in vm.tr.loop_at.to_u64() + 1..ir.len() { o.one(i) }
         }
@@ -1765,11 +1925,13 @@ pub fn Vm.trace_compile(mut vm: Vm) needs { Native } {
     for _i in 0..vm.tr.snaps.len() { vm.hits.push(0 - HOT_EXIT); vm.side.push(0); vm.side_tries.push(0) }
     let hot: Vec<(u32, u32)> = []
     let save = o.j.label(); let go = o.j.label(); let there = o.j.label()
+    let held: Vec<u32> = []
     for k in 0..o.outs.len() {
         let (l, which) = o.outs[k]
         let snap = which & ~UNCOUNTED
         o.j.bind(l)
-        for r in vm.tr.held(snap) { if o.near[r] { o.j.mov(o.at[r], RAX); o.j.shift(true, 5, o.at[r], 6) } }
+        vm.tr.held_into(snap, mut held)
+        for r in held { if o.near[r] { o.j.mov(o.at[r], RAX); o.j.shift(true, 5, o.at[r], 6) } }
         // Straight to the function's own code, if nothing has to be made for that.
         let first = vm.tr.snaps[snap].pc == vm.tr.head && (vm.tr.from == 0 || vm.leads_back())
         if vm.tr.ir[vm.tr.snaps[snap].at].op == IR_POP {
@@ -1942,6 +2104,11 @@ fn Vm.leads_back(vm: Vm) -> bool {
 /// The code of what was recorded is installed at `code`.
 fn Vm.keep_code(mut vm: Vm, parent: u64, after: u32, hits: u32, code: u32, move at: Vec<u8>, turn: u32) {
     vm.traces.push(Done { ir: vm.tr.ir.clone(), snaps: vm.tr.take_snaps(), at: move at, head: vm.tr.head, fails: 0, hits, root: vm.tr.from == 0, code, old: false, past: false, after, deep: if vm.tr.from == 0 || after != NONE { 0 } else { vm.traces[parent].deep + 1 }, protos: vm.tr.protos.clone(), fixed: vm.tr.fixed.clone(), mixed: vm.tr.mixed, turn, trial: 0, counted: 0 })
+    if vm.tr.from == 0 {
+        let pc = vm.tr.head.to_u64()
+        while vm.traced_at.len() <= pc { vm.traced_at.push(NONE) }
+        vm.traced_at[pc] = vm.traces.len().to_u32()
+    }
 }
 /// The code after way out `tr.from` begins with what loop `parent` knows and has there. Takes out the guards which that makes
 /// certain, and says for each value from the stack which register it is still in, or 0.

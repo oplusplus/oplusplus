@@ -33,16 +33,15 @@ fn Trace.reads(t: Trace, x: Ins) -> [u32; 4] {
     rs
 }
 
-/// The values that a snapshot needs.
-fn Trace.held(t: Trace, snap: u32) -> Vec<u32> {
-    let rs: Vec<u32> = []
+/// The values that a snapshot needs, in `rs`.
+fn Trace.held_into(t: Trace, snap: u32, mut rs: Vec<u32>) {
+    rs.clear()
     for k in 0..t.snaps[snap].slots.len() {
         let r = t.snaps[snap].slots[k].1
         if t.ir[r].op != IR_BACK { rs.push(r); continue }
         rs.push(t.ir[r].a)
         if t.ir[r].b != 0 { rs.push(t.ir[r].b) }
     }
-    rs
 }
 
 /// Loops count rounds, an index and its offset in a list. The snapshots do without the first, which is 0 when the loop
@@ -133,6 +132,7 @@ fn Trace.sums(mut t: Trace, wide: bool) -> Sums {
     let sums = Sums { rounds: [], once: [] }
     let n = t.ir.len()
     let seen = Vec.filled<bool>(n, false)
+    let held: Vec<u32> = []
     for back in 1..n {
         let i = n - back
         let x = t.ir[i]
@@ -141,7 +141,10 @@ fn Trace.sums(mut t: Trace, wide: bool) -> Sums {
             continue
         }
         for r in t.reads(x) { seen[r] = true }
-        if x.snap != NONE { for r in t.held(x.snap) { seen[r] = true } }
+        if x.snap != NONE {
+            t.held_into(x.snap, mut held)
+            for r in held { seen[r] = true }
+        }
     }
     if t.loop_at == 0 || wide { return sums }
     let goes = Vec.filled<bool>(n, false)
@@ -218,6 +221,30 @@ fn Trace.tighten(mut t: Trace) {
             }
         }
         let _ = t.most(i.to_u32(), 0)
+    }
+    // A checked base with small constant offsets checked on their own: keep the base below 2^46 and the offsets need no look.
+    for i in 1..n {
+        let x = t.ir[i]
+        if x.k != 1 || x.t.to_u32() != INT || (x.op != IR_ADD && x.op != IR_SUB && x.op != IR_MUL) { continue }
+        let count: u32 = 0
+        for j in i + 1..n {
+            let y = t.ir[j]
+            if y.k == 1 && y.op == IR_ADD && y.t.to_u32() == INT && y.a == i.to_u32() && t.ir[y.b].op == IR_K && t.ir[y.b].t.to_u32() == INT {
+                let c = t.ir[y.b].k.to_i64()
+                if c >= -(1 << 40) && c <= 1 << 40 { count += 1 }
+            }
+        }
+        if count >= 2 {
+            t.ir[i].k = 4
+            t.bounds[i] = 1 << 46
+            for j in i + 1..n {
+                let y = t.ir[j]
+                if y.k == 1 && y.op == IR_ADD && y.t.to_u32() == INT && y.a == i.to_u32() && t.ir[y.b].op == IR_K && t.ir[y.b].t.to_u32() == INT {
+                    let c = t.ir[y.b].k.to_i64()
+                    if c >= -(1 << 40) && c <= 1 << 40 { t.ir[j].k = 0; t.ir[j].snap = NONE }
+                }
+            }
+        }
     }
 }
 /// Guards that hardly ever fail go back to where the first of them is, if all that is done again then is without effect: what
@@ -792,10 +819,21 @@ fn Vm.keep_trace(mut vm: Vm, ties: u64, i: u64) {
     }
 }
 /// Whether instruction `pc` starts a loop that has its own code.
-pub fn Vm.traced(vm: Vm, pc: u64) -> bool {
+pub fn Vm.traced(mut vm: Vm, pc: u64) -> bool {
     if vm.begins[pc / 64 % 64] >> (pc % 64) & 1 == 0 { return false }
-    for i in 0..vm.traces.len() { if vm.traces[i].root && !vm.traces[i].old && vm.traces[i].head.to_u64() == pc && vm.jat[pc] != 0 { return true } }
-    false
+    if pc >= vm.traced_at.len() { while vm.traced_at.len() <= pc { vm.traced_at.push(NONE) } }
+    let c = vm.traced_at[pc]
+    if c != NONE {
+        if c == 0 { return false }
+        let i = (c - 1).to_u64()
+        if i < vm.traces.len() && vm.traces[i].root && !vm.traces[i].old && vm.traces[i].head.to_u64() == pc && vm.jat[pc] != 0 { return true }
+    }
+    let found: u32 = 0
+    for i in 0..vm.traces.len() {
+        if vm.traces[i].root && !vm.traces[i].old && vm.traces[i].head.to_u64() == pc && vm.jat[pc] != 0 { found = (i + 1).to_u32(); break }
+    }
+    vm.traced_at[pc] = found
+    found != 0
 }
 /// Whether leaving at this snapshot only has to put values on the stack. Not after a Ctrl-C, which the interpreter sees to.
 fn plain(ir: Vec<Ins>, snaps: Vec<Snap>, snap: u32) -> bool {

@@ -266,9 +266,11 @@ pub const T_DEAD: u8 = 4
 /// Dead by an error, which is in `err`.
 pub const T_FAILED: u8 = 5
 
-/// `idle`: not used since the collector last looked at it. `lends`: how often it had to get a whole stack. The last four: see `switch_code`.
+/// `idle`: not used since the collector last looked at it. `lends`: how often it had to get a whole stack.
+/// `at` caches a suspended frame for `switch_code`. Clear it when the interpreter takes
+/// over, either stack moves, a hook changes or the collector marks the thread idle.
 @repr(C)
-pub struct Thread { pub x: Exec, pub status: u8, pub from: u32, pub err: Value, pub mark: u8, pub live: bool, pub idle: bool, pub lends: u8, pub at: u64, pub base: u64, pub epoch: u64, pub limits: [u64; 2] }
+pub struct Thread { pub x: Exec, pub status: u8, pub from: u32, pub err: Value, pub mark: u8, pub live: bool, pub idle: bool, pub lends: u8, pub at: u64, pub base: u64, pub limits: [u64; 2] }
 
 @repr(C)
 /// `traced`: the code of a loop knows it by its number, which no other function gets then. `pasted`: the code of another function does.
@@ -414,6 +416,8 @@ pub struct Vm {
     /// The metatable of Luau's vectors, and which vector stands for each content in tables; see `vector.blood`.
     pub vec_meta: u32
     pub vec_ids: Map<(u64, u64), u32>
+    /// For each instruction, the root trace there plus 1, 0 if none, or NONE if not looked at yet.
+    traced_at: Vec<u32>
 }
 
 pub const PLANS: u64 = 128
@@ -488,7 +492,7 @@ pub fn Vm.blank(stack: u64) -> Vm {
         globals: 0, registry: 0, loaded: 0
         gc: Gc.new()
         lib: Lib.new()
-        hosts: 0, mode: LUA55, capi: Capi.new(), tr: Trace.new(), traces: [], tried: [], real: [], shapes: [], wide: [], floats: [], mixed: [], rare: [], ups_of: [], begins: [0; 64], finals: 0, vec_meta: 0, vec_ids: Map.new()
+        hosts: 0, mode: LUA55, capi: Capi.new(), tr: Trace.new(), traces: [], tried: [], real: [], shapes: [], wide: [], floats: [], mixed: [], rare: [], ups_of: [], begins: [0; 64], finals: 0, vec_meta: 0, vec_ids: Map.new(), traced_at: []
     }
 }
 
@@ -533,7 +537,7 @@ pub fn Vm.with_reserve(total: u64) -> Vm {
     }
     for k in 0..12 { vm.area[KINDS + k] = vm.s.intern(type_name(k.to_u32())).to_u64() }
     vm.t.ix = vm.mm[M_INDEX]
-    vm.thrs.push(Thread { x: Exec.new(0), status: T_RUNNING, from: 0, err: VNIL, mark: 0, live: true, idle: false, lends: 0, at: 0, base: 0, epoch: 0, limits: [0; 2] })
+    vm.thrs.push(Thread { x: Exec.new(0), status: T_RUNNING, from: 0, err: VNIL, mark: 0, live: true, idle: false, lends: 0, at: 0, base: 0, limits: [0; 2] })
     // The main thread never yields.
     vm.x.nested = 1
     vm.x.top = 1
@@ -1272,7 +1276,7 @@ pub fn Vm.new_thread(mut vm: Vm, f: Value) -> u32 {
         x.hleft = vm.x.hcount
     }
     vm.t.fresh += 1000
-    let th = Thread { x: move x, status: T_NEW, from: 0, err: VNIL, mark: vm.t.born, live: true, idle: false, lends: 0, at: 0, base: 0, epoch: 0, limits: [0; 2] }
+    let th = Thread { x: move x, status: T_NEW, from: 0, err: VNIL, mark: vm.t.born, live: true, idle: false, lends: 0, at: 0, base: 0, limits: [0; 2] }
     let n = vm.free_thrs.len()
     if n > 0 {
         let id = vm.free_thrs[n - 1]
@@ -1309,6 +1313,8 @@ fn Exec.swap(mut a: Exec, mut b: Exec) {
 }
 
 fn Vm.switch_to(mut vm: Vm, to: u32) {
+    vm.thrs[vm.cur].at = 0
+    vm.thrs[to].at = 0
     vm.thrs[vm.cur].idle = false
     vm.thrs[to].idle = false
     vm.x.swap(mut vm.thrs[vm.cur].x)
@@ -1322,6 +1328,7 @@ fn Vm.room(mut vm: Vm, co: u32, n: u64) {
     let top = vm.thrs[co].x.top + n
     // Machine code checks for the same.
     if size >= top + SLACK + 256 { return }
+    vm.thrs[co].at = 0
     if top + SLACK + 256 <= WHOLE {
         // Best that of the last one, if it is done already.
         if vm.thrs[co].lends < 8 { vm.thrs[co].lends += 1 }
@@ -1332,9 +1339,17 @@ fn Vm.room(mut vm: Vm, co: u32, n: u64) {
         if !more && old < vm.thrs.len() && vm.thrs[old].status == T_DEAD && vm.has_spare(old) { vm.lent[last] = co; vm.trade(old, co.to_u64()); return }
         if !more {
             old = vm.lent[vm.lender].to_u64()
+            // A deep chain cannot lend its callers' stacks. Remember enough
+            // for a whole chain so the next one can reuse them after return.
+            let caller = old != 0 && old < vm.thrs.len() && vm.thrs[old].status == T_NORMAL
+            let grow = vm.lent.len() < MAX_DEPTH_CALLS.to_u64() && (caller || vm.depth.to_u64() >= vm.lent.len())
+            if grow {
+                vm.lent.push(old.to_u32())
+                while vm.lent.len() < MAX_DEPTH_CALLS.to_u64() { vm.lent.push(0) }
+            }
             vm.lent[vm.lender] = co
             vm.lender = (vm.lender + 1) % vm.lent.len()
-            if vm.has_spare(old) { vm.trade(old, co.to_u64()); return }
+            if !grow && vm.has_spare(old) { vm.trade(old, co.to_u64()); return }
         }
     }
     let stk = Vec.filled<Value>(top + WHOLE, VNIL)
@@ -1355,6 +1370,7 @@ fn Vm.has_spare(vm: Vm, id: u64) -> bool {
 
 /// Thread `a` gives its whole stack to `b`, and gets the small one of `b` for the values that it needs to keep.
 fn Vm.trade(mut vm: Vm, a: u64, b: u64) {
+    vm.thrs[a].at = 0
     let whole = std.mem.replace(mut vm.thrs[a].x.stk, [])
     let small = std.mem.replace(mut vm.thrs[b].x.stk, [])
     let keep = vm.thrs[a].x.top
@@ -1587,7 +1603,7 @@ pub fn Vm.main_fn(mut vm: Vm, id: u32) -> Value {
 
 /// Compiles source text, or loads a binary chunk. On a refusal the message is in `vm.err`.
 /// `mode` holds `t`, `b` or both.
-pub fn Vm.load(mut vm: Vm, move src: std.bytes.Bytes, name: [u8], text: bool, binary: bool) -> Value needs { Sys } fails { Throw } {
+pub fn Vm.load(mut vm: Vm, move src: std.bytes.Bytes, name: [u8], text: bool, binary: bool, verify: bool) -> Value needs { Sys } fails { Throw } {
     let size = src.len()
     let is_bin = size > 0 && src.byte(0) == 27
     if (is_bin && !binary) || (!is_bin && !text) {
@@ -1599,7 +1615,7 @@ pub fn Vm.load(mut vm: Vm, move src: std.bytes.Bytes, name: [u8], text: bool, bi
     let st = Store.new()
     st.mark = vm.t.born
     if is_bin {
-        let list = undump(mut vm.s, src) catch { std.Malformed => {
+        let list = undump(mut vm.s, src, verify) catch { std.Malformed => {
             vm.buf.clear()
             push_chunk_id(mut vm.buf, vm.s.view(source.to_u64()), vm.mode.id_size())
             vm.buf.push_str(": bad binary format (truncated or corrupted chunk)")

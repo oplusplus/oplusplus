@@ -49,7 +49,11 @@ local function access(t)
     t[1], t[3] = code(r.child, r.child.raw.size)
     if r.kind == "ptr" and s == r and r.child.raw.size > 0 then t[7] = r.child.raw.size end
     local c = r.child.raw
-    if r.kind == "array" and s == t and r.size and not r.vla and c.kind == "num" and c.pk and not c.bool then t[23] = r.size end
+    if r.kind == "array" and s == t and c.kind == "num" and c.pk and not c.bool then
+      if r.vla then
+        if (t.align or r.align) == c.size then t[23] = true end
+      elseif r.size then t[23] = r.size end
+    end
     -- In a sum an array is a pointer to its first element.
     if r.kind == "array" and r.child.raw.size > 0 then t[7], t[20] = r.child.raw.size, ptr(r.child) end
   end
@@ -2017,5 +2021,5 @@ end
 for name, own in next, { new = "make", string = "chars", cast = "cast", copy = "copies", fill = "fills", istype = "istype" } do
   hooks[own], ffi[name] = ffi[name], N[own]
 end
-return hooks
+return hooks, make
 "#

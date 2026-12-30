@@ -95,7 +95,7 @@ priv fn report(mut vm: opp.Vm, prog: str) -> bool needs { opp.Sys } {
 priv fn run_text(mut vm: opp.Vm, prog: str, src: [u8], name: str) -> bool needs { opp.Sys } {
     let text = std.bytes.Bytes.new()
     text.push_bytes(src)
-    let ok = try { let f = vm.load(move text, name, true, false)?; let _ = call(mut vm, f, [])?; true } catch { opp.Throw { .. } => false }
+    let ok = try { let f = vm.load(move text, name, true, false, true)?; let _ = call(mut vm, f, [])?; true } catch { opp.Throw { .. } => false }
     if ok { true } else { report(mut vm, prog) }
 }
 
@@ -113,7 +113,7 @@ priv fn run_file(mut vm: opp.Vm, prog: str, path: str, stdin: bool, args: bool, 
             if env { vm.use_env() }
         }
         let name = if stdin { "=stdin" } else if vm.mode.luau { "@${opp.normal_path(path)}" } else { "@$path" }
-        let f = vm.load(move src, name, true, true)?
+        let f = vm.load(move src, name, true, true, true)?
         let list: Vec<opp.Value> = []
         if args && !vm.mode.luau {
             let t = vm.get_global("arg")
@@ -170,7 +170,7 @@ priv fn repl(mut vm: opp.Vm) needs { opp.Sys } {
         as_expr.push_str("return ")
         as_expr.push_bytes(src)
         as_expr.push_byte(';')
-        let f = try { vm.load(move as_expr, "=stdin", true, false)? } catch { opp.Throw { .. } => opp.VNIL }
+        let f = try { vm.load(move as_expr, "=stdin", true, false, true)? } catch { opp.Throw { .. } => opp.VNIL }
         if f.is_nil() {
             let line = vm.text(vm.s.intern(src)).trim_start()
             if std.text.starts_with(line, "local ") || std.text.starts_with(line, "local\t") {
@@ -178,7 +178,7 @@ priv fn repl(mut vm: opp.Vm) needs { opp.Sys } {
             }
         }
         while f.is_nil() {
-            f = try { vm.load(src.clone(), "=stdin", true, false)? } catch { opp.Throw { .. } => opp.VNIL }
+            f = try { vm.load(src.clone(), "=stdin", true, false, true)? } catch { opp.Throw { .. } => opp.VNIL }
             if !f.is_nil() || !std.text.ends_with(vm.to_text(vm.err), "<eof>") { break }
             let .Some(more) = read_prompt(mut vm, false) else { break }
             src.push_byte('\n')
