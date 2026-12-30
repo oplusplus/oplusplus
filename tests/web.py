@@ -19,7 +19,7 @@ def one(job):
     f, mode = job
     want, full = (run([opp, "-m", "1000"] + mode + off + [f]) for off in (["-joff"], []))
     plain, got = (seen[json.dumps(mode + off + [f])] if browser else run(["node", "web/opp.mjs"] + mode + off + [f]) for off in (["-joff"], []))
-    may = MAY.get(f[6:-4], 0)
+    may = MAY.get(f[6:].rsplit(".", 1)[0], 0)
     return job, differ(want, plain, may), differ(full, got, may), "%.1f and %.1f s" % (plain[2], got[2])
 # Not here: ffi, callbacks, pointers and cmod (they call C functions), ready, text and lfs (files), limit and memory (options
 # of opp, /proc), interrupt (a page ends its worker).
@@ -29,6 +29,7 @@ MODES = {"": "loops builtins numbers jit calls", "--lua51": "lua51 old51 lists51
 # profiler.
 MAY = {"loops": 1, "numbers": 4, "lua51": 1, "late": 1, "late2": 1, "rules": 1}
 jobs = [("tests/%s.lua" % t, [m] if m else []) for ms, ts in MODES.items() for t in ts.split() for m in (ms.split(" ") if ms else [""])]
+jobs += [("tests/luau/" + t, ["--luau"]) for t in sorted(os.listdir(root + "/tests/luau")) if t.endswith(".luau")]
 if browser:
     todo = [m + o + [f] for f, m in jobs for o in (["-joff"], [])]
     p = subprocess.run(["node", "web/opp.mjs", "--browser", browser], cwd=root, env=dict(os.environ, OPP_WASM=module), input=json.dumps(todo).encode(), stdout=subprocess.PIPE, timeout=1500)

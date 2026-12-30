@@ -116,7 +116,7 @@ priv layer Web: opp.Native needs { opp.Native, Page, C } {
 pub fn opp_math(f: u32, x: f64, y: f64) -> f64 { if f.to_u64() == opp.LM_MOD { opp.float_mod(x, y) } else { opp.math_of(f.to_u64(), x, y) } }
 
 /// Runs a program in a new interpreter: 0, or 1 after an error, which it has shown with its traceback.
-/// `how` is 0 for Lua 5.5, 1 for 5.1 or 2 for LuaJIT, plus 4 to compile nothing. `name` is the
+/// `how` is 0 for Lua 5.5, 1 for 5.1, 2 for LuaJIT or 3 for Luau, plus 4 to compile nothing. `name` is the
 /// chunk's name, or "=playground" if empty, and then the arguments, with a zero before each.
 @export("opp_run")
 pub fn opp_run(source: [u8], how: u32, name: [u8]) -> i32 {
@@ -130,7 +130,7 @@ pub fn opp_run(source: [u8], how: u32, name: [u8]) -> i32 {
         vm.jit.since = Page.page_clock_us().to_i64()
         let words = std.text.split(std.text.from_utf8_lossy(name), "\0")
         let ok = try {
-            vm.use_mode(if how & 3 == 1 { opp.LUA51 } else if how & 3 == 2 { opp.LUAJIT } else { opp.LUA55 })?
+            vm.use_mode(if how & 3 == 1 { opp.LUA51 } else if how & 3 == 2 { opp.LUAJIT } else if how & 3 == 3 { opp.LUAU } else { opp.LUA55 })?
             let text = std.bytes.Bytes.with_capacity(source.len())
             text.push_bytes(source)
             let f = vm.load(move text, if words[0] == "" { "=playground" } else { words[0].clone() }, true, false)?
