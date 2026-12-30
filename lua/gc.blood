@@ -715,7 +715,7 @@ fn Vm.sweep(mut vm: Vm, most: u64) -> bool {
             4 => for i in from..to {
                 if vm.uds[i].live {
                     if vm.uds[i].mark == m { live += 64 + if vm.uds[i].kind == UD_VEC { 0 } else { vm.uds[i].size } } else {
-                        if vm.uds[i].kind == UD_VEC { vm.drop_vec(i) }
+                        if vm.uds[i].kind == UD_VEC && vm.uds[i].fin { vm.drop_vec(i) }
                         if vm.uds[i].kind == UD_C { vm.s.dropped.push(vm.uds[i].data) }
                         if (vm.uds[i].kind == UD_CDATA && vm.uds[i].size > 0) || vm.uds[i].kind == UD_LUAU { vm.s.dropped.push(vm.uds[i].data) }
                         if vm.uds[i].kind == UD_BUF { vm.lib.old_bufs.push(vm.uds[i].data) }

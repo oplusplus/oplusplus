@@ -59,7 +59,6 @@ pub fn Vm.vec_key(mut vm: Vm, k: Value, store: bool) -> Value {
 }
 /// Vector `id` is freed.
 pub fn Vm.drop_vec(mut vm: Vm, id: u64) {
-    if !vm.uds[id].fin { return }
     vm.uds[id].fin = false
     let at = vm.vec_content(id)
     if (vm.vec_ids.get(at) ?? NONE).to_u64() == id { let _ = vm.vec_ids.remove(at) }

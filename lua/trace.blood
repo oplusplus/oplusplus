@@ -2683,7 +2683,7 @@ fn Vm.rec_bit32(mut vm: Vm, op: u32, at: u64, given: Vec<u32>) -> u32 {
 }
 /// Function `op` of Luau's `buffer`, see `Vm.l_buffer`; 0 if the interpreter has to do it. What gives nothing has nil.
 @overflow(wrap)
-fn Vm.rec_buffer_luau(mut vm: Vm, op: u32, at: u64, args: Vec<u32>, want: i32) -> u32 {
+fn Vm.rec_buffer_luau(mut vm: Vm, op: u32, at: u64, args: Vec<u32>, want: i32) -> u32 needs { Native } {
     if args.len() == 0 || !vm.is_luau_buffer(vm.at(at)) { return 0 }
     let id = vm.at(at).bits
     let len = vm.uds[id].size.to_i64()
@@ -2691,17 +2691,25 @@ fn Vm.rec_buffer_luau(mut vm: Vm, op: u32, at: u64, args: Vec<u32>, want: i32) -
     // Buffers never move or change their size.
     let data = if whole { vm.tr.k(Value.int(vm.uds[id].data.to_i64())) } else { vm.tr.emit(IR_CDATA, INT, args[0], 0, LUAU_DATA | UD_LUAU.to_u64()) }
     let more: i64 = 0
-    let access = luau_access(op)
+    // From 26 on for `readvectorf32x2` and what follows: numbers that are next to each other.
+    let parts: u64 = if op < 26 { 0 } else if op == 26 || op == 28 { 2 } else { 3 }
+    let access: Option<(u32, i64)> = if parts != 0 { .Some((8, parts.to_i64() * 4)) } else { luau_access(op) }
     if op != 4 { if access is .Some(a) { more = a.1 - 1 } else { return 0 } }
     let room = if whole { vm.tr.k(Value.int(std.num.max(len - more, 0))) } else { vm.tr.emit(IR_ROOMY, INT, args[0], 0, more.to_u64()) }
     if op == 4 { return room }
-    if args.len() < if op < 15 { 2 } else { 3 } { return 0 }
+    let writes = if parts != 0 { op >= 28 } else { op > 15 }
+    if args.len() < if writes { 3 } else { 2 } { return 0 }
     let kind = (access ?? (0, 0)).0
     let v = vm.at(at + 1)
     let first = if v.tag == INT { v.as_int() } else if v.tag == FLT && std.f64.abs(std.f64.from_bits(v.bits)) < 9.0e15 { std.f64.from_bits(v.bits).to_i64() } else { return 0 }
     if first < 0 || first >= len - more { return 0 }
     let x: u32 = 0
-    if op > 15 {
+    let from: [u32; 3] = [0; 3]
+    if writes && parts != 0 {
+        if want < 0 || !vm.is_vec(vm.at(at + 2)) { return 0 }
+        from = vm.rec_vec(vm.at(at + 2), args[2])
+        if !vm.tr.on { return 0 }
+    } else if writes {
         if want < 0 || !vm.at(at + 2).is_num() { return 0 }
         x = if kind >= 8 { vm.rec_float(args[2]) } else { vm.rec_trunc(args[2]) }
     }
@@ -2712,7 +2720,22 @@ fn Vm.rec_buffer_luau(mut vm: Vm, op: u32, at: u64, args: Vec<u32>, want: i32) -
     if d + (1 << 30) >= 1 << 31 { base = off; d = 0 }
     let to = if base == 0 { data } else { vm.tr.emit(IR_ADDR, INT, data, base, 1) }
     let k = kind.to_u64() | d << 8
-    if op > 15 { let _ = vm.tr.emit(IR_POKE, 0, to, x, k); return vm.tr.k(VNIL) }
+    if parts != 0 {
+        for i in 0..parts {
+            let at = kind.to_u64() | (d + i * 4) << 8
+            if writes { let _ = vm.tr.emit(IR_POKE, 0, to, from[i], at) } else {
+                // Vectors keep all bits of a nan, but making a 64-bit float of it can change one.
+                let y = std.f32.from_bits(Native.f_peek(vm.uds[id].data + first.to_u64() + i * 4, 6).to_u32())
+                if y != y { vm.tr.stop("nan in a vector"); return 0 }
+                from[i] = vm.tr.emit(IR_PEEK, FLT, to, 0, at)
+                vm.rec_cmp(IR_EQ, from[i], from[i], true)
+            }
+        }
+        if writes { return vm.tr.k(VNIL) }
+        if parts == 2 { from[2] = vm.tr.k(Value.float(0.0)) }
+        return vm.rec_new_vec(from[0], from[1], from[2])
+    }
+    if writes { let _ = vm.tr.emit(IR_POKE, 0, to, x, k); return vm.tr.k(VNIL) }
     vm.tr.emit(IR_PEEK, if kind >= 8 { FLT } else { INT }, to, 0, k)
 }
 /// Where C can read string `r`.
@@ -3156,6 +3179,10 @@ fn Vm.rec_call(mut vm: Vm, i: u64, f: Frame, o: u64, abs: u64) needs { Native } 
         }
         if vm.mode.luau && id >= N_L_VECTOR && id < N_L_BUFVEC {
             v = vm.rec_vector(id - N_L_VECTOR, abs + a + 1, args)
+            if !vm.tr.on { return }
+        }
+        if vm.mode.luau && id >= N_L_BUFVEC && id < N_VEC_END {
+            v = vm.rec_buffer_luau(id - N_L_BUFVEC + 26, abs + a + 1, args, want)
             if !vm.tr.on { return }
         }
         if vm.mode.luau && id >= N_L_BIT && id < N_L_END {
