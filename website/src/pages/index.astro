@@ -100,15 +100,15 @@ const stars = Array.from({length: 280}, () => ({
             <p>Large numbers often come from loops where work disappears: O++ does what never changes only once. Larger programs gain less.</p>
           </> : p.name === 'Luau' ? <>
             <p>On {p.processor.name}, O++ is typically <strong>{p.typical.toFixed(2)}× as fast as Luau</strong> with its own compiler: ahead in {p.ahead} of {p.results.length} benchmarks and behind in {p.behind}. Grey bars show where O++ is slower.</p>
-            <p>Both run the same files, O++ in <a href="/docs/guides/luau/">Luau mode</a>. The other {rows.length - p.results.length} benchmarks read input or print times, which Luau’s own program can’t do or compare.</p>
+            <p>Both run the same files, O++ in <a href="/docs/guides/luau/">Luau mode</a>. Four benchmarks are left out: three read input, which Luau’s own program can’t, and one prints times.</p>
           </> : <>
             <p>On {p.processor.name}, O++ is typically <strong>{p.typical.toFixed(2)}× as fast as LuaJIT</strong>: ahead in {p.ahead} of {rows.length} benchmarks, level in {rows.length - p.ahead - p.behind} and behind in {p.behind}. Grey bars show where O++ is slower.</p>
             {i < engines.length ? <p>In 15 libraries that we had never looked at, it was typically 1.09× as fast, and 0.52× in the slowest.</p>
-              : <p>On GitHub’s other ARM64 processor, a Neoverse V3, it was typically 0.92×.</p>}
+              : <p>On GitHub’s other ARM64 processor, a Neoverse V3, it was typically 0.92×, measured before release 0.6.</p>}
           </>}
         </div>
       ))}
-      <p>The benchmarks aren’t ours: {count('LuaJIT')} come from LuaJIT, and {count('Luau')} from <a href="https://github.com/luau-lang/luau/tree/master/bench/tests">Luau</a>, all of its benchmarks that also run in Lua and LuaJIT. In the browser, {wasm.length} of them count. O++ has been tuned on LuaJIT’s, and on a few of Luau’s.</p>
+      <p>The benchmarks aren’t ours: {count('LuaJIT')} come from LuaJIT, and {count('Luau')} from <a href="https://github.com/luau-lang/luau/tree/master/bench/tests">Luau</a>, all of its benchmarks that also run in Lua and LuaJIT. In the browser, {wasm.length} of them count. O++ has been tuned on LuaJIT’s, and on several of Luau’s.</p>
       <button id="expand" aria-expanded="false" aria-controls="chart">View all benchmarks ↓</button>
     </div>
     <div id="chart">
