@@ -1478,6 +1478,8 @@ struct Gen {
     helpers: Vec<u64>
     /// Whether the program uses the FFI.
     has_c: bool
+    /// The metatable of Luau's vectors.
+    vec_meta: u32
     /// For each instruction that looks up a built-in function, or the table with it, what it found when compilation
     /// started, or nil; `known` has those that the loop's check, whose label is in `checks`, makes sure of.
     found: Vec<Value>
@@ -1735,6 +1737,7 @@ priv fn single(id: u32, b: u64) -> bool {
     if id >= N_L_MATH && id < N_L_UTF8 { return luau_math_fits(id, b) }
     if id >= N_L_BUFFER && id < N_L_BUFFER + 15 { return is_buffer(id) && b == if id == N_L_BUFFER + 4 { 2 } else { 3 } }
     if id == N_L_TYPEOF { return b == 2 }
+    if vector_fits(id, b - 1) { return b >= 2 }
     match id {
         N_SQRT | N_FLOOR | N_CEIL | N_SIN | N_COS | N_TAN | N_ASIN | N_ACOS | N_EXP | N_LOG | N_TOINT | N_ABS => b == 2,
         N_MAX | N_MIN => b >= 2 && b <= 9,
@@ -2215,13 +2218,13 @@ pub fn Vm.jit_compile(mut vm: Vm, p: u64, base: u64, cl: u64, guess: bool) needs
         facts: [], shared: Vec.filled<bool>(256, false), seen: [], upvals: [], names: [], count: NONE.to_u64()
         params: h.params.to_u64(), flags: h.flags
         body: [], out: [], nups: vm.protos[p].nups.to_u64(), kids: [], spots: [], bad: false
-        guessing: guess, guessed: false, loops: [], homes: [], lead: [], libm: [1; 12], helpers: [], has_c: vm.types_of_c() != 0
+        guessing: guess, guessed: false, loops: [], homes: [], lead: [], libm: [1; 12], helpers: [], has_c: vm.types_of_c() != 0, vec_meta: vm.vec_meta
         found: [], hint: [], known: [], checks: [], sure: [], steady: [], env: [], globals: vm.globals.to_i64(), spans: [], ix: vm.t.ix.to_u64()
         lazy: [], made: [], lost: [], final: false, edges: [], raw: [], stops: [], early: false, cold: [], misses: []
     }
     gen.j.join = true
     for f in 0..12 { gen.libm[f] = vm.libm_at(f) }
-    for k in 0u32..27 { gen.helpers.push(Native.b_at(k)) }
+    for k in 0u32..28 { gen.helpers.push(Native.b_at(k)) }
     for i in 0..n { gen.code.push(vm.code[gen.first + i]); gen.redone.push(vm.code[gen.first + i]); gen.orig.push(i); gen.way_in.push(true); gen.call.push(0); gen.was.push(NO_VALUES) }
     // The function itself.
     gen.inl.push(Inl { up: 0, at: 0, a: 0, n: 0, want: 0, proto: p, first: gen.first, kb: 0, cl, exact: true, ups: [], tail: false, from: 0 })
@@ -2593,6 +2596,7 @@ fn Gen.guess_float(s: Gen, x: u32, y: u32, b: u64, c: Src) -> bool {
     if !s.guessing || (x == INT && y == INT) || (x < 128 && x != INT && x != FLT) || (y < 128 && y != INT && y != FLT) { return false }
     let other = match c { .Reg(r) => s.saw(r).tag, .K(k) => k.tag }
     let mine = s.saw(b).tag
+    if s.luau && (mine == UDATA || other == UDATA) { return false }
     let fine = mine != TAB && other != TAB
     x == FLT || y == FLT || (fine && ((x > 128 && mine == FLT) || (y > 128 && other == FLT)))
 }
@@ -2613,7 +2617,7 @@ priv fn Gen.arith_guess(mut s: Gen, x: u8, y: u8, b: u64, c: Src) -> u8 {
 }
 /// `t` if it is known, or else a guess.
 priv fn Gen.or_guess(mut s: Gen, t: u8, b: u64, guess: u32) -> u8 {
-    if t != ANY || !s.guessing || s.saw(b).tag == TAB { return t }
+    if t != ANY || !s.guessing || s.saw(b).tag == TAB || (s.luau && (s.saw(b).tag == UDATA || (i_op(s.code[s.pc]) == OP_DIV && s.saw(i_rc(s.code[s.pc]).to_u64()).tag == UDATA))) { return t }
     s.guessed = true
     guess.to_u8()
 }
@@ -4272,11 +4276,13 @@ priv fn Gen.arith(mut s: Gen, op: u8, a: u64, b: u64, c: Src) {
         if c is .Reg(r) { s.guard(b, INT, mix); s.need(r, FLT) } else { s.need(b, FLT) }
         s.j.bind(mix)
     }
+    let vecs = s.may_vec(a, b, c)
     let d = s.dest(a, FLT, c, 0)
     if !s.in_home(d, b, FLT) { s.num(d, .Reg(b)) }
     s.num(1, c)
     s.j.r(sse, d, 1)
     if d == 0 { s.put_float(a) }
+    s.vec_sum(vecs, op, a, b, c)
     s.j.bind(done)
 }
 
@@ -4284,11 +4290,68 @@ priv fn Gen.arith(mut s: Gen, op: u8, a: u64, b: u64, c: Src) {
 priv fn Gen.in_home(s: Gen, d: u8, r: u64, t: u32) -> bool { s.fact(r) == t && s.home(r, t) == d && d != 0 }
 
 priv fn Gen.divide(mut s: Gen, a: u64, b: u64, c: Src) {
+    let vecs = s.may_vec(a, b, c)
     let d = s.dest(a, FLT, c, 0)
     if !s.in_home(d, b, FLT) { s.num(d, .Reg(b)) }
     s.num(1, c)
     s.j.r(FDIV, d, 1)
     if d == 0 { s.put_float(a) }
+    s.vec_sum(vecs, DIV, a, b, c)
+}
+/// If `b op c` may have one of Luau's vectors, and register `a` may get one: jumps to the label that this gives for them, else `UNSET`.
+priv fn Gen.may_vec(mut s: Gen, a: u64, b: u64, c: Src) -> u32 {
+    let next = (s.pc + 1) * s.regs + a
+    let two = match c { .Reg(r) => s.fact(r) >= 128, .K(_) => false }
+    if !s.luau || next >= s.facts.len() || s.facts[next] < ANY || (s.fact(b) < 128 && !two) { return UNSET }
+    let l = s.j.label()
+    if s.fact(b) >= 128 { s.j.mi(false, X_CMP, RBP, rt(b), UDATA.to_i64()); s.j.jcc(CC_E, l) }
+    if c is .Reg(r) { if two { s.j.mi(false, X_CMP, RBP, rt(r), UDATA.to_i64()); s.j.jcc(CC_E, l) } }
+    l
+}
+/// What is at that label, behind the code for numbers.
+priv fn Gen.vec_sum(mut s: Gen, l: u32, op: u8, a: u64, b: u64, c: Src) {
+    if l == UNSET { return }
+    let over = s.j.label()
+    s.j.jmp(over)
+    s.j.bind(l)
+    s.vec_arg(0, .Reg(b))
+    s.vec_arg(1, c)
+    s.vec_do(16 + op.to_u64(), 2)
+    s.got(a)
+    s.j.bind(over)
+}
+/// Argument `i` of `loop_vec`.
+priv fn Gen.vec_arg(mut s: Gen, i: i64, v: Src) {
+    match v {
+        .Reg(r) => { s.get(RAX, r); s.pass_r(1 + i * 2, RAX); s.load_tag(RAX, r); s.pass_r(2 + i * 2, RAX) }
+        .K(k) => { s.pass_k(1 + i * 2, k.bits.to_i64()); s.pass_k(2 + i * 2, k.tag.to_i64()) }
+    }
+}
+/// `rcx` and tag `edx` = what `loop_vec` makes of the `n` arguments.
+priv fn Gen.vec_do(mut s: Gen, op: u64, n: u64) {
+    s.pass_k(0, (op | n << 8 | s.vec_meta.to_u64() << 32).to_i64())
+    s.helper(27)
+    s.j.ld(RDX, RBX, VM_AREA + CALL.to_i64() * 8)
+    s.j.test(true, RDX)
+    s.leave(CC_E)
+    s.j.ld(RCX, RBX, VM_AREA + (CALL.to_i64() + 1) * 8)
+}
+/// Register `a` = part `key` of the vector in register `r`, or in upvalue `r` if `up`, if that is one. Goes on for all else.
+priv fn Gen.vec_field(mut s: Gen, a: u64, r: u64, up: bool, key: Value) {
+    let at = vector_part(key.bits)
+    if !s.luau || at == 0 || (if up { s.up_at(s.pc, r).tag != UDATA } else { s.fact(r) < 128 }) { return }
+    let no = s.j.label()
+    if up { s.upval_at(r); s.j.mi(false, X_CMP, RAX, 8, UDATA.to_i64()) } else { s.j.mi(false, X_CMP, RBP, rt(r), UDATA.to_i64()) }
+    s.j.jcc(CC_NE, no)
+    if up { s.j.ld(RAX, RAX, 0) } else { s.get(RAX, r) }
+    s.data_of_rax()
+    s.j.mi(false, X_CMP, RAX, 0, UD_VEC.to_i64())
+    s.leave(CC_NE)
+    s.j.peek(8, 0, RAX, at)
+    s.put_float(a)
+    let next = s.to(s.pc + 1)
+    s.j.jmp(next)
+    s.j.bind(no)
 }
 
 /// The code for `Jit.modulo`: a - trunc(a / b) * b with one rounding, which is exact if the quotient is below 2^52 and right or
@@ -4408,6 +4471,7 @@ priv fn Asm.split_modulo(mut j: Asm, keep: i64, fix: u32) {
 priv fn Gen.int_div(mut s: Gen, op: u8, a: u64, b: u64, c: Src) {
     let float = s.j.label(); let over = s.j.label()
     let sure = s.fact(b) == INT && (match c { .Reg(r) => s.fact(r) == INT, .K(k) => k.tag == INT })
+    let vecs: u32 = UNSET
     if s.may(b, INT) && s.may_src(c, INT) {
         s.guard(b, INT, float)
         if c is .Reg(r) { s.guard(r, INT, float) }
@@ -4416,6 +4480,7 @@ priv fn Gen.int_div(mut s: Gen, op: u8, a: u64, b: u64, c: Src) {
         s.j.jmp(over)
     }
     s.j.bind(float)
+    if op == IDIV { vecs = s.may_vec(a, b, c) }
     if op == MOD && s.g.modulo == 0 { s.stop(); s.j.bind(over); return }
     s.num(0, .Reg(b))
     s.num(1, c)
@@ -4426,6 +4491,7 @@ priv fn Gen.int_div(mut s: Gen, op: u8, a: u64, b: u64, c: Src) {
         s.j.call_far(s.g.modulo)
     }
     s.put_float(a)
+    s.vec_sum(vecs, op, a, b, c)
     s.j.bind(over)
 }
 
@@ -4607,7 +4673,7 @@ priv fn Gen.equal(mut s: Gen, i: u64, a: u64, b: u64) {
         s.float_eq(yes, no)
         return
     }
-    let other = s.j.label(); let float = s.j.label()
+    let other = s.j.label(); let float = s.j.label(); let vecs = s.j.label()
     s.j.ldw(RAX, RBP, rt(a))
     s.j.ldw(RCX, RBP, rt(b))
     s.j.rr(false, X_CMP, RAX, RCX)
@@ -4621,7 +4687,7 @@ priv fn Gen.equal(mut s: Gen, i: u64, a: u64, b: u64) {
         let differ = s.j.label()
         s.j.jcc(CC_NE, differ)
         s.j.ri(false, X_CMP, RAX, UDATA.to_i64())
-        s.leave(CC_E)
+        s.j.jcc(CC_E, vecs)
         s.j.ri(false, X_CMP, RAX, TAB.to_i64())
         s.j.jcc(CC_NE, yes)
         s.get(RSI, a)
@@ -4637,7 +4703,15 @@ priv fn Gen.equal(mut s: Gen, i: u64, a: u64, b: u64) {
     s.j.ri(false, X_CMP, RAX, TAB.to_i64())
     s.j.jcc(CC_E, objects)
     s.j.ri(false, X_CMP, RAX, UDATA.to_i64())
-    s.leave(CC_E)
+    if s.luau {
+        s.j.jcc(CC_NE, no)
+        s.j.bind(vecs)
+        s.vec_arg(0, .Reg(a))
+        s.vec_arg(1, .Reg(b))
+        s.vec_do(32, 2)
+        s.j.test(true, RCX)
+        s.j.jcc(CC_NE, yes)
+    } else { s.leave(CC_E) }
     s.j.jmp(no)
     s.j.bind(objects)
     s.get(RSI, a)
@@ -5750,6 +5824,7 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
         k if k == N_L_MATH + 14 => b >= 1 && b <= 3 && want == 1,
         k if k >= N_L_MATH && k < N_L_UTF8 => want == 1 && luau_math_fits(k, b) && (k != N_L_MATH + 12 || s.libm[LM_POW] != 1),
         k if k >= N_L_BIT && k < N_L_BUFFER => want == 1 && bit32_fits(k, b),
+        k if k != NONE && k >= N_L_VECTOR => want == 1 && b >= 2 && vector_fits(k, b - 1),
         k if k >= N_L_BUFFER && k < N_L_BUFFER + 15 => want == 1 && single(k, b),
         k if k != NONE && k > N_L_BUFFER + 15 && is_buffer(k) => b == 4 && (want == 0 || want == 1) && !tail,
         _ => false,
@@ -5904,6 +5979,11 @@ priv fn Gen.natives(mut s: Gen, a: u64, b: u64, want: i64, tail: bool) {
             s.put_int(a, RAX)
         }
         f if f >= N_L_BIT && f < N_L_BUFFER => { s.bit32(f - N_L_BIT, a, b); s.put_int(a, RAX) }
+        f if f >= N_L_VECTOR => {
+            for r in 1..b { s.vec_arg((r - 1).to_i64(), .Reg(a + r)) }
+            s.vec_do((f - N_L_VECTOR).to_u64(), b - 1)
+            s.got(a)
+        }
         f if f >= N_L_BUFFER && f < N_L_END => s.buffer(f - N_L_BUFFER, a, want),
         N_ABS => {
             let float = s.j.label(); let done = s.j.label()
@@ -7445,8 +7525,8 @@ priv fn Gen.one(mut s: Gen, i: u64) {
             s.got(a)
         }
         OP_SETUPVAL => { if s.may_hold(.Reg(a)) { s.not_in(GC_MARK) }; s.upval_at(i_b(i)); s.put_val(.Reg(a), RAX, 0, 8) }
-        OP_GETTABUP => { let k = s.key(i_c(i)); s.c_data(i_b(i), true, .K(s.ks[i_c(i)]), .None, a); s.table_up(i_b(i)); s.field(k); s.got(a) }
-        OP_GETFIELD => { let k = s.key(i_c(i)); s.c_data(b, false, .K(s.ks[i_c(i)]), .None, a); s.table_of(b); s.field(k); s.got(a) }
+        OP_GETTABUP => { let k = s.key(i_c(i)); s.vec_field(a, i_b(i), true, s.ks[i_c(i)]); s.c_data(i_b(i), true, .K(s.ks[i_c(i)]), .None, a); s.table_up(i_b(i)); s.field(k); s.got(a) }
+        OP_GETFIELD => { let k = s.key(i_c(i)); s.vec_field(a, b, false, s.ks[i_c(i)]); s.c_data(b, false, .K(s.ks[i_c(i)]), .None, a); s.table_of(b); s.field(k); s.got(a) }
         OP_SETTABUP => { let k = s.key(i_b(i)); s.c_data(a, true, .K(s.ks[i_b(i)]), .Some(v), a); s.table_up(a); s.set_field(k, v) }
         OP_SETFIELD => { let k = s.key(i_b(i)); s.c_data(a, false, .K(s.ks[i_b(i)]), .Some(v), a); s.table_of(a); s.set_field(k, v) }
         OP_SELF => {
@@ -7674,12 +7754,14 @@ priv fn Gen.one(mut s: Gen, i: u64) {
                 s.j.jmp(next)
             }
             s.j.bind(float)
+            let vecs = s.may_vec(a, b, .K(VNIL))
             s.need(b, FLT)
             // btc rax, 63
             s.get(RAX, b)
             s.j.flip_top(RAX)
             s.j.r(G2F, 0, RAX)
             s.put_float(a)
+            s.vec_sum(vecs, UNM, a, b, .Reg(b))
         }
         OP_BNOT => {
             s.need(b, INT)

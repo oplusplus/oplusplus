@@ -13,6 +13,10 @@ pub const L_BUFFER_VECTORS: str = "readvectorf32x2 readvectorf32x3 writevectorf3
 priv const N_VEC_INDEX: u32 = N_L_VECTOR + 14
 pub const N_L_BUFVEC: u32 = N_VEC_INDEX + 1
 pub const N_VEC_END: u32 = N_L_BUFVEC + 4
+/// Whether compiled code can do function `op` of `vector` with `n` arguments: all but `angle`.
+pub fn vector_fits(id: u32, n: u64) -> bool { id >= N_L_VECTOR && id < N_VEC_INDEX && id != N_L_VECTOR + 1 && n >= 1 && n <= 3 }
+/// Which part of a vector the string with number `id` names, as its place in the userdata, or 0. Strings of one byte have its number and 1.
+pub fn vector_part(id: u64) -> i64 { if id == 0 || id > 256 { return 0 }; let c = (id - 1) | 32; if c >= 120 && c <= 122 { (c * 4).to_i64() - 472 } else { 0 } }
 
 @derive(Copy)
 pub struct V3 { pub x: f32, pub y: f32, pub z: f32 }
@@ -25,6 +29,8 @@ pub fn Vm.vec(vm: Vm, v: Value) -> V3 {
 pub fn Vm.new_vec(mut vm: Vm, x: f32, y: f32, z: f32) -> Value {
     let v = vm.new_udata(UD_VEC, x.to_bits().to_u64() | (y.to_bits().to_u64() << 32), vm.vec_meta)
     vm.uds[v.bits].size = z.to_bits().to_u64()
+    // Machine code makes them of these.
+    if vm.area[BOXES] == 0 { vm.more_boxes() }
     v
 }
 pub fn Vm.same_vec(vm: Vm, a: Value, b: Value) -> bool {

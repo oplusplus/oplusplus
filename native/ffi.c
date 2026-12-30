@@ -870,8 +870,102 @@ static void loop_random(uint64_t *c) {
   if (!c[1]) { uint64_t low = loop_draw(rng); double x = (double)(low | loop_draw(rng) << 32) / 18446744073709551616.0; memcpy(c, &x, 8); return; }
   c[0] = c[2] + ((c[3] - c[2] + 1) * loop_draw(rng) >> 32);
 }
+/* Luau's vectors, as lua/vector.blood has them, with the parts of a new one: function `op` of `vector`, or 16 and the number of an operator, or
+   32 for `==`. The `n` values at `a` are pairs of bits and tag, and so is the result at `to`; 0 if the interpreter has to do it. */
+typedef struct { float p[3]; } Vec3;
+static float vec_dot(const float *a, const float *b) {
+  float x = a[0] * b[0], y = a[1] * b[1], z = a[2] * b[2];
+  x = x + y;
+  return x + z;
+}
+static int vec_do(uint8_t *vm, uint32_t op, uint32_t n, uint32_t meta, const uint64_t *a, uint64_t *to) {
+#pragma STDC FP_CONTRACT OFF
+  uint8_t *uds = (uint8_t *)(uintptr_t)*(uint64_t *)(vm + 5840);
+  Vec3 v[3], r;
+  int is[3] = { 0, 0, 0 };
+  if (!n || n > 3) return 0;
+  for (uint32_t i = 0; i < n; i++) {
+    uint32_t tag = (uint32_t)a[i * 2 + 1];
+    if (tag == 9) {
+      const uint8_t *u = uds + (a[i * 2] << 6);
+      if (*(const uint32_t *)u != 0x7EC) return 0;
+      memcpy(v + i, u + 8, 12);
+      is[i] = 1;
+    } else if (tag == 3 || tag == 4) {
+      double d;
+      if (tag == 3) d = (double)(int64_t)a[i * 2]; else memcpy(&d, a + i * 2, 8);
+      v[i].p[0] = v[i].p[1] = v[i].p[2] = (float)d;
+    } else return 0;
+  }
+  const float *x = v[0].p, *y = v[1].p, *z = v[2].p;
+  double number = 0;
+  int single = 0;
+  if (op == 32) {
+    if (!is[0] || !is[1]) return 0;
+    to[0] = x[0] == y[0] && x[1] == y[1] && x[2] == y[2];
+    to[1] = 1;
+    return 1;
+  } else if (op >= 16) {
+    op -= 16;
+    if (op <= 1 && !(is[0] && is[1])) return 0;
+    if (op == 12 ? !is[0] : !(is[0] || is[1])) return 0;
+    for (int i = 0; i < 3; i++) switch (op) {
+      case 0: r.p[i] = x[i] + y[i]; break;
+      case 1: r.p[i] = x[i] - y[i]; break;
+      case 2: r.p[i] = x[i] * y[i]; break;
+      case 5: r.p[i] = x[i] / y[i]; break;
+      case 6: r.p[i] = (float)__builtin_floor((double)x[i] / (double)y[i]); break;
+      case 12: r.p[i] = -x[i]; break;
+      default: return 0;
+    }
+  } else if (op == 4) {
+    if (n < 2 || is[0] || is[1] || is[2]) return 0;
+    r.p[0] = x[0]; r.p[1] = y[0]; r.p[2] = n > 2 ? z[0] : 0;
+  } else {
+    static const uint8_t need[14] = { 1, 9, 1, 3, 9, 2, 2, 1, 2, 1, 1, 1, 1, 1 };
+    if (op > 13 || n < need[op]) return 0;
+    for (uint32_t i = 0; i < (op == 10 || op == 11 ? n : need[op]); i++) if (!is[i]) return 0;
+    if (op == 8 && (n < 3 || is[2])) return 0;
+    if (op == 6) { number = vec_dot(x, y); single = 1; }
+    if (op == 9) { number = __builtin_sqrtf(vec_dot(x, x)); single = 1; }
+    float k = op == 12 ? 1 / __builtin_sqrtf(vec_dot(x, x)) : 0;
+    for (int i = 0; i < 3; i++) switch (op) {
+      case 0: r.p[i] = __builtin_fabsf(x[i]); break;
+      case 2: r.p[i] = (float)__builtin_ceil(x[i]); break;
+      case 3: if (!(y[i] <= z[i])) return 0; r.p[i] = x[i] < y[i] ? y[i] : x[i]; if (r.p[i] > z[i]) r.p[i] = z[i]; break;
+      case 5: { int j = (i + 1) % 3, l = (i + 2) % 3; float p = x[j] * y[l], q = x[l] * y[j]; r.p[i] = p - q; break; }
+      case 7: r.p[i] = (float)__builtin_floor(x[i]); break;
+      case 8: { float d = y[i] - x[i], m = d * z[0]; r.p[i] = z[0] == 1 ? y[i] : x[i] + m; break; }
+      case 10: r.p[i] = x[i]; for (uint32_t j = 1; j < n; j++) if (r.p[i] < v[j].p[i]) r.p[i] = v[j].p[i]; break;
+      case 11: r.p[i] = x[i]; for (uint32_t j = 1; j < n; j++) if (v[j].p[i] < r.p[i]) r.p[i] = v[j].p[i]; break;
+      case 12: r.p[i] = x[i] * k; break;
+      case 13: r.p[i] = (float)(x[i] > 0) - (float)(x[i] < 0); break;
+    }
+  }
+  if (single) { memcpy(to, &number, 8); to[1] = 4; return 1; }
+  /* As `Asm.new_box`. */
+  uint64_t *boxes = (uint64_t *)(vm + 688 + 438 * 8), *fresh = (uint64_t *)(vm + 480);
+  if (fresh[0] > fresh[1] || !*boxes) return 0;
+  uint32_t id = ((uint32_t *)(boxes + 1))[--*boxes];
+  uint8_t *u = uds + ((uint64_t)id << 6);
+  *(uint32_t *)u = 0x7EC;
+  memcpy(u + 8, r.p, 12);
+  *(uint32_t *)(u + 20) = 0;
+  *(uint32_t *)(u + 24) = meta;
+  *(uint32_t *)(u + 56) = vm[501] + 256u;
+  *fresh += 100;
+  to[0] = id;
+  to[1] = 9;
+  return 1;
+}
+/* The same for what is from `c[1]` on: `c[0]` is `op`, and from bit 8 on `n` and from bit 32 on the metatable. That gets the result's tag, or 0, and `c[1]` its bits. */
+static void loop_vec(uint64_t *c) {
+  uint64_t to[2];
+  c[0] = vec_do((uint8_t *)c - 688 - 115 * 8, c[0] & 255, c[0] >> 8 & 255, (uint32_t)(c[0] >> 32), c + 1, to) ? to[1] : 0;
+  c[1] = to[0];
+}
 uint64_t opp_b_at(uint32_t which) {
-  static void (*const all[])(uint64_t *) = { loop_put, loop_int, loop_skip, loop_reset, loop_text, loop_num, loop_join, loop_rep, loop_key, loop_case, loop_tonumber, loop_find, loop_concat, loop_format, loop_base, loop_chars, loop_move, loop_spot, loop_order, loop_shift, loop_match, loop_got, loop_gsub, loop_ctext, loop_bytes, loop_noise, loop_random };
+  static void (*const all[])(uint64_t *) = { loop_put, loop_int, loop_skip, loop_reset, loop_text, loop_num, loop_join, loop_rep, loop_key, loop_case, loop_tonumber, loop_find, loop_concat, loop_format, loop_base, loop_chars, loop_move, loop_spot, loop_order, loop_shift, loop_match, loop_got, loop_gsub, loop_ctext, loop_bytes, loop_noise, loop_random, loop_vec };
   return (uint64_t)(uintptr_t)all[which];
 }
 
