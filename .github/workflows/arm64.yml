@@ -72,6 +72,11 @@ jobs:
           ONLY=none bench/luajit.sh $l $j $o; ONLY=none bench/luau.sh $l $j $o
           old=(); for c in $BASES; do old+=("$c=$PWD/out/base/$c/out/opp --luajit"); done
           python3 bench/all.py 5 luajit=$j "opp=$o --luajit" "${old[@]}" "opp-int=$o --luajit -joff" lua55=$l "lua55-opp=$o" || echo "::warning::some output differs"
+      # Luau at the commit that bench/luau.sh has just downloaded, 0.751.
+      - name: Against Luau
+        run: |
+          make -s -j4 -C out/luau-bench config=release luau
+          python3 bench/vs-luau.py 5 $PWD/out/luau-bench/luau $PWD/out/opp || echo "::warning::some output differs"
       - name: Larger programs
         run: |
           l=$PWD/../lua/lua j=$PWD/../luajit/src/luajit o=$PWD/out/opp
