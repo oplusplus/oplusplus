@@ -57,7 +57,7 @@ for b in out/opp out/opp-eager; do timeout 60 $b $m tests/$t.lua 2>&1 | cmp - "$
 for b in out/opp out/opp-eager; do timeout 60 $b tests/numbers.lua 2>&1 | cmp - "$W/want" && echo "numbers are as in C Lua" || { echo "FAIL numbers.lua with $b"; bad=1; }; done
 "$W/ref/lua" tests/text.lua > "$W/want" 2>&1 || bad=1
 for b in out/opp out/opp-eager; do timeout 60 $b tests/text.lua 2>&1 | cmp - "$W/want" && echo "text files are as in C Lua" || { echo "FAIL text.lua with $b"; bad=1; }; done
-for t in jit calls; do "$W/ref/lua" tests/$t.lua > "$W/want" 2>&1 || bad=1
+for t in jit calls rounded; do "$W/ref/lua" tests/$t.lua > "$W/want" 2>&1 || bad=1
 for b in out/opp out/opp-eager; do timeout 60 $b tests/$t.lua 2>&1 | cmp - "$W/want" && echo "$t is as in C Lua" || { echo "FAIL $t.lua with $b"; bad=1; }; done; done
 # Random C functions, called through the FFI.
 for s in 1 2 $RANDOM $RANDOM; do
