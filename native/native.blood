@@ -55,6 +55,7 @@ pub extern service Sys {
     priv fn b_skip(at: u64, n: i64) -> u64 = "opp_b_skip";
     priv fn b_reset(at: u64) -> u64 = "opp_b_reset";
     priv fn b_at(which: u32) -> u64 = "opp_b_at";
+    priv fn b_noise(x: f64, y: f64, z: f64) -> f64 = "opp_b_noise";
     priv fn f_direct_at() -> u64 = "opp_f_direct_at";
     priv fn c_read(@ptr mut out: [u8], at: u64, n: u64) = "opp_c_read";
     @indirect priv fn run(fp: u64, @ptr mut vm: [u64], to: u64);
@@ -148,6 +149,7 @@ pub layer X64: opp.Native needs { Sys } {
     fn b_skip(at: u64, n: i64) -> u64 { Sys.b_skip(at, n) }
     fn b_reset(at: u64) -> u64 { Sys.b_reset(at) }
     fn b_at(which: u32) -> u64 { Sys.b_at(which) }
+    fn noise(x: f64, y: f64, z: f64) -> f64 { Sys.b_noise(x, y, z) }
     fn f_direct_at() -> u64 { Sys.f_direct_at() }
     fn free(base: u64) { if base != 0 { Sys.free(base, opp.JIT_AREA) } }
     fn trim() { Sys.trim() }

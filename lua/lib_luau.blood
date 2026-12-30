@@ -19,6 +19,7 @@ pub const N_L_UTF8: u32 = N_L_MATH + 20
 /// The iterator of `utf8.codes`, which has no name.
 pub const N_L_CODES: u32 = N_L_UTF8 + 5
 pub const N_L_OS: u32 = N_L_CODES + 1
+pub const N_L_TYPEOF: u32 = N_LUAU + 4
 pub const N_L_CO: u32 = N_L_OS + 3
 pub const N_L_DEBUG: u32 = N_L_CO + 5
 pub const N_L_BIT: u32 = N_L_DEBUG + 2
@@ -210,8 +211,9 @@ fn Vm.luau_random(mut vm: Vm) -> u64 {
     let r = old >> 59
     (x >> r | x << (32 - r) % 32) & 0xffffffff
 }
+/// `math.randomseed` of Luau.
 @overflow(wrap)
-fn Vm.luau_seed(mut vm: Vm, seed: u64) {
+pub fn Vm.luau_seed(mut vm: Vm, seed: u64) {
     vm.rng[0] = 0
     let _ = vm.luau_random()
     vm.rng[0] += seed
@@ -543,49 +545,6 @@ fn Vm.l_sift(mut vm: Vm, t: u64, f: Value, n: u64, l: i64, u: i64, root0: i64) n
     if root * 2 + 1 == count - 1 && vm.l_less(t, f, n, l + root, l + root * 2 + 1)? { vm.l_swap(t, l + root, l + root * 2 + 1) }
 }
 
-priv const HASH: [u8; 257] = [
-    151, 160, 137, 91, 90, 15, 131, 13, 201, 95, 96, 53, 194, 233, 7, 225, 140, 36, 103, 30, 69, 142, 8, 99, 37, 240, 21, 10, 23, 190, 6, 148,
-    247, 120, 234, 75, 0, 26, 197, 62, 94, 252, 219, 203, 117, 35, 11, 32, 57, 177, 33, 88, 237, 149, 56, 87, 174, 20, 125, 136, 171, 168, 68, 175,
-    74, 165, 71, 134, 139, 48, 27, 166, 77, 146, 158, 231, 83, 111, 229, 122, 60, 211, 133, 230, 220, 105, 92, 41, 55, 46, 245, 40, 244, 102, 143, 54,
-    65, 25, 63, 161, 1, 216, 80, 73, 209, 76, 132, 187, 208, 89, 18, 169, 200, 196, 135, 130, 116, 188, 159, 86, 164, 100, 109, 198, 173, 186, 3, 64,
-    52, 217, 226, 250, 124, 123, 5, 202, 38, 147, 118, 126, 255, 82, 85, 212, 207, 206, 59, 227, 47, 16, 58, 17, 182, 189, 28, 42, 223, 183, 170, 213,
-    119, 248, 152, 2, 44, 154, 163, 70, 221, 153, 101, 155, 167, 43, 172, 9, 129, 22, 39, 253, 19, 98, 108, 110, 79, 113, 224, 232, 178, 185, 112, 104,
-    218, 246, 97, 228, 251, 34, 242, 193, 238, 210, 144, 12, 191, 179, 162, 241, 81, 51, 145, 235, 249, 14, 239, 107, 49, 192, 214, 31, 181, 199, 106, 157,
-    184, 84, 204, 176, 115, 121, 50, 45, 127, 4, 150, 254, 138, 236, 205, 93, 222, 114, 67, 29, 24, 72, 243, 141, 128, 195, 78, 66, 215, 61, 156, 180,
-    151
-]
-priv const GRAD: [(f32, f32, f32); 16] = [(1.0, 1.0, 0.0), (-1.0, 1.0, 0.0), (1.0, -1.0, 0.0), (-1.0, -1.0, 0.0), (1.0, 0.0, 1.0), (-1.0, 0.0, 1.0), (1.0, 0.0, -1.0), (-1.0, 0.0, -1.0)
-    (0.0, 1.0, 1.0), (0.0, -1.0, 1.0), (0.0, 1.0, -1.0), (0.0, -1.0, -1.0), (1.0, 1.0, 0.0), (0.0, -1.0, 1.0), (-1.0, 1.0, 0.0), (0.0, -1.0, -1.0)]
-priv fn fade(t: f32) -> f32 { t * t * t * (t * (t * 6.0 - 15.0) + 10.0) }
-priv fn mix(t: f32, a: f32, b: f32) -> f32 { a + t * (b - a) }
-priv fn grad(h: u64, x: f32, y: f32, z: f32) -> f32 { let g = GRAD[HASH[h] & 15]; g.0 * x + g.1 * y + g.2 * z }
-/// Perlin noise, in the precision that Luau has: without its `FixMathNoisePrecision`, which is off in its program.
-priv fn perlin(x0: f64, y0: f64, z0: f64) -> f32 {
-    let at: [u64; 3] = [0; 3]
-    let d: [f32; 3] = [0.0; 3]
-    let i: u64 = 0
-    for v in [x0, y0, z0] {
-        let x = v.to_f32()
-        let low = std.f64.floor(x.to_f64())
-        at[i] = (as_c_int(low) & 255).to_u64()
-        d[i] = x - low.to_f32()
-        i += 1
-    }
-    let (x, y, z) = (d[0], d[1], d[2])
-    let (u, v, w) = (fade(x), fade(y), fade(z))
-    let a = (HASH[at[0]].to_u64() + at[1]) & 255
-    let aa = (HASH[a].to_u64() + at[2]) & 255
-    let ab = (HASH[a + 1].to_u64() + at[2]) & 255
-    let b = (HASH[at[0] + 1].to_u64() + at[1]) & 255
-    let ba = (HASH[b].to_u64() + at[2]) & 255
-    let bb = (HASH[b + 1].to_u64() + at[2]) & 255
-    let la = mix(u, grad(aa, x, y, z), grad(ba, x - 1.0, y, z))
-    let lb = mix(u, grad(ab, x, y - 1.0, z), grad(bb, x - 1.0, y - 1.0, z))
-    let lc = mix(u, grad(aa + 1, x, y, z - 1.0), grad(ba + 1, x - 1.0, y, z - 1.0))
-    let ld = mix(u, grad(ab + 1, x, y - 1.0, z - 1.0), grad(bb + 1, x - 1.0, y - 1.0, z - 1.0))
-    mix(w, mix(v, la, lb), mix(v, lc, ld))
-}
-
 @overflow(wrap)
 fn Vm.l_math(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw } {
     if op == 14 {
@@ -609,8 +568,11 @@ fn Vm.l_math(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw } 
             let low = vm.need_num(a, 2)?
             let high = vm.need_num(a, 3)?
             if !(low <= high) { fail vm.arg_error(3, "max must be greater than or equal to min") }
-            let r = if x < low { low } else { x }
-            vm.ret(a, luau_num(if r > high { high } else { r }))
+            // One of the three as it is, as loops expect.
+            let r = if x < low { 2u64 } else { 1 }
+            if (if r == 2 { low } else { x }) > high { r = 3 }
+            let v = vm.to_num(vm.arg(a, r))
+            vm.ret(a, v)
         }
         1 => vm.one(a, vm.hyper(13, x)),
         2 => vm.one(a, x / (std.f64.PI / 180.0)),
@@ -618,14 +580,14 @@ fn Vm.l_math(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw } 
         4 => vm.ret(a, Value.bool((x - x) == 0.0)),
         5 => vm.ret(a, Value.bool(x.abs() == std.f64.INFINITY)),
         6 => vm.ret(a, Value.bool(x.is_nan())),
-        7 => { let y = vm.need_num(a, 2)?; let t = vm.need_num(a, 3)?; vm.ret(a, luau_num(if t == 1.0 { y } else { x + (y - x) * t })) }
+        7 => { let y = vm.need_num(a, 2)?; let t = vm.need_num(a, 3)?; if t == 1.0 { let v = vm.to_num(vm.arg(a, 2)); vm.ret(a, v) } else { vm.one(a, x + (y - x) * t) } }
         8 => vm.one(a, vm.c_math(LM_LOG10, x, 0.0)),
         9 => {
             let p = vm.need_num(a, 2)?
             let q = vm.need_num(a, 3)?
             let r = vm.need_num(a, 4)?
             let s = vm.need_num(a, 5)?
-            vm.ret(a, luau_num(r + (x - p) * (s - r) / (q - p)))
+            vm.one(a, r + (x - p) * (s - r) / (q - p))
         }
         10 => {
             let i = if x < 0.0 { std.f64.ceil(x) } else { std.f64.floor(x) }
@@ -635,13 +597,14 @@ fn Vm.l_math(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw } 
         11 => {
             let y = if vm.arg(a, 2).none_or_nil() { 0.0 } else { vm.need_num(a, 2)? }
             let z = if vm.arg(a, 3).none_or_nil() { 0.0 } else { vm.need_num(a, 3)? }
-            vm.ret(a, luau_num(perlin(x, y, z).to_f64()))
+            vm.one(a, Native.noise(x, y, z))
         }
-        12 => { let y = vm.need_num(a, 2)?; vm.ret(a, luau_num(vm.pow(x, y))) }
+        12 => { let y = vm.need_num(a, 2)?; vm.one(a, vm.pow(x, y)) }
         13 => vm.one(a, x * (std.f64.PI / 180.0)),
         16 => {
             // Half away from 0. What is this large has no fraction.
-            if !(x.abs() < 4503599627370496.0) { return vm.ret(a, luau_num(x)) }
+            let v = vm.to_num(vm.arg(a, 1))
+            if v.tag == INT || !(x.abs() < 4503599627370496.0) { return vm.ret(a, v) }
             let r = std.f64.floor(x.abs())
             if x.abs() - r >= 0.5 { r += 1.0 }
             vm.ret(a, luau_num(if x.to_bits() >> 63 != 0 { -r } else { r }))
@@ -954,6 +917,11 @@ pub fn Vm.new_buffer(mut vm: Vm, n: u64) -> Value needs { Sys } fails { Throw } 
 fn Vm.out_of_bounds(mut vm: Vm) -> Throw { vm.error("buffer access out of bounds") }
 /// The kind and size of the numbers that the functions named `readf32` and so on take; see `Native.f_peek`.
 priv const SIZES: [(u32, i64); 8] = [(8, 4), (9, 8), (3, 2), (5, 4), (1, 1), (4, 2), (6, 4), (2, 1)]
+/// The kind and the size in bytes of what function `op` of `buffer` reads or writes, if it is one number.
+pub fn luau_access(op: u32) -> Option<(u32, i64)> {
+    if op < 6 || op == 11 || op == 15 || op == 16 || op == 22 || op > 25 { return .None }
+    .Some(SIZES[if op < 11 { op - 6 } else if op < 15 { op - 7 } else if op < 22 { op - 17 } else { op - 18 }])
+}
 
 @overflow(wrap)
 fn Vm.l_buffer(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw } {
@@ -1030,15 +998,14 @@ fn Vm.l_buffer(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw 
         }
         _ => {
             // `readstring` and `writestring` are among these in the lists.
-            let k = if op < 11 { op - 6 } else if op < 15 { op - 7 } else if op < 22 { op - 17 } else { op - 18 }
-            let (kind, size) = SIZES[k]
+            let (kind, size) = luau_access(op) ?? (0, 0)
             let off = vm.need_int(a, 2)?
             let x: u64 = if op < 15 { 0 } else if kind >= 8 { vm.need_num(a, 3)?.to_bits() } else { vm.need_bits(a, 3)?.to_u64() }
             if off < 0 || off + size > len { fail vm.out_of_bounds() }
             let p = at + off.to_u64()
             if op < 15 {
                 let x = Native.f_peek(p, kind)
-                return vm.ret(a, if kind >= 8 { luau_num(std.f64.from_bits(x)) } else { Value.int(x.to_i64()) })
+                return vm.ret(a, if kind >= 8 { Value.float(std.f64.from_bits(x)) } else { Value.int(x.to_i64()) })
             }
             Native.f_poke(p, kind, x)
             0

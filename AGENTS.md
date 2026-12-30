@@ -770,6 +770,14 @@ Started 2026-12-28. The interpreter, C modules, the FFI and callbacks work on AR
   loops (`Comp.opens`). Whether such a test passes changes with what V8 has optimized: measure the stack with `--no-liftoff --no-wasm-lazy-compilation` and `--stack-size`. Still too much there: about 350 functions in each other.
 - Test in Chromium, and with the eager module, before a push: a loop over a table in a compiled function failed only in the latter.
 
+- The compiler (2026-12-30). In a program its globals come through a metatable, so what looked like a call of an unknown function was `bit32.band`: `gen.hint` finds library functions through `vm.t.chain`. `bit32`, `buffer`, `//` with fractions,
+  `typeof`, `math.random`, `clamp`, `round`, `sign`, `pow` and `for k, v in t` for tables without a metatable run in functions and loops; `lerp`, `map`, `noise`, `deg`, `isnan` and the like in loops. In the browser functions call `luau_native` in `web/step.c`.
+- In the old modes a whole number may be `INT` or `FLT`. What a loop's code says about a result has to be what the interpreter stores, or garbage comes out. The sign of a nan can be seen, too (`string.format`), so `x % 0` is left to the processor.
+- `math.random` cuts its arguments to 32 bits before it looks at them. Only random programs showed that (`tests/fuzz/luaumath.py`). `os.clock` is the time that went by, not the processor's.
+- Loops may have 212 values in memory instead of 56 (`SPILLS`, `in_area`; the last places are at the end of `Vm.area`) and 4,000 instructions instead of 2,000, in all modes: sha3 653 to 29 ms, blake2b 329 to 36. For that `Trace.used` finds what is read in one go: it took a time that grew with the square.
+- A jump to a label that was never placed went to somewhere: `Asm.finish` gives up now, and the eager build stops with 17. In `Gen.natives` say what is not done in `fits`; a `return` in the middle leaves such a label. A side piece whose loop is retired, but still in `jat`, sent control round for ever (`Vm.leads_back`).
+- Against Luau 0.751 (quick build, 67 programs, medians): 2.9 times as fast as its interpreter; its `--codegen` 2.3 on the average. Still leaving: `table.create`, `buffer.create`, `table.clear`, `find` and `clone`, string templates, and `sort` with a function.
+
 ## WebAssembly
 
 The playground's module (`web/`). `web/opp.mjs` runs it as `opp`, in Node or in a browser, and `tests/web.sh` tests it against the normal build's interpreter (also on GitHub, job `web`).

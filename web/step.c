@@ -150,7 +150,7 @@ STEP(step_list) {
 STEP(step_len) {
   Val *v = V(y);
   uint64_t n;
-  if (v->t == STR) n = PTR(Ent, 4608)[v->b].len;
+  if (v->t == STR) n = PTR(Ent, 5888)[v->b].len;
   else {
     if (v->t != TAB) return 0;
     Table *t = PTR(Table, 336) + v->b;
@@ -218,7 +218,7 @@ STEP(step_dots_first) {
   return h->entry;
 }
 #define CALL_AT (&AT(uint64_t, 688 + 115 * 8))
-#define STRS (&AT(Strs, 4608))
+#define STRS (&AT(Strs, 5888))
 /* The `y` values from `x` on as one string, in `x`. */
 STEP(step_join) {
   Val *v = V(x);
@@ -271,9 +271,9 @@ STEP2(step_minus) (void)b; return a->t == FLT ? give(to, FLT, a->b ^ (uint64_t)1
 STEP(step_less) {
   Val *a = V(x), *b = V(y);
   if (a->t == STR && b->t == STR) {
-    Ent *p = PTR(Ent, 4608) + a->b, *q = PTR(Ent, 4608) + b->b;
+    Ent *p = PTR(Ent, 5888) + a->b, *q = PTR(Ent, 5888) + b->b;
     uint64_t n = p->len < q->len ? p->len : q->len;
-    int r = n ? memcmp(PTR(uint8_t, 4632) + p->off, PTR(uint8_t, 4632) + q->off, n) : 0;
+    int r = n ? memcmp(PTR(uint8_t, 5912) + p->off, PTR(uint8_t, 5912) + q->off, n) : 0;
     if (!r) r = p->len < q->len ? -1 : p->len > q->len;
     return 1 + (z ? r <= 0 : r < 0);
   }
@@ -291,6 +291,113 @@ STEP(step_same) {
   if (a->t <= TRUE || a->b == b->b) return 2;
   if (a->t == TAB && (PTR(Table, 336)[a->b].meta || PTR(Table, 336)[b->b].meta)) return 0;
   return 1;
+}
+/* `v` cut to 32 bits, as `Vm.need_bits`; 0 if it is no whole number. */
+static int bits_of(const Val *v, uint32_t *to) {
+  if (v->t == INT) { *to = (uint32_t)v->b; return 1; }
+  if (v->t != INT + 1) return 0;
+  double d = number_of(v);
+  if (!(d > -0x1p53 && d < 0x1p53) || d != (double)(int64_t)d) return 0;
+  *to = (uint32_t)(int64_t)d;
+  return 1;
+}
+/* Function `op` of Luau's `bit32`: as `Vm.l_bit`. */
+static uint32_t luau_bit(Val *f, uint32_t op, uint32_t n) {
+  const Val *a = f + 1;
+  uint32_t x, v = 0;
+  if (!bits_of(a, &x)) return 0;
+  if (op == 1 || op == 3 || op == 4 || op == 5) {
+    for (uint32_t i = 1; i < n; i++) { if (!bits_of(a + i, &v)) return 0; x = op == 3 ? x | v : op == 5 ? x ^ v : x & v; }
+    if (op == 4) { f->b = 0; f->t = x ? TRUE : FALSE; return 1; }
+    return give(f, INT, x);
+  }
+  if (op == 2) return give(f, INT, ~x);
+  if (op == 6) return give(f, INT, __builtin_bswap32(x));
+  if (op == 7) return give(f, INT, x ? (uint32_t)__builtin_clz(x) : 32);
+  if (op == 8) return give(f, INT, x ? (uint32_t)__builtin_ctz(x) : 32);
+  const Val *k = a + (op == 12 ? 2 : 1);
+  if (n < (op == 12 ? 3 : 2) || k->t != INT || (op == 12 && !bits_of(a + 1, &v))) return 0;
+  int64_t c = (int64_t)k->b;
+  if (c < 0 || c > 31) return 0;
+  switch (op) {
+  case 0: return give(f, INT, (uint32_t)((int32_t)x >> c));
+  case 11: return give(f, INT, x << c);
+  case 14: return give(f, INT, x >> c);
+  case 10: return give(f, INT, (uint32_t)(x << c | x >> (-c & 31)));
+  case 13: return give(f, INT, (uint32_t)(x >> c | x << (-c & 31)));
+  }
+  int64_t w = 1;
+  if (n > (op == 12 ? 3 : 2)) { if (k[1].t != INT) return 0; w = (int64_t)k[1].b; }
+  if (w < 1 || w > 32 || c + w > 32) return 0;
+  uint32_t mask = (uint32_t)(((uint64_t)1 << w) - 1);
+  return give(f, INT, op == 12 ? (x & ~(mask << c)) | (v & mask) << c : x >> c & mask);
+}
+/* The same for numbers in a `buffer`: as `Vm.l_buffer`. */
+static uint32_t luau_buffer(uint8_t *vm, Val *f, uint32_t op, uint32_t n, uint32_t want) {
+  static const uint8_t kinds[26] = { [6] = 7, 8, 2, 4, 0, [12] = 3, 5, 1, [17] = 7, 8, 2, 4, 0, [23] = 3, 5, 1 }, sizes[9] = { 1, 1, 2, 2, 4, 4, 0, 4, 8 };
+  if (f[1].t != UDATA_TAG) return 0;
+  uint8_t *u = PTR(uint8_t, 5840) + f[1].b * 64;
+  if (*(uint32_t *)u != 0xB) return 0;
+  uint64_t len = *(uint64_t *)(u + 16);
+  if (op == 4) return want == 1 ? give(f, INT, len) : 0;
+  if (op < 6 || op == 11 || op == 15 || op == 16 || op == 22 || n < 2 || f[2].t != INT) return 0;
+  uint32_t kind = kinds[op];
+  uint64_t at = f[2].b;
+  if (at > len || len - at < sizes[kind]) return 0;
+  uint8_t *p = (uint8_t *)(uintptr_t)*(uint64_t *)(u + 8) + at;
+  if (op < 15) {
+    if (want != 1) return 0;
+    switch (kind) {
+    case 0: return give(f, INT, (uint64_t)(int64_t)*(int8_t *)p);
+    case 1: return give(f, INT, *p);
+    case 2: { int16_t v; memcpy(&v, p, 2); return give(f, INT, (uint64_t)(int64_t)v); }
+    case 3: { uint16_t v; memcpy(&v, p, 2); return give(f, INT, v); }
+    case 4: { int32_t v; memcpy(&v, p, 4); return give(f, INT, (uint64_t)(int64_t)v); }
+    case 5: { uint32_t v; memcpy(&v, p, 4); return give(f, INT, v); }
+    case 7: { float v; memcpy(&v, p, 4); return give_f(f, v); }
+    default: { double v; memcpy(&v, p, 8); return give_f(f, v); }
+    }
+  }
+  if (n < 3 || want > 1) return 0;
+  if (kind >= 7) {
+    if (f[3].t - INT > 1) return 0;
+    double d = number_of(f + 3);
+    if (kind == 7) { float v = (float)d; memcpy(p, &v, 4); } else memcpy(p, &d, 8);
+  } else {
+    uint32_t v;
+    if (!bits_of(f + 3, &v)) return 0;
+    memcpy(p, &v, sizes[kind]);
+  }
+  if (want) give(f, NIL, 0);
+  return 1;
+}
+/* Some of Luau's own functions, by the numbers from `N_LUAU` = 240 on. */
+static uint32_t luau_native(uint8_t *vm, Val *f, uint32_t id, uint32_t n, uint32_t want) {
+  if (id >= 312) return id < 338 ? luau_buffer(vm, f, id - 312, n, want) : 0;
+  if (want != 1) return 0;
+  if (id >= 297) return luau_bit(f, id - 297, n);
+  const Val *a = f + 1;
+  if (id == 244) return a->t < 12 && a->t != UDATA_TAG ? give(f, STR, AT(uint64_t, 688 + (135 + a->t) * 8)) : 0;
+  if (a->t - INT > 1) return 0;
+  double d = number_of(a);
+  switch (id - 261) {
+  case 0: {
+    if (n < 3 || a[1].t - INT > 1 || a[2].t - INT > 1) return 0;
+    double low = number_of(a + 1), high = number_of(a + 2);
+    if (!(low <= high)) return 0;
+    *f = d < low ? a[1] : *a;
+    if (number_of(f) > high) *f = a[2];
+    return 1;
+  }
+  case 16: {
+    if (a->t == INT) return give(f, INT, a->b);
+    double low = __builtin_trunc(d), rest = d - low;
+    low += rest >= 0.5 ? 1 : rest <= -0.5 ? -1 : 0;
+    return low && low > -0x1p52 && low < 0x1p52 ? give(f, INT, (uint64_t)(int64_t)low) : 0;
+  }
+  case 17: return give(f, INT, d > 0 ? 1 : d < 0 ? (uint64_t)-1 : 0);
+  }
+  return 0;
 }
 /* The built-in function at `x` with `y` arguments, for `z` results: the plain cases of those that programs call most. */
 STEP(step_native) {
@@ -322,6 +429,7 @@ STEP(step_native) {
     if (z) *f = *a;
     return 1;
   }
+  if (id >= 240) return luau_native(vm, f, id, y, z);
   if (z != 1) return 0;
   switch (id) {
   case 21: return a->t < 12 && a->t != UDATA_TAG ? give(f, STR, AT(uint64_t, 688 + (135 + a->t) * 8)) : 0;
@@ -339,11 +447,11 @@ STEP(step_native) {
   }
   case 24: case 31: case 36: {
     if (a->t != STR) return 0;
-    Ent *e = PTR(Ent, 4608) + a->b;
+    Ent *e = PTR(Ent, 5888) + a->b;
     int64_t len = e->len, i = 1, j = len;
     if (id == 31) return give(f, INT, (uint64_t)len);
     if (y > 1) { if (b->t != INT) return 0; i = (int64_t)b->b; }
-    const uint8_t *d = PTR(uint8_t, 4632) + e->off;
+    const uint8_t *d = PTR(uint8_t, 5912) + e->off;
     if (id == 24) return y < 3 && i >= 1 && i <= len ? give(f, INT, d[i - 1]) : 0;
     if (y > 2) { if (b[1].t != INT) return 0; j = (int64_t)b[1].b; }
     if (y > 3 || y < 2 || PHASE == 2 || i < -len || j < -len) return 0;

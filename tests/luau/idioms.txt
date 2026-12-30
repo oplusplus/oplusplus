@@ -1,0 +1,28 @@
+18800
+false	./idioms.luau:2: attempt to iterate over a number value
+false	./idioms.luau:2: attempt to iterate over a string value
+false	./idioms.luau:2: attempt to iterate over a boolean value
+424712
+booleanboolean50 bufferbuffer50 functionfunction100 n333 numbernumber100 stringstring50 tabletable50 threadthread50 userdatauserdata50
+false	missing argument #1
+49185	246.882394142
+130841	3	1130073163	5	3
+935395
+false	invalid argument #2 to 'random' (interval is empty)
+false	invalid argument #2 to 'random' (interval is empty)
+false	invalid argument #2 to 'random' (interval is too large)
+false	invalid argument #1 to 'random' (interval is empty)
+false	wrong number of arguments
+false	invalid argument #1 to 'random' (number expected, got string)
+false	invalid argument #1 to 'random' (interval is empty)
+empty at	100
+2147483647	true	409280917692
+2147483648	false	./idioms.luau:30: invalid argument #1 to 'random' (interval is empty)
+4294967297	false	./idioms.luau:30: invalid argument #1 to 'random' (interval is empty)
+1000000000000000	false	./idioms.luau:30: invalid argument #1 to 'random' (interval is empty)
+true	-1095254088
+true	-853047947
+true	-1699279882
+true	-1519919202
+false	./idioms.luau:43: invalid argument #1 to 'random' (interval is empty)
+true

@@ -572,6 +572,19 @@ priv fn Fun.one(mut o: Fun, s: Gen, i: u64) {
         OP_TAILCALL => { o.w.get(o.vm); o.reg(a); o.w.k32(i_b(i).to_i64() - 1); o.w.k32(if i_k(i) { 1 } else { 0 }); o.steps(7); o.go_on() }
         OP_TFORPREP => {
             // Something else than a function takes more.
+            if s.luau {
+                // A table without a metatable, as in `Vm.iter_prep`.
+                let func = o.w.open(W_BLOCK, 0)
+                o.is(s, a, TAB); o.op(I_EQZ); o.w.br_if(func)
+                o.w.get(o.base); o.w.mem(L32, a.to_i64() * 16); o.table()
+                o.w.get(o.r); o.w.mem(L32, T_META); o.leave()
+                o.store(s, a, o.base, (a.to_i64() + 1) * 16)
+                for (r, bits, t) in [(a, N_NEXT.to_u64(), NAT), (a + 2, 0u64, NIL), (a + 3, 0u64, NIL)] {
+                    o.w.get(o.base); o.w.k64(bits); o.w.mem(S64, r.to_i64() * 16); o.w.get(o.base); o.w.k32(t.to_i64()); o.w.mem(S32, r.to_i64() * 16 + 8)
+                }
+                o.goto(s, (s.pc.to_i64() + 1 + i_sbx(i)).to_u64())
+                o.w.end()
+            }
             if s.luau { o.tag(s, a); o.w.k32(FN.to_i64()); o.op(I_SUB); o.w.k32(1); o.op(I_GTU); o.leave() }
             o.tag(s, a + 3); o.w.k32(FALSE.to_i64()); o.op(I_GTU); o.leave()
             // What is to be closed is the fourth value, the control variable the third.
