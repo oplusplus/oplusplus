@@ -1,0 +1,46 @@
+1, 2, 3	1, 2, 0	0.10000000149011612, 10000000000, -0	inf, nan, inf	vector	vector
+1	2	3	0.10000000149011612	0, 0, 0	1, 1, 1
+5, -1.5, -2.5	-3, -2.5, 9.5	4, -1, -21	0.25, -4, -0.5833333134651184	0, -4, -1	-1, 2, -3.5	2, -4, 7	2, -4, 7	0.5, -1, 1.75	2, -1, 0.5714285969734192	0, -1, 1	2, -1, 0	3, -6, 10.5
+-18	10.25, 20, 8.5	4.153311729431152	0.24077171087265015, -0.4815434217453003, 0.8427009582519531	2.2137512638463006	2.2137512638463006	2.2137512638463006
+1, -2, 3	4, 1, -6	1, 2, 3.5	1, 1, -1	0, 0, 0	1, 0, 1
+4, 0.5, 3.5	1, -2, -6	9, 9, 9	1, -2, 3.5	1.75, -1.375, 1.125	4, 0.5, -6
+true	true	true	true	false	false
+false	true	false
+attempt to perform arithmetic (add) on vector and number
+attempt to perform arithmetic (mod) on vector
+attempt to perform arithmetic (pow) on vector and number
+attempt to compare vector < vector
+attempt to get length of a vector value
+attempt to concatenate vector with string
+attempt to index vector with 'w'
+attempt to index vector with '1'
+attempt to index vector with 'x'
+attempt to call a vector value
+attempt to index vector with 'foo'
+missing argument #1 to 'create' (number expected)
+missing argument #2 to 'create' (number expected)
+invalid argument #3 to 'create' (number expected, got nil)
+missing argument #2 to 'dot' (vector expected)
+invalid argument #2 to 'dot' (vector expected, got number)
+missing argument #3 to 'lerp' (number expected)
+invalid argument #3 to 'clamp' (max.y must be greater than or equal to min.y)
+missing argument #1 to 'max' (vector expected)
+table index contains NaN
+table index contains NaN
+nil	nil
+attempt to modify a readonly table
+invalid argument #1 to 'setmetatable' (table expected, got vector)
+a	b	nil	b	1, -2, 3.5	1
+nil	1, -2, 3.5	c
+2	1, -2, 3.5 4, 0.5, -6	1, -2, 3.5	1, -2, 3.5
+1, -2, 3.5	1, -2, 0	4, 0.5, 0	3.5
+buffer access out of bounds
+buffer access out of bounds
+invalid argument #3 to 'writevectorf32x2' (vector expected, got number)
+0.625, -0.3125, 1.25	3.193359375
+-0.1875, -0.40625, 0.625	-36310.51171875
+350	148050
+7, 7, 7	true
+10000, 10000, 10000	9999.5, 9999.5, 9999.5
+2, -4, 7
+-0, 1, 0	4, 0.5, -6

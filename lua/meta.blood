@@ -60,8 +60,9 @@ fn Vm.call_meta(mut vm: Vm, f: Value, a: Value, b: Value, cont: u8, cdst: u32, s
 /// `stk[dst] = obj[key]`, in full. `from` says where `obj` came from, for messages: a register, or
 /// -2 - n for upvalue n.
 @inline(never)
-pub fn Vm.index(mut vm: Vm, obj0: Value, key: Value, dst: u64, from: i64) needs { Sys } fails { Throw } {
+pub fn Vm.index(mut vm: Vm, obj0: Value, key0: Value, dst: u64, from: i64) needs { Sys } fails { Throw } {
     let obj = obj0
+    let key = if key0.tag == UDATA { vm.vec_key(key0, false) } else { key0 }
     for _i in 0..2000 {
         let h = VNIL
         if obj.tag == TAB {
@@ -75,7 +76,7 @@ pub fn Vm.index(mut vm: Vm, obj0: Value, key: Value, dst: u64, from: i64) needs 
             if h.is_nil() { let m = vm.meta_of(obj); h = vm.in_meta(m, M_INDEX) }
             if h.is_nil() { fail vm.index_error(obj, key, if obj == obj0 { from } else { -1 }) }
         }
-        if h.is_func() { return vm.call_meta(h, obj, key, C_STORE, dst.to_u32(), 0)? }
+        if h.is_func() { return vm.call_meta(h, obj, key0, C_STORE, dst.to_u32(), 0)? }
         obj = h
     }
     fail vm.rt_error("'__index' chain too long; possible loop")
@@ -83,8 +84,9 @@ pub fn Vm.index(mut vm: Vm, obj0: Value, key: Value, dst: u64, from: i64) needs 
 
 /// `obj[key] = v`, in full. True when a metamethod's frame may be on the stack now.
 @inline(never)
-pub fn Vm.set_index(mut vm: Vm, obj0: Value, key: Value, v: Value, from: i64) -> bool needs { Sys } fails { Throw } {
+pub fn Vm.set_index(mut vm: Vm, obj0: Value, key0: Value, v: Value, from: i64) -> bool needs { Sys } fails { Throw } {
     let obj = obj0
+    let key = if key0.tag == UDATA { vm.vec_key(key0, false) } else { key0 }
     for _i in 0..2000 {
         let h = VNIL
         if obj.tag == TAB {
@@ -102,7 +104,7 @@ pub fn Vm.set_index(mut vm: Vm, obj0: Value, key: Value, v: Value, from: i64) ->
             vm.ensure(p)?
             vm.put(p, h)
             vm.put(p + 1, obj)
-            vm.put(p + 2, key)
+            vm.put(p + 2, key0)
             vm.put(p + 3, v)
             vm.precall(p, 3, 0, C_DROP, 0, 0)?
             return true
@@ -113,17 +115,23 @@ pub fn Vm.set_index(mut vm: Vm, obj0: Value, key: Value, v: Value, from: i64) ->
 }
 
 /// Stores without metamethods, refusing the keys a table cannot have.
-pub fn Vm.raw_set(mut vm: Vm, t: u64, key: Value, v: Value) fails { Throw } {
+pub fn Vm.raw_set(mut vm: Vm, t: u64, key0: Value, v: Value) fails { Throw } {
+    let key = key0
     if vm.t.v[t].bits & T_FROZEN != 0 { fail vm.frozen_error() }
     if key.tag == NIL { fail vm.rt_error("table index is nil") }
     if key.tag == FLT && key.as_float().is_nan() { fail vm.rt_error("table index is NaN") }
+    if key.tag == UDATA && vm.is_vec(key) {
+        if !vm.same_vec(key, key) { fail vm.rt_error("table index contains NaN") }
+        key = vm.vec_key(key, v.tag != NIL)
+    }
     vm.t.wrote(mut vm.gc, t, key, v)
     vm.t.fresh += vm.t.v[t].set(key, v)
 }
 
 // The same operations for natives, which wait for the result.
 
-pub fn Vm.get(mut vm: Vm, obj: Value, key: Value) -> Value needs { Sys } fails { Throw } {
+pub fn Vm.get(mut vm: Vm, obj: Value, key0: Value) -> Value needs { Sys } fails { Throw } {
+    let key = if key0.tag == UDATA { vm.vec_key(key0, false) } else { key0 }
     if obj.tag == TAB {
         let v = vm.t.v[obj.bits].get(key)
         if !v.is_nil() || vm.t.v[obj.bits].meta == 0 { return v }
@@ -140,7 +148,7 @@ pub fn Vm.get(mut vm: Vm, obj: Value, key: Value) -> Value needs { Sys } fails {
             h = vm.metamethod(o, M_INDEX)
             if h.is_nil() { fail vm.index_error(o, key, -1) }
         }
-        if h.is_func() { return vm.call1(h, o, key)? }
+        if h.is_func() { return vm.call1(h, o, key0)? }
         o = h
     }
     fail vm.rt_error("'__index' chain too long; possible loop")
@@ -189,6 +197,7 @@ pub fn Vm.len_of(mut vm: Vm, v: Value) -> i64 needs { Sys } fails { Throw } {
 }
 
 pub fn Vm.is_equal(mut vm: Vm, a: Value, b: Value) -> bool needs { Sys } fails { Throw } {
+    if a.tag == UDATA && vm.is_vec(a) && vm.is_vec(b) { return vm.same_vec(a, b) }
     // Luau asks `__eq` about an object and itself, too.
     let same = raw_eq(a, b)
     if same && !(vm.mode.luau && (a.tag == TAB || a.tag == UDATA)) { return true }
@@ -267,7 +276,7 @@ pub fn Vm.arith(mut vm: Vm, op: u8, a: Value, b: Value, dst: u64, oa: i64, ob: i
             if (if vm.mode.old { old_arith(op, x, y) } else { raw_arith(op, x, y) }) is .Some(v) { vm.put(dst, v); return }
         }
     }
-    if vm.c_arith(op, a, b, dst)? { return }
+    if vm.mode.luau { if vm.vec_arith(op, a, b, dst)? { return } } else if vm.c_arith(op, a, b, dst)? { return }
     let m = vm.metamethod(a, M_ARITH + op.to_u64())
     if m.is_nil() { m = vm.metamethod(b, M_ARITH + op.to_u64()) }
     if m.is_nil() {
@@ -362,6 +371,7 @@ fn Vm.branch(mut vm: Vm, taken: bool) {
 @inline(never)
 pub fn Vm.equal(mut vm: Vm, a: Value, b: Value, k: bool) needs { Sys } fails { Throw } {
     if a.tag != b.tag && !vm.mixed_eq(a, b) { vm.branch(!k); return }
+    if vm.is_vec(a) && vm.is_vec(b) { vm.branch(vm.same_vec(a, b) == k); return }
     if vm.c_compare(2, a, b) is .Some(r) { vm.branch(r == k); return }
     let m = vm.compare_method(a, b, M_EQ)
     if m.is_nil() { vm.branch((a.tag == b.tag && a.bits == b.bits) == k); return }

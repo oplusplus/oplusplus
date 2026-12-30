@@ -14,7 +14,7 @@ priv struct Fun {
     /// For each register, its local as a whole number and as a float, or 0.
     ints: Vec<u32>, flts: Vec<u32>
     /// Where the functions of web/step.c are in the table, and what lists are like.
-    step: [u32; 31], packed: bool
+    step: [u32; 37], packed: bool
     /// The block to leave by, the loop around all, and the block that ends where each instruction begins, or 0.
     out: u32, top: u32, blocks: Vec<u32>
     /// For each instruction, its place in the table of places to begin, for jumps back.
@@ -443,6 +443,12 @@ priv fn Fun.after(mut o: Fun, s: Gen, a: u64, n: u64) {
         o.load(r, t.to_u32())
     }
 }
+/// Whether this sum had one of Luau's vectors. Two whole numbers are for the interpreter then.
+priv fn Fun.vectors(o: Fun, s: Gen, a: u64, b: u64, c: Src) -> bool {
+    let next = (s.pc + 1) * s.regs + a
+    let two = match c { .Reg(r) => s.saw(r).tag == UDATA && s.fact(r) >= 128, .K(_) => false }
+    s.luau && next < s.facts.len() && s.facts[next] >= ANY && ((s.saw(b).tag == UDATA && s.fact(b) >= 128) || two)
+}
 /// Register `a` = what function `k` of web/step.c makes of register `b` and `c`.
 priv fn Fun.any_arith(mut o: Fun, s: Gen, k: u64, a: u64, b: u64, c: Src, kc: u64) {
     o.w.get(o.vm); o.reg(a); o.reg(b)
@@ -523,6 +529,7 @@ priv fn Fun.one(mut o: Fun, s: Gen, i: u64) {
             o.upval(a); o.w.get(o.p); o.w.mem(L32, 8); o.w.k32(TAB.to_i64()); o.op(I_NE); o.leave()
             o.w.get(o.p); o.w.mem(L32, 0); o.table(); o.set_field(s, i_b(i), v, i_c(i))
         }
+        OP_GETFIELD if s.luau && s.saw(b).tag == UDATA && vector_part(s.ks[i_c(i)].bits) != 0 => o.any_arith(s, 36, a, b, .K(VNIL), i_c(i)),
         OP_GETFIELD => { o.table_in(s, b); o.get_field(s, i_c(i), a) }
         OP_SETFIELD => { o.table_in(s, a); o.set_field(s, i_b(i), v, i_c(i)) }
         OP_GETI => { o.table_in(s, b); o.w.k64(i_c(i)); o.w.set(o.y); o.get_elem(s, a, .K(Value.int(i_c(i).to_i64()))) }
@@ -609,6 +616,8 @@ priv fn Fun.one(mut o: Fun, s: Gen, i: u64) {
         OP_SHL | OP_SHR => o.any_arith(s, if op == OP_SHL { 26 } else { 27 }, a, b, .Reg(c), 0),
         OP_BNOT => o.any_arith(s, 28, a, b, .Reg(b), 0),
         OP_UNM => o.any_arith(s, 29, a, b, .Reg(b), 0),
+        OP_ADD | OP_SUB | OP_MUL | OP_DIV if o.vectors(s, a, b, .Reg(c)) => o.any_arith(s, if op == OP_DIV { 35 } else { 32 + (op - OP_ADD).to_u64() }, a, b, .Reg(c), 0),
+        OP_MULK | OP_DIVK if o.vectors(s, a, b, .K(kc)) => o.any_arith(s, if op == OP_DIVK { 35 } else { 34 }, a, b, .K(kc), i_c(i)),
         OP_ADDI => o.arith(s, ADD, a, b, .K(Value.int(i_sc(i)))),
         OP_ADDK | OP_SUBK | OP_MULK => o.arith(s, op - OP_ADDK + ADD, a, b, .K(kc)),
         OP_ADD | OP_SUB | OP_MUL => o.arith(s, op - OP_ADD + ADD, a, b, .Reg(c)),
@@ -684,12 +693,13 @@ pub fn Vm.web_function(mut vm: Vm, mut s: Gen) needs { Native } {
     let n = s.code.len()
     let regs = s.regs
     s.find_floors()
-    let o = Fun { w: Wasm.new(), vm: 0, frame: 0, base: 0, slot: 0, ups: 0, cl: 0, count: 0, pc: 0, p: 0, q: 0, r: 0, x: 0, y: 0, f: 0, step: [0; 31], packed: vm.jit.packed, ints: Vec.filled<u32>(regs + 260, 0), flts: Vec.filled<u32>(regs + 260, 0), out: 0, top: 0, blocks: Vec.filled<u32>(n + 1, 0), place: Vec.filled<u32>(n + 1, 0) }
+    let o = Fun { w: Wasm.new(), vm: 0, frame: 0, base: 0, slot: 0, ups: 0, cl: 0, count: 0, pc: 0, p: 0, q: 0, r: 0, x: 0, y: 0, f: 0, step: [0; 37], packed: vm.jit.packed, ints: Vec.filled<u32>(regs + 260, 0), flts: Vec.filled<u32>(regs + 260, 0), out: 0, top: 0, blocks: Vec.filled<u32>(n + 1, 0), place: Vec.filled<u32>(n + 1, 0) }
     o.frame = o.w.local(W_I32); o.base = o.w.local(W_I32); o.slot = o.w.local(W_I32); o.ups = o.w.local(W_I32); o.cl = o.w.local(W_I32); o.count = o.w.local(W_I32); o.pc = o.w.local(W_I32)
     o.p = o.w.local(W_I32); o.q = o.w.local(W_I32); o.r = o.w.local(W_I32); o.x = o.w.local(W_I64); o.y = o.w.local(W_I64); o.f = o.w.local(W_F64)
     // For `max` and `min` in `web/step.c`.
     vm.area[112] = if vm.mode.binary { 1 } else { 0 }
-    for k in 0u32..31 { o.step[k] = Native.b_at(100 + k).to_u32() }
+    vm.area[113] = vm.vec_meta.to_u64()
+    for k in 0u32..37 { o.step[k] = Native.b_at(100 + k).to_u32() }
     // Where others jump to, and where the interpreter comes in.
     let aims = Vec.filled<bool>(n + 1, false)
     let ways = Vec.filled<bool>(n + 1, false)

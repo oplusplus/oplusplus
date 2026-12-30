@@ -212,7 +212,8 @@ fn Vm.is_dead(vm: Vm, tag: u32, bits: u64) -> bool {
     match tag {
         TAB => vm.t.v[bits].mark != m,
         FN => vm.clos[bits].mark != m,
-        UDATA => vm.uds[bits].mark != m,
+        // A vector is a value: no weak table loses it.
+        UDATA => vm.uds[bits].mark != m && vm.uds[bits].kind != UD_VEC,
         THR => vm.thrs[bits].mark != m,
         _ => false,
     }
@@ -452,7 +453,7 @@ fn Vm.clear_table(mut vm: Vm, id: u64, keys: bool, values: bool) {
     if values {
         for i in 0..vm.t.v[id].slots() {
             let v = vm.t.v[id].at(i)
-            if vm.is_dead(v.tag, v.bits) { vm.t.v[id].put(i, VNIL) } else if v.tag == STR { vm.mark(v) }
+            if vm.is_dead(v.tag, v.bits) { vm.t.v[id].put(i, VNIL) } else if v.tag == STR { vm.mark(v) } else if v.tag == UDATA { vm.uds[v.bits].mark = vm.gc.mark }
         }
         while vm.t.v[id].n > 0 && vm.t.v[id].at(vm.t.v[id].n.to_u64() - 1).tag == NIL { vm.t.v[id].n -= 1 }
     }
@@ -467,6 +468,9 @@ fn Vm.clear_table(mut vm: Vm, id: u64, keys: bool, values: bool) {
         else {
             if nd.kt.to_u32() == STR { vm.s.ents[nd.kb].mark = vm.gc.mark }
             if nd.vt.to_u32() == STR { vm.s.ents[nd.vb].mark = vm.gc.mark }
+            // Those that are not dead are marked, or vectors.
+            if keys && nd.kt.to_u32() == UDATA { vm.uds[nd.kb].mark = vm.gc.mark }
+            if values && nd.vt.to_u32() == UDATA { vm.uds[nd.vb].mark = vm.gc.mark }
         }
     }
 }
@@ -710,7 +714,8 @@ fn Vm.sweep(mut vm: Vm, most: u64) -> bool {
             },
             4 => for i in from..to {
                 if vm.uds[i].live {
-                    if vm.uds[i].mark == m { live += 64 + vm.uds[i].size } else {
+                    if vm.uds[i].mark == m { live += 64 + if vm.uds[i].kind == UD_VEC { 0 } else { vm.uds[i].size } } else {
+                        if vm.uds[i].kind == UD_VEC && vm.uds[i].fin { vm.drop_vec(i) }
                         if vm.uds[i].kind == UD_C { vm.s.dropped.push(vm.uds[i].data) }
                         if (vm.uds[i].kind == UD_CDATA && vm.uds[i].size > 0) || vm.uds[i].kind == UD_LUAU { vm.s.dropped.push(vm.uds[i].data) }
                         if vm.uds[i].kind == UD_BUF { vm.lib.old_bufs.push(vm.uds[i].data) }

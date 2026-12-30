@@ -19,7 +19,7 @@ def one(job):
     p = subprocess.run([sys.executable, os.path.join(here, "fuzz", kind + ".py"), str(n)], stdout=subprocess.PIPE)
     if p.returncode or not p.stdout: return "broken"
     open(name, "wb").write(p.stdout)
-    mode = ["--luajit"] if kind in OLD or kind in BOTH and n % 2 else []
+    mode = ["--luau"] if kind.startswith("luau") else ["--luajit"] if kind in OLD or kind in BOTH and n % 2 else []
     want = run(mode + ["-joff", name], 20)
     if want is None or b"not enough memory" in want[1]: return "slow"
     got = run(mode + [name], 60)

@@ -503,6 +503,28 @@ priv fn Web.one(mut o: Web, i: u64) {
             o.w.get(o.p); o.w.k32((x.k & 0xffffffff).to_i64()); o.w.mem(S32, 24)
             o.w.get(o.x); o.keep(i)
         }
+        IR_VBOX => {
+            if !o.used(i) { return }
+            let left = at_area(BOXES)
+            let out = x.snap | UNCOUNTED
+            o.w.get(o.vm); o.w.mem(L64, VM_FRESH); o.w.get(o.vm); o.w.mem(L64, VM_LIMIT); o.op(Q_GTU); o.leave(out)
+            o.w.get(o.vm); o.w.mem(L32, left); o.w.tee(o.q); o.op(I_EQZ); o.leave(out)
+            o.w.get(o.vm); o.w.get(o.q); o.w.k32(1); o.op(I_SUB); o.w.tee(o.q); o.w.mem(S32, left)
+            o.w.get(o.q); o.w.k32(2); o.op(I_SHL); o.w.get(o.vm); o.op(I_ADD); o.w.mem(L64_32, left + 8); o.w.tee(o.x)
+            o.op(WRAP); o.w.k32(6); o.op(I_SHL); o.w.get(o.vm); o.w.mem(L32, VM_UDS); o.op(I_ADD); o.w.set(o.p)
+            o.w.get(o.p); o.w.k64(0); o.w.mem(S64, 16)
+            o.w.get(o.p); o.w.k32(UD_VEC.to_i64()); o.w.mem(S32, 0)
+            // Its mark, and that it is in use.
+            o.w.get(o.p); o.w.get(o.vm); o.w.mem(L32_8, VM_BORN); o.w.k32(256); o.op(I_ADD); o.w.mem(S32, 56)
+            o.w.get(o.vm); o.w.get(o.vm); o.w.mem(L64, VM_FRESH); o.w.k64(100); o.op(Q_ADD); o.w.mem(S64, VM_FRESH)
+            let two = o.ir[x.b]
+            for (r, at) in [(x.a, 8i64), (two.a, 12i64), (two.b, 16i64)] { o.w.get(o.p); o.val(r); o.op(F2SINGLE); o.w.mem(SF32, at) }
+            o.w.get(o.p); o.w.k32((x.k & 0xffffffff).to_i64()); o.w.mem(S32, 24)
+            o.w.get(o.x); o.keep(i)
+        }
+        IR_VPART => { if o.used(i) { o.item(x.a, VM_UDS, 6); o.w.mem(LF32, x.k.to_i64()); o.op(SINGLE2F); o.keep(i) } }
+        IR_F32 => { if o.used(i) { o.val(x.a); o.op(F2SINGLE); o.op(SINGLE2F); o.keep(i) } }
+        IR_CDATA if x.k == VEC_DATA => { o.item(x.a, VM_UDS, 6); o.w.mem(L32, 0); o.w.k32(UD_VEC.to_i64()); o.op(I_NE); o.leave(x.snap) }
         IR_CDATA => {
             o.item(x.a, VM_UDS, 6); o.w.tee(o.p); if x.k >= LUAU_DATA { o.w.mem(L32, 0); o.w.k32(UD_LUAU.to_i64()) } else { o.w.mem(L32, 24); o.w.k32(x.k.to_i64()) }
             o.op(I_NE); o.leave(x.snap)
@@ -902,7 +924,7 @@ pub fn Vm.web_compile(mut vm: Vm, parent: u64, after: u32, sums: Sums, hoped: u3
             o.count(i); o.tell(3 << 40 | id << 16 | snap.to_u64()); o.w.end()
         } else { for r in vm.left_over(snap) { o.save(r, vm.jit.held) } }
         let n = vm.tr.snaps[snap].levels.len()
-        if n > 0 && !raw && op != IR_LOOP && op != IR_MAKE && op != IR_BOX && framed(vm.tr.snaps[snap]) && !makes(vm.tr.ir, vm.tr.snaps, snap) {
+        if n > 0 && !raw && op != IR_LOOP && op != IR_MAKE && op != IR_BOX && op != IR_VBOX && framed(vm.tr.snaps[snap]) && !makes(vm.tr.ir, vm.tr.snaps, snap) {
             // On in the code of the function that it was called in, if there is room for the frames.
             o.w.get(o.vm); o.w.mem(L32, VM_FRAMES + 8); o.w.k32(n.to_i64()); o.op(I_ADD); o.w.tee(o.q); o.w.get(o.vm); o.w.mem(L32, VM_FRAME_LIMIT); o.op(I_LEU)
             o.w.get(o.frame); o.w.mem(L32, F_BASE); o.w.k32(vm.tr.snaps[snap].levels[n - 1].base.to_i64()); o.op(I_ADD); o.w.get(o.vm); o.w.mem(L32, VM_STACK_LIMIT); o.op(I_LEU)

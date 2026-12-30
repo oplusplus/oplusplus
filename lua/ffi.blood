@@ -491,7 +491,7 @@ pub fn Vm.const_in(vm: Vm, ct: u32, key: Value) -> Value {
 
 /// `stk[dst] = v[key]` for C data, if it is that simple.
 pub fn Vm.c_index(mut vm: Vm, v: Value, key: Value, dst: u64) -> bool needs { Sys } fails { Throw } {
-    if !vm.is_cdata(v) { let x = vm.symbol(v, key); if x.is_nil() { return false }; vm.put(dst, x); return true }
+    if !vm.is_cdata(v) { let x = if vm.is_vec(v) { vm.vec_part(v, key) } else { vm.symbol(v, key) }; if x.is_nil() { return false }; vm.put(dst, x); return true }
     let x = vm.c_const(v, key)
     if !x.is_nil() { vm.put(dst, x); return true }
     let s = match vm.spot(v, key) { .Some(q) => q, .None => { return false } }
@@ -632,6 +632,7 @@ pub fn Vm.pointer_math(vm: Vm, op: u8, a: Value, b: Value) -> bool {
 @overflow(wrap)
 pub fn Vm.c_arith(mut vm: Vm, op: u8, a: Value, b: Value, dst: u64) -> bool needs { Sys } fails { Throw } {
     if a.tag != UDATA && b.tag != UDATA { return false }
+    if vm.mode.luau { return vm.vec_arith(op, a, b, dst)? }
     let ty = vm.wide_of(a, b)
     let r: u64 = 0
     if vm.steps(a) != 0 || vm.steps(b) != 0 {

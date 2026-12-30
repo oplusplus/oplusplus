@@ -215,7 +215,7 @@ fn Vm.b_dofile(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
 
 fn Vm.b_next(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     let t = vm.need_table(a, 1)?
-    let k = if a.n >= 2 { vm.arg(a, 2) } else { VNIL }
+    let k = if a.n >= 2 { vm.vec_key(vm.arg(a, 2), false) } else { VNIL }
     let .Some(pos) = vm.t.v[t].pos_after(k) else { fail vm.error_plain("invalid key to 'next'") }
     let .Some(at) = vm.t.v[t].seek(pos) else { return vm.ret(a, VNIL) }
     vm.ret2(a, vm.t.v[t].key_at(at), vm.t.v[t].val_at(at))

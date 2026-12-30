@@ -166,6 +166,12 @@ pub fn Vm.show(mut vm: Vm, v: Value) -> Value needs { Sys } fails { Throw } {
         NIL => vm.str(b"nil"),
         FALSE => vm.str(b"false"),
         TRUE => vm.str(b"true"),
+        UDATA if vm.is_vec(what) => {
+            let p = vm.vec(what)
+            vm.buf.clear()
+            for (i, x) in [(0u32, p.x), (1u32, p.y), (2u32, p.z)] { if i != 0 { vm.buf.push_str(", ") }; push_num(mut vm.buf, Value.float(x.to_f64()), vm.mode) }
+            Value.string(vm.s.intern(vm.buf))
+        }
         _ => {
             let name = vm.type_of(what)
             vm.buf.clear()
@@ -323,9 +329,9 @@ pub fn Vm.native(mut vm: Vm, id: u32, a: Args) -> u64 needs { Sys } fails { Thro
         10 => vm.b_pcall(a)?,
         11 => vm.b_print(a)?,
         12 => vm.b_warn(a)?,
-        13 => { let v = vm.need_any(a, 1)?; let w = vm.need_any(a, 2)?; vm.ret(a, Value.bool(raw_eq(v, w))) }
+        13 => { let v = vm.need_any(a, 1)?; let w = vm.need_any(a, 2)?; vm.ret(a, Value.bool(vm.same(v, w))) }
         14 => vm.b_rawlen(a)?,
-        15 => { let t = vm.need_table(a, 1)?; let k = vm.need_any(a, 2)?; vm.ret(a, vm.t.v[t].get(k)) }
+        15 => { let t = vm.need_table(a, 1)?; let k = vm.vec_key(vm.need_any(a, 2)?, false); vm.ret(a, vm.t.v[t].get(k)) }
         16 => vm.b_rawset(a)?,
         17 => vm.b_select(a)?,
         18 => vm.b_setmetatable(a)?,
@@ -395,7 +401,7 @@ pub fn Vm.native(mut vm: Vm, id: u32, a: Args) -> u64 needs { Sys } fails { Thro
             if id >= N_BIT && id < N_BIT + 12 { return vm.bit_op(a, id - N_BIT)? }
             if id >= N_BUF && id < N_BUF + 19 { return vm.buffer(a, id - N_BUF)? }
             if id >= N_JIT && id < N_JIT + 8 { return vm.jit_lib(a, id - N_JIT)? }
-            if id >= N_LUAU && id < N_L_END { return vm.luau(id, a)? }
+            if id >= N_LUAU && id < N_VEC_END { return vm.luau(id, a)? }
             if id == N_ATAN2 { let y = vm.need_num(a, 1)?; let x = vm.need_num(a, 2)?; return vm.one(a, vm.c_math(LM_ATAN2, y, x)) }
             if id >= N_FFI && id < N_FFI + 30 { return vm.ffi(a, id - N_FFI)? }
             if id >= C_FIRST { return vm.run_c(a, id - C_FIRST)? }

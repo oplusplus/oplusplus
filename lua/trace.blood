@@ -163,6 +163,16 @@ pub const IR_BOX: u8 = 88
 /// Where upvalue `k` of closure `a` is, or of the loop's own function if `a` is 0. Leaves if it is a variable of the loop's frame.
 /// With that as `a`, `IR_UP` and `IR_SETUP` go there.
 pub const IR_UPAT: u8 = 89
+/// Luau's vectors: one that is only made when the loop is left, of the floats `a` and pair `b`; those two; and the same really made, from
+/// bit 32 on of `k` the `IR_VNEW` that it is for. The lower half is the number of their metatable.
+pub const IR_VNEW: u8 = 92
+pub const IR_PAIR: u8 = 93
+pub const IR_VBOX: u8 = 94
+/// The 32-bit float at `k` in vector `a`; and float `a` rounded to one.
+pub const IR_VPART: u8 = 95
+pub const IR_F32: u8 = 96
+/// `k` of `IR_CDATA` that only looks whether `a` is a vector.
+pub const VEC_DATA: u64 = 1 << 33
 /// In `Vm.ups_of`.
 pub const VARIES: u32 = NONE
 
@@ -257,7 +267,7 @@ pub struct Trace {
 
 pub fn Trace.new() -> Trace { Trace { on: false, head: 0, base: 0, depth: 0, ir: [], last: [], prev: [], snaps: [], now: [], levels: [], pc: 0, open: 0, wait: 0, want: 0, spread: false, why: "", loop_at: 0, from: 0, own: true, protos: [], inner: [], sure: [], ahead: (0, 0), floats: [], need: [], lost: NONE.to_u64(), old: false, mixed: false, nested: false, first: 1, brought: [], rounds: [], choice: 0, fixed: [], unit: 16, index: [], bounds: [], big: false, ask: VNIL, asks: (0, 0) } }
 
-priv fn guards(op: u8) -> bool { op == IR_MAKE || op == IR_BOX || op == IR_FROM || op == IR_POP || op == IR_QUIET || op == IR_GONE || op == IR_CDATA || op == IR_TRUNC || op == IR_TOBIT || op == IR_CHR || op == IR_FITS || op == IR_SLOT || (op >= IR_LT && op <= IR_META) || op == IR_LOAD || op == IR_UP || op == IR_PROTO || op == IR_UPIS || op == IR_UPAT || op == IR_LOOP || op == IR_LINK || op == IR_PUSH || op == IR_CAP || op == IR_BOUND || op == IR_AMONG || op == IR_OFS || op == IR_THERE || op == IR_NODES || op == IR_WITHIN || op == IR_BASE || op == IR_DEPTH || op == IR_ROOM || op == IR_LEN || op == IR_SETUP || op == IR_FLOOR || op == IR_CEIL || op == IR_FIND || (op >= IR_STEP && op <= IR_KEY) }
+priv fn guards(op: u8) -> bool { op == IR_MAKE || op == IR_BOX || op == IR_VBOX || op == IR_FROM || op == IR_POP || op == IR_QUIET || op == IR_GONE || op == IR_CDATA || op == IR_TRUNC || op == IR_TOBIT || op == IR_CHR || op == IR_FITS || op == IR_SLOT || (op >= IR_LT && op <= IR_META) || op == IR_LOAD || op == IR_UP || op == IR_PROTO || op == IR_UPIS || op == IR_UPAT || op == IR_LOOP || op == IR_LINK || op == IR_PUSH || op == IR_CAP || op == IR_BOUND || op == IR_AMONG || op == IR_OFS || op == IR_THERE || op == IR_NODES || op == IR_WITHIN || op == IR_BASE || op == IR_DEPTH || op == IR_ROOM || op == IR_LEN || op == IR_SETUP || op == IR_FLOOR || op == IR_CEIL || op == IR_FIND || (op >= IR_STEP && op <= IR_KEY) }
 
 fn Trace.stop(mut t: Trace, why: str) { if t.on { t.on = false; t.why = why.clone() } }
 
@@ -326,11 +336,12 @@ fn Trace.moved(mut t: Trace, op: u64, x: u32, by: u32) -> u32 {
 /// C data `r`, which the loop had not made so far, as an object: it is needed outside of the loop's own values.
 pub fn Trace.box(mut t: Trace, r: u32) -> u32 {
     let x = t.ir[r]
-    if x.op != IR_CNEW || !t.on { return r }
+    if (x.op != IR_CNEW && x.op != IR_VNEW) || !t.on { return r }
     let k = x.k | r.to_u64() << 32
-    let y = t.newest(IR_BOX)
+    let op = if x.op == IR_VNEW { IR_VBOX } else { IR_BOX }
+    let y = t.newest(op)
     while y != 0 && t.ir[y].k != k { y = t.prev[y] }
-    if y == 0 { y = t.emit(IR_BOX, UDATA, x.a, 0, k) }
+    if y == 0 { y = t.emit(op, UDATA, x.a, x.b, k) }
     for i in 0..t.now.len() { if t.now[i] == r { t.now[i] = y } }
     y
 }
@@ -506,9 +517,13 @@ fn Trace.emit(mut t: Trace, op: u8, ty: u32, a: u32, b: u32, k: u64) -> u32 {
             let v = if kind == 5 { t.emit(IR_BIT, INT, b, 0, 0) } else { b }
             return t.emit(IR_STORE, 0, f, v, 0)
         }
+        IR_CDATA if x.op == IR_VNEW || x.op == IR_VBOX => { if k != VEC_DATA { t.stop("a vector") }; return 0 }
+        IR_VPART if x.op == IR_VNEW || x.op == IR_VBOX => return if k == 8 { x.a } else if k == 12 { t.ir[x.b].a } else { t.ir[x.b].b },
+        IR_F32 if x.op == IR_F32 || x.op == IR_VPART => return a,
+        IR_F32 if x.op == IR_K => return t.k(Value.float(std.f64.from_bits(x.k).to_f32().to_f64())),
         IR_CDATA if x.op == IR_CNEW || x.op == IR_BOX => { if x.k & 0xffffffff != k { t.stop("other C data") }; return x.a }
         // Nothing else can hold what is not made.
-        IR_STORE | IR_SETUP if y.op == IR_CNEW && t.loop_at == 0 => { let v = t.box(b); return if t.on { t.emit(op, ty, a, v, k) } else { 0 } }
+        IR_STORE | IR_SETUP if (y.op == IR_CNEW || y.op == IR_VNEW) && t.loop_at == 0 => { let v = t.box(b); return if t.on { t.emit(op, ty, a, v, k) } else { 0 } }
         IR_PEEK => {
             let i = t.ir.len()
             let (base, index, scale, at) = t.c_address(a, k)
@@ -604,7 +619,7 @@ fn Trace.emit(mut t: Trace, op: u8, ty: u32, a: u32, b: u32, k: u64) -> u32 {
                 if o.op == IR_SETUP && (o.a != 0 || a != 0) { break }
             }
         }
-        IR_BOX | IR_MAKE | IR_CLEAR | IR_KEYED | IR_CARG | IR_CCALL | IR_POKE | IR_STORE | IR_PUSH | IR_NEW | IR_NEWKEY | IR_SETMETA | IR_SETUP => {}
+        IR_BOX | IR_VBOX | IR_MAKE | IR_CLEAR | IR_KEYED | IR_CARG | IR_CCALL | IR_POKE | IR_STORE | IR_PUSH | IR_NEW | IR_NEWKEY | IR_SETMETA | IR_SETUP => {}
         _ => {
             // A key can only appear, and a metatable change, through what is recorded here.
             // A store of nil makes a value go away: `IR_CLEAR` comes after it.
@@ -886,7 +901,7 @@ fn Vm.rec_join(mut vm: Vm, vs: Vec<Value>, rs: Vec<u32>) -> u32 needs { Native }
 /// Part `r` of a string as a string of its own. For a collection or more memory the interpreter makes it.
 fn Vm.rec_made(mut vm: Vm, r: u32) -> u32 needs { Native } {
     let x = vm.tr.ir[r]
-    if x.op == IR_CNEW { return vm.tr.box(r) }
+    if x.op == IR_CNEW || x.op == IR_VNEW { return vm.tr.box(r) }
     if x.op != IR_SNEW { return r }
     let span = vm.tr.ir[x.b]
     if vm.tr.ir[span.b].op == IR_K && vm.tr.ir[span.b].k == 1 {
@@ -1384,7 +1399,7 @@ pub fn Vm.record(mut vm: Vm, fi: u64) needs { Native } {
         }
         OP_UNM => {
             let v = vm.at(abs + b)
-            if v.tag == UDATA { let r = vm.tr.get(o + b, v); let n = vm.rec_wide(UNM, v, r, v, r); vm.tr.set(o + a, n); return }
+            if v.tag == UDATA { let r = vm.tr.get(o + b, v); let n = if vm.mode.luau { vm.rec_vec_arith(UNM, v, r, v, r) } else { vm.rec_wide(UNM, v, r, v, r) }; if !vm.tr.on { return }; vm.tr.set(o + a, n); return }
             if !v.is_num() { vm.tr.stop("operator on something else"); return }
             let r = vm.tr.get(o + b, v)
             if vm.mode.old && vm.old_here() && v.tag == INT {
@@ -1412,6 +1427,7 @@ pub fn Vm.record(mut vm: Vm, fi: u64) needs { Native } {
             let ry = if i_op(i) == OP_EQK { vm.tr.k(y) } else { vm.tr.get(o + b, y) }
             if x.is_num() && y.is_num() { vm.rec_cmp(IR_EQ, rx, ry, raw_eq(x, y)); return }
             if (x.tag == UDATA || y.tag == UDATA) && (vm.is_cdata(x) || vm.is_cdata(y)) { vm.rec_wide_cmp(2, IR_EQ, x, rx, y, ry); return }
+            if x.tag == UDATA && y.tag == UDATA && vm.is_vec(x) && vm.is_vec(y) { vm.rec_vec_eq(x, rx, y, ry); return }
             // Of different types: what they are is known.
             if x.tag != y.tag || x.tag <= TRUE { return }
             if vm.tr.ir[rx].op == IR_SNEW && vm.tr.ir[ry].op == IR_K && vm.s.len(y.bits) == 1 {
@@ -2012,6 +2028,7 @@ fn Vm.rec_operator(mut vm: Vm, i: u64, f: Frame, o: u64, abs: u64) -> bool needs
         vm.tr.set(o + i_a(i).to_u64(), r)
         return true
     }
+    if wide && vm.mode.luau && (vm.is_vec(x) || vm.is_vec(y)) { let r = vm.rec_vec_arith(how, x, rx, y, ry); if vm.tr.on { vm.tr.set(o + i_a(i).to_u64(), r) }; return true }
     if wide && vm.wide_of(x, y) == 0 && !vm.pointer_math(how, x, y) {
         if !vm.rec_event(M_ARITH + how.to_u64(), f, o, x, rx, y, ry, C_STORE, (o + i_a(i).to_u64()).to_u32()) { vm.tr.stop("operator on C data") }
         return true
@@ -2226,6 +2243,13 @@ fn Vm.rec_same(mut vm: Vm, v: Value, r: u32) {
 /// `v.key` or `v:key`, for the string `key`.
 fn Vm.rec_c_field(mut vm: Vm, i: u64, f: Frame, o: u64, v: Value, r: u32, key: Value) needs { Native } {
     let a = o + i_a(i).to_u64()
+    if vm.is_vec(v) {
+        let y = vm.vec_part(v, key)
+        if y.is_nil() || i_op(i) == OP_SELF { vm.tr.stop("field of a vector"); return }
+        let p = vm.rec_vec(v, r)
+        if vm.tr.on { vm.tr.set(a, p[(vm.bytes(key)[0] | 32) - 120]) }
+        return
+    }
     let sym = vm.symbol(v, key)
     if i_op(i) == OP_SELF { vm.tr.set(a + 1, r) }
     if !sym.is_nil() {
@@ -2659,7 +2683,7 @@ fn Vm.rec_bit32(mut vm: Vm, op: u32, at: u64, given: Vec<u32>) -> u32 {
 }
 /// Function `op` of Luau's `buffer`, see `Vm.l_buffer`; 0 if the interpreter has to do it. What gives nothing has nil.
 @overflow(wrap)
-fn Vm.rec_buffer_luau(mut vm: Vm, op: u32, at: u64, args: Vec<u32>, want: i32) -> u32 {
+fn Vm.rec_buffer_luau(mut vm: Vm, op: u32, at: u64, args: Vec<u32>, want: i32) -> u32 needs { Native } {
     if args.len() == 0 || !vm.is_luau_buffer(vm.at(at)) { return 0 }
     let id = vm.at(at).bits
     let len = vm.uds[id].size.to_i64()
@@ -2667,17 +2691,25 @@ fn Vm.rec_buffer_luau(mut vm: Vm, op: u32, at: u64, args: Vec<u32>, want: i32) -
     // Buffers never move or change their size.
     let data = if whole { vm.tr.k(Value.int(vm.uds[id].data.to_i64())) } else { vm.tr.emit(IR_CDATA, INT, args[0], 0, LUAU_DATA | UD_LUAU.to_u64()) }
     let more: i64 = 0
-    let access = luau_access(op)
+    // From 26 on for `readvectorf32x2` and what follows: numbers that are next to each other.
+    let parts: u64 = if op < 26 { 0 } else if op == 26 || op == 28 { 2 } else { 3 }
+    let access: Option<(u32, i64)> = if parts != 0 { .Some((8, parts.to_i64() * 4)) } else { luau_access(op) }
     if op != 4 { if access is .Some(a) { more = a.1 - 1 } else { return 0 } }
     let room = if whole { vm.tr.k(Value.int(std.num.max(len - more, 0))) } else { vm.tr.emit(IR_ROOMY, INT, args[0], 0, more.to_u64()) }
     if op == 4 { return room }
-    if args.len() < if op < 15 { 2 } else { 3 } { return 0 }
+    let writes = if parts != 0 { op >= 28 } else { op > 15 }
+    if args.len() < if writes { 3 } else { 2 } { return 0 }
     let kind = (access ?? (0, 0)).0
     let v = vm.at(at + 1)
     let first = if v.tag == INT { v.as_int() } else if v.tag == FLT && std.f64.abs(std.f64.from_bits(v.bits)) < 9.0e15 { std.f64.from_bits(v.bits).to_i64() } else { return 0 }
     if first < 0 || first >= len - more { return 0 }
     let x: u32 = 0
-    if op > 15 {
+    let from: [u32; 3] = [0; 3]
+    if writes && parts != 0 {
+        if want < 0 || !vm.is_vec(vm.at(at + 2)) { return 0 }
+        from = vm.rec_vec(vm.at(at + 2), args[2])
+        if !vm.tr.on { return 0 }
+    } else if writes {
         if want < 0 || !vm.at(at + 2).is_num() { return 0 }
         x = if kind >= 8 { vm.rec_float(args[2]) } else { vm.rec_trunc(args[2]) }
     }
@@ -2688,7 +2720,22 @@ fn Vm.rec_buffer_luau(mut vm: Vm, op: u32, at: u64, args: Vec<u32>, want: i32) -
     if d + (1 << 30) >= 1 << 31 { base = off; d = 0 }
     let to = if base == 0 { data } else { vm.tr.emit(IR_ADDR, INT, data, base, 1) }
     let k = kind.to_u64() | d << 8
-    if op > 15 { let _ = vm.tr.emit(IR_POKE, 0, to, x, k); return vm.tr.k(VNIL) }
+    if parts != 0 {
+        for i in 0..parts {
+            let at = kind.to_u64() | (d + i * 4) << 8
+            if writes { let _ = vm.tr.emit(IR_POKE, 0, to, from[i], at) } else {
+                // Vectors keep all bits of a nan, but making a 64-bit float of it can change one.
+                let y = std.f32.from_bits(Native.f_peek(vm.uds[id].data + first.to_u64() + i * 4, 6).to_u32())
+                if y != y { vm.tr.stop("nan in a vector"); return 0 }
+                from[i] = vm.tr.emit(IR_PEEK, FLT, to, 0, at)
+                vm.rec_cmp(IR_EQ, from[i], from[i], true)
+            }
+        }
+        if writes { return vm.tr.k(VNIL) }
+        if parts == 2 { from[2] = vm.tr.k(Value.float(0.0)) }
+        return vm.rec_new_vec(from[0], from[1], from[2])
+    }
+    if writes { let _ = vm.tr.emit(IR_POKE, 0, to, x, k); return vm.tr.k(VNIL) }
     vm.tr.emit(IR_PEEK, if kind >= 8 { FLT } else { INT }, to, 0, k)
 }
 /// Where C can read string `r`.
@@ -3130,6 +3177,14 @@ fn Vm.rec_call(mut vm: Vm, i: u64, f: Frame, o: u64, abs: u64) needs { Native } 
             v = vm.rec_luau_math(id - N_L_MATH, abs + a + 1, args)
             if !vm.tr.on { return }
         }
+        if vm.mode.luau && id >= N_L_VECTOR && id < N_L_BUFVEC {
+            v = vm.rec_vector(id - N_L_VECTOR, abs + a + 1, args)
+            if !vm.tr.on { return }
+        }
+        if vm.mode.luau && id >= N_L_BUFVEC && id < N_VEC_END {
+            v = vm.rec_buffer_luau(id - N_L_BUFVEC + 26, abs + a + 1, args, want)
+            if !vm.tr.on { return }
+        }
         if vm.mode.luau && id >= N_L_BIT && id < N_L_END {
             v = if id < N_L_BUFFER { vm.rec_bit32(id - N_L_BIT, abs + a + 1, args) } else { vm.rec_buffer_luau(id - N_L_BUFFER, abs + a + 1, args, want) }
             if !vm.tr.on { return }
@@ -3435,7 +3490,7 @@ fn Trace.next_parts(t: Trace, was: u32, is: u32, mut ends: Vec<(u32, u32)>) -> b
     if was == is && x.op == IR_K { return true }
     if x.op != y.op || x.t != y.t || x.k != y.k { return false }
     if x.op == IR_CNEW { return t.next_parts(x.a, y.a, mut ends) }
-    x.op == IR_SNEW && t.next_parts(x.a, y.a, mut ends) && t.next_parts(t.ir[x.b].a, t.ir[y.b].a, mut ends) && t.next_parts(t.ir[x.b].b, t.ir[y.b].b, mut ends)
+    (x.op == IR_SNEW || x.op == IR_VNEW) && t.next_parts(x.a, y.a, mut ends) && t.next_parts(t.ir[x.b].a, t.ir[y.b].a, mut ends) && t.next_parts(t.ir[x.b].b, t.ir[y.b].b, mut ends)
 }
 /// Back at the start: the recorded round goes through `emit` again, with what it left in the slots.
 fn Trace.close(mut t: Trace) {
@@ -3501,9 +3556,10 @@ fn Trace.close(mut t: Trace) {
     for i in 1..n { if t.ir[i].op == IR_K || t.ir[i].op == IR_NODE || t.ir[i].op == IR_ELEM || t.ir[i].op == IR_HERE || sub[i] == i.to_u32() { sub[i] = 0 } }
     // C data that is never made does not go round, only what it has.
     for i in 1..n {
-        if t.ir[i].op != IR_CNEW || sub[i] == 0 { continue }
+        if t.ir[i].op == IR_PAIR { sub[i] = 0 }
+        if (t.ir[i].op != IR_CNEW && t.ir[i].op != IR_VNEW) || sub[i] == 0 { continue }
         let y = t.ir[sub[i]]
-        if y.op != IR_CNEW || y.k != t.ir[i].k { t.stop("C data changes"); return }
+        if y.op != t.ir[i].op || y.k != t.ir[i].k { t.stop("C data changes"); return }
         sub[i] = 0
     }
     let need = t.needed(sub, n)
@@ -3567,7 +3623,8 @@ fn Trace.used(t: Trace, n: u64) -> Vec<bool> {
     let used: Vec<bool> = Vec.filled<bool>(t.ir.len(), false)
     for i in n..t.ir.len() {
         let x = t.ir[i]
-        if x.op == IR_PHI { continue }
+        if x.op == IR_PHI || x.op == IR_PAIR { continue }
+        if x.op == IR_VNEW || x.op == IR_VBOX { used[t.ir[x.b].a] = true; used[t.ir[x.b].b] = true }
         if x.op == IR_LOAD || x.op == IR_STORE || x.op == IR_THERE {
             let y = t.ir[x.a]
             if y.op == IR_NODE || y.op == IR_ELEM || y.op == IR_HERE { used[y.a] = true; if y.op == IR_ELEM { used[y.b] = true } }
@@ -3582,6 +3639,7 @@ fn Trace.used(t: Trace, n: u64) -> Vec<bool> {
         for i in 1..n {
             let x = t.ir[i]
             if x.op == IR_CNEW && used[i] && !used[x.a] { used[x.a] = true; more = true }
+            if x.op == IR_VNEW && used[i] { for r in [x.a, t.ir[x.b].a, t.ir[x.b].b] { if !used[r] { used[r] = true; more = true } } }
             // Part of a table that goes round without being made.
             if x.op == IR_STORE && t.ir[x.a].op == IR_NEWKEY && used[t.ir[x.a].a] && !used[x.b] { used[x.b] = true; more = true }
         }
