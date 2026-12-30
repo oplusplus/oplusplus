@@ -2034,7 +2034,7 @@ priv fn Gen.saw_at(s: Gen, at: u64, r: u64) -> Value {
     let i = s.code[at]
     if r == i_rb(i).to_u64() { s.was[at][1] } else if r == i_rc(i).to_u64() { s.was[at][2] } else if r == i_a(i).to_u64() { s.was[at][0] } else { VNIL }
 }
-priv fn Gen.saw(s: Gen, r: u64) -> Value { s.saw_at(s.pc, r) }
+fn Gen.saw(s: Gen, r: u64) -> Value { s.saw_at(s.pc, r) }
 /// The value that upvalue `u` had for instruction `at`.
 priv fn Gen.up_at(s: Gen, at: u64, u: u64) -> Value {
     let f = s.call[at]

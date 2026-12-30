@@ -240,6 +240,30 @@ static uint32_t give_f(Val *to, double d) { uint64_t b; memcpy(&b, &d, 8); retur
 #define NUMBERS (a->t - INT <= 1 && b->t - INT <= 1)
 #define INTS (a->t == INT && b->t == INT)
 #define STEP2(name) static uint32_t name(uint8_t *vm, uint32_t x, uint32_t y, uint32_t z) { Val *a = V(y), *b = V(z), *to = V(x); (void)vm;
+/* The same for Luau's vectors, see `vec_do`. `Vm.web_code` puts the number of their metatable where processors have `VM_FROM_AT`. */
+static uint32_t vec_step(uint8_t *vm, uint32_t op, const Val *a, uint32_t n, Val *to) {
+  uint64_t args[6], r[2];
+  if (n > 3) return 0;
+  for (uint32_t i = 0; i < n; i++) { args[i * 2] = a[i].b; args[i * 2 + 1] = a[i].t; }
+  return vec_do(vm, op, n, AT(uint32_t, 688 + 113 * 8), args, r) ? give(to, (uint32_t)r[1], r[0]) : 0;
+}
+static uint32_t vec_two(uint8_t *vm, uint32_t op, const Val *a, const Val *b, Val *to) { Val v[2] = { *a, *b }; return vec_step(vm, 16 + op, v, 2, to); }
+STEP2(step_vadd) return NUMBERS ? INTS ? 0 : give_f(to, number_of(a) + number_of(b)) : vec_two(vm, 0, a, b, to); }
+STEP2(step_vsub) return NUMBERS ? INTS ? 0 : give_f(to, number_of(a) - number_of(b)) : vec_two(vm, 1, a, b, to); }
+STEP2(step_vmul) return NUMBERS ? INTS ? 0 : give_f(to, number_of(a) * number_of(b)) : vec_two(vm, 2, a, b, to); }
+STEP2(step_vdiv) return NUMBERS ? give_f(to, number_of(a) / number_of(b)) : vec_two(vm, 5, a, b, to); }
+/* `x` = field `z` of the vector or table `y`. */
+STEP(step_part) {
+  Val *a = V(y), *k = V(z);
+  if (a->t == TAB) return step_get(vm, x, (uint32_t)(uintptr_t)(PTR(Table, 336) + a->b), z);
+  if (a->t != UDATA_TAG || k->t != STR || k->b - 1 > 255) return 0;
+  const uint8_t *u = PTR(uint8_t, 5840) + a->b * 64;
+  uint32_t c = (uint32_t)(k->b - 1) | 32;
+  if (*(const uint32_t *)u != 0x7EC || c < 'x' || c > 'z') return 0;
+  float f;
+  memcpy(&f, u + 8 + (c - 'x') * 4, 4);
+  return give_f(V(x), f);
+}
 /* What gives a minus zero in the older versions is left to the interpreter, and so is a zero as divisor. */
 STEP2(step_mod)
   if (INTS) {
@@ -253,6 +277,7 @@ STEP2(step_mod)
 }
 STEP2(step_mod_old) if (INTS || !NUMBERS) return step_mod(vm, x, y, z); double p = number_of(a), q = number_of(b); return give_f(to, p - __builtin_floor(p / q) * q); }
 STEP2(step_idiv)
+  if (a->t == UDATA_TAG || b->t == UDATA_TAG) return vec_two(vm, 6, a, b, to);
   if (!INTS || (int64_t)b->b <= 0) return 0;
   int64_t p = (int64_t)a->b, q = (int64_t)b->b;
   return give(to, INT, (uint64_t)(p / q - (p % q < 0)));
@@ -266,7 +291,7 @@ STEP2(step_xor) return INTS ? give(to, INT, a->b ^ b->b) : 0; }
 STEP2(step_shl) return INTS && b->b < 64 ? give(to, INT, a->b << b->b) : 0; }
 STEP2(step_shr) return INTS && b->b < 64 ? give(to, INT, a->b >> b->b) : 0; }
 STEP2(step_not) (void)b; return a->t == INT ? give(to, INT, ~a->b) : 0; }
-STEP2(step_minus) (void)b; return a->t == FLT ? give(to, FLT, a->b ^ (uint64_t)1 << 63) : a->t == INT && a->b ? give(to, INT, 0 - a->b) : 0; }
+STEP2(step_minus) if (a->t == UDATA_TAG) return vec_step(vm, 28, a, 1, to); return a->t == FLT ? give(to, FLT, a->b ^ (uint64_t)1 << 63) : a->t == INT && a->b ? give(to, INT, 0 - a->b) : 0; }
 /* Comparisons give 1 for false and 2 for true. `z` = 1 for <=. */
 STEP(step_less) {
   Val *a = V(x), *b = V(y);
@@ -283,6 +308,7 @@ STEP(step_less) {
 }
 STEP(step_same) {
   Val *a = V(x), *b = V(y);
+  if (a->t == UDATA_TAG && b->t == UDATA_TAG) { Val v[2] = { *a, *b }, r; return vec_step(vm, 32, v, 2, &r) ? 1 + (uint32_t)r.b : 0; }
   if (a->t == UDATA_TAG || b->t == UDATA_TAG) return 0;
   /* Luau asks `__eq` about a table and itself, too. */
   if (z && a->t == TAB && a->t == b->t && PTR(Table, 336)[a->b].meta) return 0;
@@ -373,6 +399,7 @@ static uint32_t luau_buffer(uint8_t *vm, Val *f, uint32_t op, uint32_t n, uint32
 }
 /* Some of Luau's own functions, by the numbers from `N_LUAU` = 240 on. */
 static uint32_t luau_native(uint8_t *vm, Val *f, uint32_t id, uint32_t n, uint32_t want) {
+  if (id >= 338) return id < 352 && want == 1 ? vec_step(vm, id - 338, f + 1, n, f) : 0;
   if (id >= 312) return id < 338 ? luau_buffer(vm, f, id - 312, n, want) : 0;
   if (want != 1) return 0;
   if (id >= 297) return luau_bit(f, id - 297, n);
@@ -582,6 +609,6 @@ typedef uint32_t Whole(uint8_t *, uint32_t, uint32_t, uint32_t);
 /* For numbers from 100 on one of these, else what loops call. */
 uint64_t opp_w_at(uint32_t which) {
   static Whole *const all[] = { step_get, step_set, step_table, step_list, step_len, step_next, step_method, step_tail, step_return, step_call, step_closure, step_capture, step_made,
-    step_native, step_join, step_dots, step_dots_first, step_close, step_less, step_same, step_mod, step_idiv, step_pow, step_and, step_or, step_xor, step_shl, step_shr, step_not, step_minus, step_mod_old, step_pow_k };
+    step_native, step_join, step_dots, step_dots_first, step_close, step_less, step_same, step_mod, step_idiv, step_pow, step_and, step_or, step_xor, step_shl, step_shr, step_not, step_minus, step_mod_old, step_pow_k, step_vadd, step_vsub, step_vmul, step_vdiv, step_part };
   return which < 100 ? opp_b_at(which) : (uint64_t)(uintptr_t)all[which - 100];
 }
