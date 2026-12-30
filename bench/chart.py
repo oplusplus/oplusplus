@@ -2,7 +2,7 @@
 """Draws assets/speed-*.svg from the table of speeds in README.md."""
 import math, pathlib, re
 root = pathlib.Path(__file__).parent.parent
-rows = re.findall(r"^\| ([\w-]+) \| ([\w+]+) \| ([\d.]+)× \| ([\d.]+)× \| [\d.]+× \| [\d.]+× \|$", (root / "README.md").read_text(), re.M)
+rows = re.findall(r"^\| ([\w-]+) \| ([\w+]+) \| ([\d.]+)× \| ([\d.]+)× \| (?:[\d.]+×|–) \| [\d.]+× \| [\d.]+× \| (?:[\d.]+×|–) \|$", (root / "README.md").read_text(), re.M)
 assert len(rows) == 61, len(rows)
 
 def chart(name, column, other, ticks, left):

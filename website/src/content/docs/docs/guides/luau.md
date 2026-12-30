@@ -10,9 +10,7 @@ sidebar: { order: 5 }
 opp --luau script.luau
 ```
 
-:::note
-Luau mode is newer than release 0.6.2. Until the next release, you have to [build O++ yourself](/docs/install/#build-from-source).
-:::
+It needs O++ 0.7 or newer.
 
 The mode also turns on by itself for files that end in `.luau`, and when `opp` is started through a link with `luau` in its name. In Blood it is `vm.use_luau()`, and in C `opp_luau(L)`.
 

@@ -34,12 +34,12 @@ scoop install oplusplus/oplusplus
 Linux has packages, too, which also install the C library:
 
 ```sh
-sudo apt install ./oplusplus_0.6.2_amd64.deb          # Debian, Ubuntu
-sudo dnf install ./oplusplus-0.6.2-1.x86_64.rpm       # Fedora, AlmaLinux
+sudo apt install ./oplusplus_0.7_amd64.deb          # Debian, Ubuntu
+sudo dnf install ./oplusplus-0.7-1.x86_64.rpm       # Fedora, AlmaLinux
 opp script.lua
 ```
 
-The other downloads are archives to unpack: `opp-0.6.2-…`. Windows, Mac and ARM64 versions are new, and [differ in a few ways](https://oplusplus.org/docs/dev/platforms/).
+The other downloads are archives to unpack: `opp-0.7-…`. Windows, Mac and ARM64 versions are new, and [differ in a few ways](https://oplusplus.org/docs/dev/platforms/).
 
 ## Build
 
@@ -81,7 +81,7 @@ opp --luajit script.lua
 
 Lua 5.1 mode brings back what later versions dropped, such as `setfenv`, `module`, `unpack`, `loadstring` and `arg`, prints `10 / 2` as `5`, and lets loops assign to their variable. LuaJIT mode has LuaJIT's syntax, `ffi`, `string.buffer`, `jit` with its profiler, and the options `-j`, `-O` and `-b`. Either also turns on when a script's first line names `lua5.1` or `luajit`, or when `opp` is called through a link with such a name. In Blood they are `vm.use_lua51()` and `vm.use_luajit()`, in C `opp_lua51(L)` and `opp_luajit(L)`.
 
-Luau mode (`opp --luau`, or any file that ends in `.luau`) runs programs written for [Luau](https://luau.org) 0.751: its syntax, its library with `buffer` and `vector`, and types, which it reads but doesn't check. It is newer than release 0.6.2. In Blood it is `vm.use_luau()`, in C `opp_luau(L)`. [What differs](https://oplusplus.org/docs/guides/luau/).
+Luau mode (`opp --luau`, or any file that ends in `.luau`) runs programs written for [Luau](https://luau.org) 0.751: its syntax, its library with `buffer` and `vector`, and types, which it reads but doesn't check. In Blood it is `vm.use_luau()`, in C `opp_luau(L)`. [What differs](https://oplusplus.org/docs/guides/luau/).
 
 What differs from Lua 5.1 and LuaJIT:
 
@@ -156,9 +156,9 @@ O++ is faster than PUC Lua in all 61 on x86-64, and in all 61 on ARM64. Large nu
 
 ![Bar chart of O++ speed on x86-64 compared with LuaJIT on the same benchmarks: from 3.26× for fixpoint-fact down to 0.64× for sieve.](assets/speed-luajit-dark.svg)
 
-The x86-64 values are the CPU cycles used by PUC Lua 5.5.1 (`-O2`) or LuaJIT 2.1 divided by those used by O++, the median of 5 runs (3 for PUC Lua) on an Intel Core i7-13620H. The ARM64 ones compare elapsed time, the median of 5 runs on one of GitHub's Linux machines (ARM Neoverse N2). On those with their other processor, a Neoverse V3, O++ was typically at 0.92× of LuaJIT, measured shortly before the release. This is release 0.6; 0.6.1 and 0.6.2 only fix bugs and are as fast. Next to LuaJIT, O++ runs in LuaJIT mode. Small files in [`bench/compat`](bench/compat) add what the benchmarks need and an engine lacks, such as the `bit` library for Lua 5.5.
+The x86-64 values are the CPU cycles used by PUC Lua 5.5.1 (`-O2`) or LuaJIT 2.1 divided by those used by O++, the median of 5 runs (3 for PUC Lua) on an Intel Core i7-13620H. The ARM64 ones compare elapsed time, the median of 5 runs on one of GitHub's Linux machines (ARM Neoverse N2). On those with their other processor, a Neoverse V3, O++ was typically at 0.92× of LuaJIT, measured shortly before the release. This is release 0.6. Next to LuaJIT, O++ runs in LuaJIT mode. Luau 0.751 (`-O2 --codegen`, its own compiler) and O++ in Luau mode run the same files, the median of 5 runs, measured in the same way; three benchmarks that read their input and one that prints times are left out there. Small files in [`bench/compat`](bench/compat) add what the benchmarks need and an engine lacks, such as the `bit` library for Lua 5.5.
 
-[`bench/luajit.sh`](bench/luajit.sh) and [`bench/luau.sh`](bench/luau.sh) download the benchmarks and measure wall time. [`bench/run.sh`](bench/run.sh) does so for O++'s own small ones, which are not counted here. `bench/chart.py` draws the charts from this table.
+[`bench/luajit.sh`](bench/luajit.sh) and [`bench/luau.sh`](bench/luau.sh) download the benchmarks and measure wall time. [`bench/vs-luau.py`](bench/vs-luau.py) compares with Luau. [`bench/run.sh`](bench/run.sh) does so for O++'s own small ones, which are not counted here. `bench/chart.py` draws the charts from this table.
 
 <details>
 <summary>Benchmark values</summary>

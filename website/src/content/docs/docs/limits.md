@@ -17,6 +17,14 @@ O++ is not a sandbox. Run scripts from strangers in a separate process that the 
 - **`ffi` and C modules** can read and write any memory, as in LuaJIT.
 - **Machine code:** a mistake in the compilers could let a script do harm. `-joff` turns them off.
 
+## Mistakes in release 0.6.2
+
+Release 0.7 fixes these, so please update:
+
+- **Crash:** `return t.unpack(x)` in a compiled function can crash O++ if `t.unpack` is no longer a function. This is in older releases too.
+- **Wrong results:** in Lua 5.5 mode, compiled loops can compare whole numbers beyond 2^53 with floats wrongly. This is in older releases too.
+- **`__close`** is skipped when a C function fails.
+
 ## Mistakes in release 0.6.1
 
 Release 0.6.2 fixes these:

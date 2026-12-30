@@ -5,27 +5,28 @@ import readme from '../../../README.md?raw';
 import comparison from '../content/docs/docs/comparison.md?raw';
 
 const repo = 'https://github.com/lutvzn/oplusplus';
-const rows = Array.from(readme.matchAll(/^\| ([\w-]+) \| ([\w+]+) \| ([\d.]+)× \| ([\d.]+)× \| ([\d.]+)× \| ([\d.]+)× \|$/gm));
+const rows = Array.from(readme.matchAll(/^\| ([\w-]+) \| ([\w+]+) \| ([\d.]+)× \| ([\d.]+)× \| ([\d.]+×|–) \| ([\d.]+)× \| ([\d.]+)× \| ([\d.]+×|–) \|$/gm));
 // In Chromium, against Lua and Luau.
 const wasm = Array.from(comparison.matchAll(/^\| ([\w-]+) \| ([\w+]+) \| ([\d.]+)× \| ([\d.]+)× \|$/gm));
 // Bars are on a logarithmic scale from `min` to `max` and start at 1×.
 const engines = [
   { name: 'Lua', full: 'PUC Lua 5.5.1', min: .7, max: 50 },
   { name: 'LuaJIT', full: 'LuaJIT 2.1', min: .3, max: 4 },
+  { name: 'Luau', full: 'Luau 0.751 with its compiler', min: .3, max: 25 },
 ];
 const inBrowser = [
   { name: 'Lua', full: 'Lua 5.5 as WebAssembly', min: .4, max: 35 },
   { name: 'Luau', full: 'Luau 0.751 as WebAssembly', min: .3, max: 25 },
 ];
 const processors = [
-  { name: 'x86-64', how: 'CPU cycles', on: 'Median of 3 to 5 runs on an Intel Core i7-13620H', version: '0.6', engines, rows },
-  { name: 'ARM64', how: 'Elapsed time', on: 'Median of 5 runs on one of GitHub’s Linux machines (ARM Neoverse N2)', version: '0.6', engines, rows },
-  { name: 'WebAssembly', how: 'Elapsed time', on: 'Median of 3 runs in Chromium on an Intel Core i7-13620H', version: 'after 0.6.2', engines: inBrowser, rows: wasm },
+  { name: 'x86-64', how: 'CPU cycles', on: 'Median of 3 to 5 runs on an Intel Core i7-13620H', version: '0.7', engines, rows },
+  { name: 'ARM64', how: 'Elapsed time', on: 'Median of 5 runs on one of GitHub’s Linux machines (ARM Neoverse N2)', version: '0.7', engines, rows },
+  { name: 'WebAssembly', how: 'Elapsed time', on: 'Median of 3 runs in Chromium on an Intel Core i7-13620H', version: '0.7', engines: inBrowser, rows: wasm },
 ];
 // In the order of the table's columns.
-const parts = processors.flatMap((processor, p) => processor.engines.map((engine, e) => ({ ...engine, processor, column: 3 + e + (p === 1 ? 2 : 0) }))).map(engine => {
+const parts = processors.flatMap((processor, p) => processor.engines.map((engine, e) => ({ ...engine, processor, column: 3 + e + (p === 1 ? 3 : 0) }))).map(engine => {
   const at = (v: number) => Math.log(v / engine.min) / Math.log(engine.max / engine.min) * 100;
-  const results = engine.processor.rows.map(m => ({ name: m[1], from: m[2], text: m[engine.column], speed: Number(m[engine.column]) }))
+  const results = engine.processor.rows.filter(m => m[engine.column] !== '–').map(m => ({ name: m[1], from: m[2], text: m[engine.column].replace('×', ''), speed: parseFloat(m[engine.column]) }))
     .sort((a, b) => b.speed - a.speed)
     .map(r => ({ ...r, left: at(Math.min(r.speed, 1)), width: Math.abs(at(r.speed) - at(1)) }));
   const speeds = results.map(r => r.speed), half = speeds.length / 2;
@@ -97,6 +98,9 @@ const stars = Array.from({length: 280}, () => ({
           </> : p.name === 'Lua' ? <>
             <p>On {p.processor.name}, O++ is <strong>faster than standard Lua in {p.ahead} of {rows.length}</strong> benchmarks, and typically {p.typical.toFixed(1)}× as fast.</p>
             <p>Large numbers often come from loops where work disappears: O++ does what never changes only once. Larger programs gain less.</p>
+          </> : p.name === 'Luau' ? <>
+            <p>On {p.processor.name}, O++ is typically <strong>{p.typical.toFixed(2)}× as fast as Luau</strong> with its own compiler: ahead in {p.ahead} of {p.results.length} benchmarks and behind in {p.behind}. Grey bars show where O++ is slower.</p>
+            <p>Both run the same files, O++ in <a href="/docs/guides/luau/">Luau mode</a>. The other {rows.length - p.results.length} benchmarks read input or print times, which Luau’s own program can’t do or compare.</p>
           </> : <>
             <p>On {p.processor.name}, O++ is typically <strong>{p.typical.toFixed(2)}× as fast as LuaJIT</strong>: ahead in {p.ahead} of {rows.length} benchmarks, level in {rows.length - p.ahead - p.behind} and behind in {p.behind}. Grey bars show where O++ is slower.</p>
             {i < engines.length ? <p>In 15 libraries that we had never looked at, it was typically 1.09× as fast, and 0.52× in the slowest.</p>
@@ -113,7 +117,7 @@ const stars = Array.from({length: 280}, () => ({
           {processors.map((p, i) => <button aria-pressed={i === 0} value={p.name}>{p.name}</button>)}
         </div>
         <div role="group" aria-label="Compare O++ with">
-          {[...engines, inBrowser[1]].map((e, i) => <button aria-pressed={i === 0} value={e.name} hidden={i === 2}>vs {e.name}</button>)}
+          {engines.map((e, i) => <button aria-pressed={i === 0} value={e.name}>vs {e.name}</button>)}
         </div>
       </div>
       {parts.map((e, i) => (
