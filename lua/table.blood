@@ -723,7 +723,9 @@ priv fn Table.rehash(mut t: Table, k: Value) -> u64 {
         t.last_free = 0
         return cost
     }
-    let size: u64 = 1
+    // Few tables that get keys one by one stay with one or two, and each step makes all of it anew.
+    // Small numbers do: with more of them they go into the list.
+    let size: u64 = if k.tag == INT && k.bits <= 64 { 1 } else { 4 }
     while size < want { size *= 2 }
     cost + t.resize_nodes(size)
 }
