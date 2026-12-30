@@ -859,6 +859,13 @@ priv fn Comp.sub_expr(mut c: Comp, limit: u8) -> Exp fails { Refused } {
     } else {
         v = if c.mode.luau { c.asserted()? } else { c.simple()? }
     }
+    c.operators(mut v, limit)?
+    c.depth = depth
+    v
+}
+/// The operators after an operand. A function of its own, as what nests should need little stack: browsers give 500 KB.
+@inline(never)
+priv fn Comp.operators(mut c: Comp, mut v: Exp, limit: u8) fails { Refused } {
     loop {
         let (op, left, right) = c.operator()
         if op == B_NONE && c.mode.luau { c.confused(limit)? }
@@ -880,8 +887,6 @@ priv fn Comp.sub_expr(mut c: Comp, limit: u8) -> Exp fails { Refused } {
         c.postfix(op, mut v, mut v2, line)?
         if c.mode.luau { c.enter()? }
     }
-    c.depth = depth
-    v
 }
 
 pub fn Comp.expr(mut c: Comp) -> Exp fails { Refused } { if c.mode.binary { c.expr_as(false)? } else { c.sub_expr(0)? } }

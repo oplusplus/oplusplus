@@ -993,6 +993,17 @@ pub fn Comp.confused(mut c: Comp, limit: u8) fails { Refused } {
 /// `if a then b else c` as a value. The parts all end in the same register.
 priv fn Comp.if_expr(mut c: Comp) -> Exp fails { Refused } {
     let r = c.f.free
+    let done = c.if_part(r)?
+    let depth = c.depth
+    let v = if c.t.t == TK_ELSEIF { c.deeper("expression")?; c.if_expr()? } else { c.wants(TK_ELSE, "if then else expression")?; c.expr()? }
+    c.depth = depth
+    c.next_reg(mut v)?
+    c.patch_here(done)
+    v
+}
+/// The condition and the value after `then`; the jump behind what comes after `else`.
+@inline(never)
+priv fn Comp.if_part(mut c: Comp, r: i64) -> i64 fails { Refused } {
     c.next()?
     let no = NO_JUMP
     if c.binds()? {
@@ -1023,12 +1034,7 @@ priv fn Comp.if_expr(mut c: Comp) -> Exp fails { Refused } {
     let done = c.jump()
     c.patch_here(no)
     c.f.free = r
-    let depth = c.depth
-    let v = if c.t.t == TK_ELSEIF { c.deeper("expression")?; c.if_expr()? } else { c.wants(TK_ELSE, "if then else expression")?; c.expr()? }
-    c.depth = depth
-    c.next_reg(mut v)?
-    c.patch_here(done)
-    v
+    done
 }
 
 /// A template with expressions: all of them are evaluated first, and then `tostring` makes them strings.

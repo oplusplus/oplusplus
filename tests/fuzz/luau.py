@@ -38,7 +38,7 @@ def stat(d, v, loop, fn):
         else: w(f'a = cut(a + {x})')
     elif k < .5: w(f'{c([x for x in v if x not in ("i", "k", "e", "n")])} {c(["+=", "-=", "*=", "/=", "//=", "%=", "="])} {num(2, v)}')
     elif k < .56: w(f't.n {c(["+=", "-=", "*="])} {num(1, v)}' + c([' t.n = cut(t.n)', ' t["n"] %= 97 t.n = cut(t.n)']))
-    elif k < .6: w(f's ..= {c(["`{%s} `" % num(1, v), "`<{a}\\{}>`", "tostring(%s)" % num(1, v), "`{`{b}`}`"])} if #s > 60 then s = s:sub(-20) end')
+    elif k < .6: w(f's ..= {c(["`{%s} `" % num(1, v), "`<{a}\\{}>`", "tostring(%s)" % num(1, v), "`{`{b}`}`", 'string.format("%s", %s)' % (c(["%d", "%x", "%08x", "%5.2f", "%g", "%u", "%o", "%s", "%*", "%-6d|", "%+.3e"]), num(1, v)), 'string.format("%%x %%d", bit32.bnot(u(%s)), %s * 1e9)' % (num(1, v), num(1, v))])} if #s > 60 then s = s:sub(-20) end')
     elif k < .7 and d > 0:
         w(f'if {cond(2, v)} then'); inside(lambda: block(d - 1, v, loop, fn))
         if r.random() < .3: w(f'elseif {cond(1, v)} then'); inside(lambda: block(d - 1, v, loop, fn))

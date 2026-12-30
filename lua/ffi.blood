@@ -90,6 +90,13 @@ pub fn Vm.need_wide(mut vm: Vm, a: Args, i: u64, above: bool) -> i64 fails { Thr
         let ct = vm.uds[v.bits].meta.to_u64()
         if ct == vm.field(hooks, "int64").bits || ct == vm.field(hooks, "uint64").bits { return vm.uds[v.bits].data.to_i64() }
     }
+    if vm.mode.luau {
+        let x = vm.need_num(a, i)?
+        // What C makes of the numbers from 2^64 on is 0 on x86-64.
+        if above && x >= 18446744073709551616.0 { return 0 }
+        if above && x >= 9223372036854775808.0 { x -= 18446744073709551616.0 }
+        return if x >= -9223372036854775808.0 && x < 9223372036854775808.0 { x.to_i64() } else { std.i64.MIN }
+    }
     let n = if vm.mode.old { vm.to_num(v) } else { VNIL }
     if n.tag == FLT {
         let x = to_float(n)
