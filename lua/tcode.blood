@@ -88,8 +88,11 @@ priv fn Trace.lives(mut t: Trace, mut last: Vec<u32>, mut full: Vec<bool>) -> st
         // bitwise operations propagate that demand; exits need the entire value.
         let low = (x.op == IR_BIT && x.k < 64) || (!full[i] && (x.snap == NONE || x.k == 5) && x.t.to_u32() == INT &&
             (x.op == IR_ADD || x.op == IR_SUB || x.op == IR_MUL || x.op == IR_AND || x.op == IR_OR || x.op == IR_XOR))
+        // What is cut to 32 bits, and what goes into C data with no more.
+        let cut = if (x.op == IR_AND && t.ir[x.b].op == IR_K && t.ir[x.b].k <= 0xffffffff) || (x.op == IR_POKE && x.k & 255 <= 6) { if x.op == IR_AND { x.a } else { x.b } } else { 0 }
         for r in t.reads(x) {
             if r == 0 { continue }
+            if r == cut && x.a != x.b { if last[r] < at { last[r] = at }; if t.ir[r].op != IR_NEW { continue } }
             if !low || (x.k == 5 && x.op != IR_BIT && r == x.b) { full[r] = true }
             if t.ir[r].op == IR_NEW && x.op != IR_NEWKEY && x.op != IR_SETMETA && x.op != IR_PHI { t.needs(r); return "a table is needed" }
             if last[r] < at { last[r] = at }
@@ -999,9 +1002,23 @@ fn Out.one(mut o: Out, i: u64) {
         IR_WITHIN => {
             let n = o.gpr(x.a, RAX)
             let b = o.gpr(x.b, RCX)
-            o.j.lea(RCX, b, -1)
-            o.j.rr(true, X_CMP, RCX, n)
+            if x.k & 2 == 0 { o.j.lea(RCX, b, -1); b = RCX }
+            o.j.rr(true, X_CMP, b, n)
             o.leave(CC_AE, x.snap)
+        }
+        IR_ROOMY => {
+            if o.at[i] == 0 { return }
+            let a = o.gpr(x.a, RAX)
+            let d = o.dest(i, RAX)
+            o.j.mov(RCX, a)
+            o.j.shift(true, 4, RCX, 6)
+            o.j.rm(true, X_ADD, RCX, RBX, VM_UDS)
+            o.j.ld(RDX, RCX, 16)
+            o.j.movi(RCX, 0)
+            o.j.ri(true, X_SUB, RDX, x.k.to_i64())
+            o.j.cmov(CC_L, RDX, RCX)
+            o.j.mov(d, RDX)
+            o.keep(i, d, false)
         }
         IR_BYTE => {
             if o.at[i] == 0 { return }
@@ -1040,7 +1057,7 @@ fn Out.one(mut o: Out, i: u64) {
             o.j.mov(RCX, a)
             o.j.shift(true, 4, RCX, 6)
             o.j.rm(true, X_ADD, RCX, RBX, VM_UDS)
-            o.j.mi(false, X_CMP, RCX, 24, x.k.to_i64())
+            if x.k >= LUAU_DATA { o.j.mi(false, X_CMP, RCX, 0, UD_LUAU.to_i64()) } else { o.j.mi(false, X_CMP, RCX, 24, x.k.to_i64()) }
             o.leave(CC_NE, x.snap)
             o.j.ld(d, RCX, 8)
             o.keep(i, d, false)
@@ -1258,6 +1275,23 @@ fn Out.one(mut o: Out, i: u64) {
                 o.keep(i, d, false)
                 return
             }
+            if x.k == 11 || x.k == 12 {
+                o.j.movw(RAX, a)
+                if x.k == 11 {
+                    // The highest bit of 2 * a + 1 is as many places from 32.
+                    o.j.shift(true, 4, RAX, 1); o.j.ri(true, X_OR, RAX, 1)
+                    o.j.bsr(RCX, RAX)
+                    o.j.movi(RAX, 32); o.j.rr(true, X_SUB, RAX, RCX)
+                    if d != RAX { o.j.mov(d, RAX) }
+                } else {
+                    // Only the lowest bit is left, or 2^32.
+                    o.j.movi(RDX, 1 << 32); o.j.rr(true, X_OR, RAX, RDX)
+                    o.j.movi(RDX, 0); o.j.rr(true, X_SUB, RDX, RAX); o.j.rr(true, X_AND, RAX, RDX)
+                    o.j.bsr(d, RAX)
+                }
+                o.keep(i, d, false)
+                return
+            }
             let r = if x.k == 0 { a } else if x.k == 10 { RAX } else { d }
             if a != r { o.j.movw(r, a) }
             if x.k == 10 { o.j.bswap(false) }
@@ -1275,6 +1309,7 @@ fn Out.one(mut o: Out, i: u64) {
             if o.at[i] == 0 { return }
             let d = o.dest(i, RAX)
             let a = o.gpr(x.a, RAX)
+            if x.op == IR_AND && o.ir[x.b].op == IR_K && o.ir[x.b].k == 0xffffffff { o.j.movw(d, a); o.keep(i, d, false); return }
             if a != d { o.j.mov(d, a) }
             let how = if x.op == IR_AND { X_AND } else if x.op == IR_OR { X_OR } else { X_XOR }
             let y = o.ir[x.b]

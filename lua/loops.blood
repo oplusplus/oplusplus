@@ -548,7 +548,7 @@ pub fn Vm.trace_side(mut vm: Vm, i: u32, fi: u64) needs { Native } {
     let guard = vm.traces[t].ir[vm.traces[t].snaps[s].at].op
     let ty = vm.traces[t].ir[vm.traces[t].snaps[s].at].t.to_u32()
     let rhs = vm.traces[t].ir[vm.traces[t].snaps[s].at].b
-    let past = (guard == IR_BOUND || guard == IR_WITHIN) && vm.traces[t].ir[vm.traces[t].snaps[s].at].k == 1
+    let past = (guard == IR_BOUND || guard == IR_WITHIN) && vm.traces[t].ir[vm.traces[t].snaps[s].at].k & 1 == 1
     let other = past || guard == IR_CAP || guard == IR_UPIS || (guard == IR_EQ && vm.traces[t].ir[rhs].op == IR_K && vm.traces[t].ir[rhs].t.to_u32() == FN)
     if past { vm.traces[t].past = true }
     if guard == IR_EQ && other && vm.traces[t].ir[rhs].op == IR_K && vm.traces[t].ir[rhs].t.to_u32() == FN {
@@ -780,7 +780,7 @@ fn Vm.keep_trace(mut vm: Vm, ties: u64, i: u64) {
     for j in 1..vm.traces[i].ir.len() {
         let x = vm.traces[i].ir[j]
         if x.op == IR_K && x.t.to_u32() == STR { vm.ties[ties].held.push(x.k.to_u32()); if vm.t.phase == GC_MARK { vm.mark(Value.string(x.k.to_u32())) } }
-        if x.op == IR_CDATA || x.op == IR_CNEW { vm.keep_type(ties, x.k.to_u32()) }
+        if (x.op == IR_CDATA && x.k < LUAU_DATA) || x.op == IR_CNEW { vm.keep_type(ties, x.k.to_u32()) }
     }
     for j in 0..vm.traces[i].fixed.len() { let u = vm.traces[i].fixed[j]; vm.ties[ties].fixed.push(u); if vm.t.phase == GC_MARK { vm.mark_up(u) } }
     for j in 0..vm.traces[i].protos.len() {

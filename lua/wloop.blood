@@ -471,7 +471,7 @@ priv fn Web.one(mut o: Web, i: u64) {
             if x.op == IR_SLEN { o.w.mem(L64_32, 8) } else { o.w.mem(L32, 0); o.w.get(o.vm); o.w.mem(L32, VM_BLOB); o.op(I_ADD) }
             o.keep(i)
         }
-        IR_WITHIN => { o.val(x.b); o.w.k64(1); o.op(Q_SUB); o.val(x.a); o.op(Q_GEU); o.leave(x.snap) }
+        IR_WITHIN => { o.val(x.b); if x.k & 2 == 0 { o.w.k64(1); o.op(Q_SUB) }; o.val(x.a); o.op(Q_GEU); o.leave(x.snap) }
         IR_BYTE => {
             if !o.used(i) { return }
             o.ptr(x.a); o.ptr(x.b); o.op(I_ADD); o.w.k32(1); o.op(I_SUB); o.w.mem(L64_8, 0)
@@ -504,8 +504,14 @@ priv fn Web.one(mut o: Web, i: u64) {
             o.w.get(o.x); o.keep(i)
         }
         IR_CDATA => {
-            o.item(x.a, VM_UDS, 6); o.w.tee(o.p); o.w.mem(L32, 24); o.w.k32(x.k.to_i64()); o.op(I_NE); o.leave(x.snap)
+            o.item(x.a, VM_UDS, 6); o.w.tee(o.p); if x.k >= LUAU_DATA { o.w.mem(L32, 0); o.w.k32(UD_LUAU.to_i64()) } else { o.w.mem(L32, 24); o.w.k32(x.k.to_i64()) }
+            o.op(I_NE); o.leave(x.snap)
             if o.used(i) { o.w.get(o.p); o.w.mem(L64, 8); o.keep(i) }
+        }
+        IR_ROOMY => {
+            if !o.used(i) { return }
+            o.item(x.a, VM_UDS, 6); o.w.tee(o.p); o.w.mem(L64, 16); o.w.k64(x.k); o.op(Q_SUB); o.w.k64(0)
+            o.w.get(o.p); o.w.mem(L64, 16); o.w.k64(x.k); o.op(Q_GTS); o.op(W_SELECT); o.keep(i)
         }
         IR_ADDR => {
             if !o.used(i) { return }
@@ -593,6 +599,7 @@ priv fn Web.one(mut o: Web, i: u64) {
                 return
             }
             o.val(x.a); o.op(WRAP)
+            if x.k == 11 || x.k == 12 { o.op(if x.k == 11 { 0x67 } else { 0x68 }); o.op(WIDEN); o.keep(i); return }
             if x.k == 10 { o.w.set(o.p); o.swap(o.p) }
             else if x.k != 0 { o.val(x.b); o.op(WRAP); o.op(match x.k { 5 => I_SHL, 6 => I_SHRU, 7 => I_SHRS, 8 => I_ROTL, _ => I_ROTR }) }
             o.op(WIDENS); o.keep(i)

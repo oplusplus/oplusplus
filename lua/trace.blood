@@ -80,7 +80,7 @@ pub const IR_NODES: u8 = 49
 /// How long string `a` is, and where its text is.
 pub const IR_SLEN: u8 = 50
 pub const IR_STEXT: u8 = 51
-/// Index `b` is one of the first `a`. `k` is as in `IR_BOUND`.
+/// Index `b` is one of the first `a`. `k` is as in `IR_BOUND`, plus 2 if the first is 0 and not 1.
 pub const IR_WITHIN: u8 = 52
 /// The byte at index `b` of text `a`.
 pub const IR_BYTE: u8 = 53
@@ -91,6 +91,10 @@ pub const IR_SNEW: u8 = 55
 pub const IR_BASE: u8 = 56
 /// There is room for one more `pcall` when there are `k` of the loop's own.
 pub const IR_DEPTH: u8 = 57
+/// How many places there are in Luau's buffer `a` where `k` bytes more than one fit.
+pub const IR_ROOMY: u8 = 91
+/// `k` of `IR_CDATA` for such a buffer.
+pub const LUAU_DATA: u64 = 1 << 32
 /// Whether there is room for `k` & 0xffff more frames, the last of which begins at slot `k` >> 16.
 pub const IR_ROOM: u8 = 90
 /// Where table `a`'s node with key `b` is, whose type is `k`; the place before its first node, and the one after its last.
@@ -108,6 +112,7 @@ pub const IR_CMATH: u8 = 65
 /// Only in snapshots: the index whose offset in a list is `a`, plus `b` if there is one. With `k` = 1 `a` + `b`.
 pub const IR_BACK: u8 = 66
 /// Function `k` of the `bit` library on the low 32 bits of `a`, for a shift by `b`; the result has a sign.
+/// 11 and 12 count the zeros above and below them, up to 32.
 pub const IR_BIT: u8 = 67
 /// Index `b`, which is 1 or more, is within table `a`'s array part.
 pub const IR_AMONG: u8 = 68
@@ -283,6 +288,38 @@ fn Trace.bit(mut t: Trace, op: u32, given: Vec<u32>) -> u32 {
     t.emit(IR_BIT, INT, x, 0, if op == 10 { 10 } else { 0 })
 }
 
+/// Whether `r` is surely from 0 to 2^32 - 1.
+priv fn Trace.is_u32(t: Trace, r: u32, depth: u64) -> bool {
+    let x = t.ir[r]
+    match x.op {
+        IR_K => x.t.to_u32() == INT && x.k <= 0xffffffff,
+        IR_BYTE => true,
+        IR_PEEK => x.k & 255 == 2 || x.k & 255 == 4 || x.k & 255 == 6,
+        IR_BIT => x.k == 11 || x.k == 12,
+        IR_AND if depth < 8 => t.is_u32(x.a, depth + 1) || t.is_u32(x.b, depth + 1),
+        IR_OR | IR_XOR if depth < 8 => t.is_u32(x.a, depth + 1) && t.is_u32(x.b, depth + 1),
+        _ => false,
+    }
+}
+/// The lower 32 bits of `r`, without a sign.
+fn Trace.u32(mut t: Trace, r: u32) -> u32 {
+    if t.is_u32(r, 0) { return r }
+    if t.ir[r].op == IR_K { return t.k(Value.int((t.ir[r].k & 0xffffffff).to_i64())) }
+    let mask = t.k(Value.int(0xffffffff))
+    t.emit(IR_AND, INT, r, mask, 0)
+}
+/// Something with the same lower 32 bits as `r`.
+fn Trace.under(t: Trace, r: u32) -> u32 {
+    let x = t.ir[r]
+    if x.op == IR_AND && t.ir[x.b].op == IR_K && t.ir[x.b].k == 0xffffffff { x.a } else { r }
+}
+/// `x` moved by `by` places, as function `op` of `bit` does it, without a sign.
+fn Trace.moved(mut t: Trace, op: u64, x: u32, by: u32) -> u32 {
+    if t.ir[by].op == IR_K && t.ir[by].k == 0 { return t.u32(x) }
+    let y = t.under(x)
+    let r = t.emit(IR_BIT, INT, y, by, op)
+    t.u32(r)
+}
 /// C data `r`, which the loop had not made so far, as an object: it is needed outside of the loop's own values.
 pub fn Trace.box(mut t: Trace, r: u32) -> u32 {
     let x = t.ir[r]
@@ -939,6 +976,10 @@ pub fn Trace.most(mut t: Trace, r: u32, depth: u64) -> u64 {
         IR_SLEN | IR_LEN | IR_ALEN => 1u64 << 40,
         IR_SLOT => { let m = ANY_INT; for s in t.index { if s == x.k { m = 1 << 50 } }; m }
         IR_BIT if x.k < 64 => 1u64 << 32,
+        IR_PEEK if x.k & 255 <= 6 => 1u64 << 32,
+        IR_AND if t.is_u32(r, 0) && !t.byte_like(x.a) && !t.byte_like(x.b) => 1u64 << 32,
+        IR_OR | IR_XOR if t.is_u32(r, 0) => 1u64 << 32,
+        IR_ROOMY => 1u64 << 32,
         // Larger ones are floats in a list, see `Value.pack`.
         IR_LOAD if t.unit == 8 && t.ir[x.a].op == IR_ELEM => 1u64 << 46,
         IR_BYTE => 255u64,
@@ -1875,7 +1916,7 @@ fn Vm.rec_spans(mut vm: Vm, count: u32, step: u32, index: u32) {
         for i in texts {
             let x = vm.tr.ir[i]
             let end = vm.tr.emit(IR_ADD, INT, x.b, far, 0)
-            let _ = vm.tr.emit(IR_WITHIN, 0, x.a, end, 1)
+            let _ = vm.tr.emit(IR_WITHIN, 0, x.a, end, x.k | 1)
             vm.tr.sure.push(i)
         }
     }
@@ -2367,6 +2408,137 @@ fn Vm.rec_bits(mut vm: Vm, op: u32, at: u64, args: Vec<u32>) -> u32 {
     }
     vm.tr.emit(IR_CNEW, UDATA, r, 0, ty.to_u64())
 }
+/// Whole number `r` is from `low` to `high`.
+fn Vm.rec_range(mut vm: Vm, r: u32, low: i64, high: i64) {
+    let x = vm.tr.ir[r]
+    // Often it is `band(n, 31)`.
+    if x.op == IR_AND && vm.tr.ir[x.b].op == IR_K && vm.tr.ir[x.b].k <= high.to_u64() && low <= 0 { return }
+    let l = vm.tr.k(Value.int(low))
+    let h = vm.tr.k(Value.int(high))
+    vm.rec_cmp(IR_GE, r, l, true)
+    vm.rec_cmp(IR_LE, r, h, true)
+}
+/// Function `op` of Luau's `bit32`, see `Vm.l_bit`; 0 if the interpreter has to do it.
+@overflow(wrap)
+fn Vm.rec_bit32(mut vm: Vm, op: u32, at: u64, given: Vec<u32>) -> u32 {
+    let n = given.len()
+    if n == 0 { return if op == 1 { vm.tr.k(Value.int(0xffffffff)) } else { 0 } }
+    let args: Vec<u32> = []
+    let vals: Vec<i64> = []
+    for i in 0..n {
+        let v = vm.at(at + i)
+        if v.tag == INT { vals.push(v.as_int()) } else if v.tag == FLT && std.f64.abs(std.f64.from_bits(v.bits)) < 9.0e18 { vals.push(std.f64.from_bits(v.bits).to_i64()) } else { return 0 }
+        args.push(vm.rec_trunc(given[i]))
+    }
+    let x = vm.tr.under(args[0])
+    let zero = vm.tr.k(Value.int(0))
+    if op == 1 || op == 3 || op == 4 || op == 5 {
+        let r = x
+        let v = vals[0]
+        for i in 1..n {
+            let y = vm.tr.under(args[i])
+            // A constant belongs on the right.
+            let (p, q) = if vm.tr.ir[r].op == IR_K { (y, r) } else { (r, y) }
+            r = vm.tr.emit(if op == 3 { IR_OR } else if op == 5 { IR_XOR } else { IR_AND }, INT, p, q, 0)
+            v = if op == 3 { v | vals[i] } else if op == 5 { v ^ vals[i] } else { v & vals[i] }
+        }
+        r = vm.tr.u32(r)
+        if op != 4 { return r }
+        let yes = v & 0xffffffff != 0
+        if vm.tr.ir[r].op != IR_K { let _ = vm.tr.emit(if yes { IR_NE } else { IR_EQ }, INT, r, zero, 0) }
+        return vm.tr.k(Value.bool(yes))
+    }
+    if op == 2 { let ones = vm.tr.k(Value.int(-1)); let r = vm.tr.emit(IR_XOR, INT, x, ones, 0); return vm.tr.u32(r) }
+    if op == 6 { return vm.tr.moved(10, x, x) }
+    if op == 7 || op == 8 { return vm.tr.emit(IR_BIT, INT, x, 0, op.to_u64() + 4) }
+    if op == 0 || op == 10 || op == 11 || op == 13 || op == 14 {
+        if n < 2 { return 0 }
+        let by = args[1]
+        let v = vals[1]
+        let how: u64 = match op { 0 => 7, 10 => 8, 11 => 5, 13 => 9, _ => 6 }
+        if vm.tr.ir[by].op == IR_K {
+            if v < -2147483648 || v > 2147483647 { return 0 }
+            if op == 10 || op == 13 { v &= 31 }
+            if v < 0 { how = if op == 11 { 6 } else { 5 }; v = 0 - v }
+            if v > 31 { if how != 7 { return zero }; v = 31 }
+            by = vm.tr.k(Value.int(v))
+        } else if v >= 0 && v < 32 { vm.rec_range(by, 0, 31) }
+        else if v >= 32 && v < 2147483648 && how < 7 { vm.rec_range(by, 32, 2147483647); return zero }
+        else { return 0 }
+        return vm.tr.moved(how, x, by)
+    }
+    // Fields: extract and replace.
+    let k: u64 = if op == 12 { 2 } else { 1 }
+    if n <= k { return 0 }
+    let f = vals[k]
+    let w = if n > k + 1 { vals[k + 1] } else { 1 }
+    if f < 0 || w <= 0 || f > 31 || w > 32 || f + w > 32 { return 0 }
+    let width = if n > k + 1 { args[k + 1] } else { vm.tr.k(Value.int(1)) }
+    let mask: u32 = 0
+    if vm.tr.ir[width].op == IR_K {
+        mask = vm.tr.k(Value.int((1 << w) - 1))
+        if vm.tr.ir[args[k]].op != IR_K { vm.rec_range(args[k], 0, 32 - w) }
+    } else {
+        vm.rec_range(width, 1, 32)
+        vm.rec_range(args[k], 0, 31)
+        let end = vm.tr.emit(IR_ADD, INT, args[k], width, 0)
+        vm.rec_range(end, 1, 32)
+        let one = vm.tr.k(Value.int(1))
+        let less = vm.tr.k(Value.int(-1))
+        let top = vm.tr.emit(IR_BIT, INT, one, width, 69)
+        mask = vm.tr.emit(IR_ADD, INT, top, less, 0)
+    }
+    if op == 9 {
+        let r = vm.tr.moved(6, x, args[k])
+        let r2 = vm.tr.emit(IR_AND, INT, r, mask, 0)
+        return vm.tr.u32(r2)
+    }
+    let fixed = vm.tr.ir[args[k]].op == IR_K && vm.tr.ir[mask].op == IR_K
+    let hole = if fixed { vm.tr.k(Value.int(~(((1 << w) - 1) << f) & 0xffffffff)) } else {
+        let ones = vm.tr.k(Value.int(-1))
+        let there = vm.tr.emit(IR_BIT, INT, mask, args[k], 69)
+        vm.tr.emit(IR_XOR, INT, there, ones, 0)
+    }
+    let rest = vm.tr.emit(IR_AND, INT, x, hole, 0)
+    let part = vm.tr.emit(IR_AND, INT, args[1], mask, 0)
+    let new = vm.tr.moved(5, part, args[k])
+    let r = vm.tr.emit(IR_OR, INT, rest, new, 0)
+    vm.tr.u32(r)
+}
+/// Function `op` of Luau's `buffer`, see `Vm.l_buffer`; 0 if the interpreter has to do it. What gives nothing has nil.
+@overflow(wrap)
+fn Vm.rec_buffer_luau(mut vm: Vm, op: u32, at: u64, args: Vec<u32>, want: i32) -> u32 {
+    if args.len() == 0 || !vm.is_luau_buffer(vm.at(at)) { return 0 }
+    let id = vm.at(at).bits
+    let len = vm.uds[id].size.to_i64()
+    let whole = vm.tr.ir[args[0]].op == IR_K
+    // Buffers never move or change their size.
+    let data = if whole { vm.tr.k(Value.int(vm.uds[id].data.to_i64())) } else { vm.tr.emit(IR_CDATA, INT, args[0], 0, LUAU_DATA | UD_LUAU.to_u64()) }
+    let more: i64 = 0
+    let access = luau_access(op)
+    if op != 4 { if access is .Some(a) { more = a.1 - 1 } else { return 0 } }
+    let room = if whole { vm.tr.k(Value.int(std.num.max(len - more, 0))) } else { vm.tr.emit(IR_ROOMY, INT, args[0], 0, more.to_u64()) }
+    if op == 4 { return room }
+    if args.len() < if op < 15 { 2 } else { 3 } { return 0 }
+    let kind = (access ?? (0, 0)).0
+    let v = vm.at(at + 1)
+    let first = if v.tag == INT { v.as_int() } else if v.tag == FLT && std.f64.abs(std.f64.from_bits(v.bits)) < 9.0e15 { std.f64.from_bits(v.bits).to_i64() } else { return 0 }
+    if first < 0 || first >= len - more { return 0 }
+    let x: u32 = 0
+    if op > 15 {
+        if want < 0 || !vm.at(at + 2).is_num() { return 0 }
+        x = if kind >= 8 { vm.rec_float(args[2]) } else { vm.rec_trunc(args[2]) }
+    }
+    let off = vm.rec_trunc(args[1])
+    let _ = vm.tr.emit(IR_WITHIN, 0, room, off, 2)
+    let (base, d) = vm.tr.displacement(off)
+    if vm.tr.ir[off].op == IR_K { base = 0; d = vm.tr.ir[off].k }
+    if d + (1 << 30) >= 1 << 31 { base = off; d = 0 }
+    let to = if base == 0 { data } else { vm.tr.emit(IR_ADDR, INT, data, base, 1) }
+    let k = kind.to_u64() | d << 8
+    if op > 15 { let _ = vm.tr.emit(IR_POKE, 0, to, x, k); return vm.tr.k(VNIL) }
+    vm.tr.emit(IR_PEEK, if kind >= 8 { FLT } else { INT }, to, 0, k)
+}
 /// Where C can read string `r`.
 fn Vm.rec_ctext(mut vm: Vm, r: u32) -> u32 needs { Native } {
     let words = [vm.tr.k(Value.int(VM_ENTS - area(CALL))), vm.rec_made(r)]
@@ -2801,6 +2973,10 @@ fn Vm.rec_call(mut vm: Vm, i: u64, f: Frame, o: u64, abs: u64) needs { Native } 
             v = vm.rec_ffi(id - N_FFI, abs + a + 1, args)
             if vm.tr.on { vm.rec_result(o + a, want, v) }
             return
+        }
+        if vm.mode.luau && id >= N_L_BIT && id < N_L_END {
+            v = if id < N_L_BUFFER { vm.rec_bit32(id - N_L_BIT, abs + a + 1, args) } else { vm.rec_buffer_luau(id - N_L_BUFFER, abs + a + 1, args, want) }
+            if !vm.tr.on { return }
         }
         if id >= N_BIT && id < N_BIT + 11 && n >= 1 {
             let nums = true

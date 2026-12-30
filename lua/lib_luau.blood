@@ -954,6 +954,11 @@ pub fn Vm.new_buffer(mut vm: Vm, n: u64) -> Value needs { Sys } fails { Throw } 
 fn Vm.out_of_bounds(mut vm: Vm) -> Throw { vm.error("buffer access out of bounds") }
 /// The kind and size of the numbers that the functions named `readf32` and so on take; see `Native.f_peek`.
 priv const SIZES: [(u32, i64); 8] = [(8, 4), (9, 8), (3, 2), (5, 4), (1, 1), (4, 2), (6, 4), (2, 1)]
+/// The kind and the size in bytes of what function `op` of `buffer` reads or writes, if it is one number.
+pub fn luau_access(op: u32) -> Option<(u32, i64)> {
+    if op < 6 || op == 11 || op == 15 || op == 16 || op == 22 || op > 25 { return .None }
+    .Some(SIZES[if op < 11 { op - 6 } else if op < 15 { op - 7 } else if op < 22 { op - 17 } else { op - 18 }])
+}
 
 @overflow(wrap)
 fn Vm.l_buffer(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw } {
@@ -1030,15 +1035,14 @@ fn Vm.l_buffer(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw 
         }
         _ => {
             // `readstring` and `writestring` are among these in the lists.
-            let k = if op < 11 { op - 6 } else if op < 15 { op - 7 } else if op < 22 { op - 17 } else { op - 18 }
-            let (kind, size) = SIZES[k]
+            let (kind, size) = luau_access(op) ?? (0, 0)
             let off = vm.need_int(a, 2)?
             let x: u64 = if op < 15 { 0 } else if kind >= 8 { vm.need_num(a, 3)?.to_bits() } else { vm.need_bits(a, 3)?.to_u64() }
             if off < 0 || off + size > len { fail vm.out_of_bounds() }
             let p = at + off.to_u64()
             if op < 15 {
                 let x = Native.f_peek(p, kind)
-                return vm.ret(a, if kind >= 8 { luau_num(std.f64.from_bits(x)) } else { Value.int(x.to_i64()) })
+                return vm.ret(a, if kind >= 8 { Value.float(std.f64.from_bits(x)) } else { Value.int(x.to_i64()) })
             }
             Native.f_poke(p, kind, x)
             0
