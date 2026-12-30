@@ -19,6 +19,8 @@ def num(d, v):
         f'math.lerp({x}, {y}, 0.5)', f'math.map({x}, 0, 10, 0, 1)', f'big({x}, {y})', f'bit32.{c(["band", "bor", "bxor"])}(u({x}), u({y}))', f'bit32.{c(["lshift", "rshift", "arshift", "lrotate", "rrotate"])}(u({x}), {r.randint(0, 33)})',
         f'bit32.bnot(u({x}))', f'bit32.extract(u({x}), {r.randint(0, 24)}, {r.randint(1, 8)})', f'bit32.countlz(u({x}))', f'bit32.countrz(u({x}))', f'bit32.byteswap(u({x}))', f'bit32.replace(u({x}), u({y}), {r.randint(0, 15)}, {r.randint(1, 8)})',
         f'#tostring({x})', f'#`{{{x}}}:{{{y}}}`', f'(tonumber(`{{{x}}}`) or 0)', f'string.byte(tostring({x}), 1)', f'select("#", {x}, {y})', f'(({x}) and {y} or {x})', f'add({x}, {y})', f'P.new({x}, {y}):len()', f'at(l, {x})', f'rec({x}).a', f'opt({x})', f'vary({x}, {y})'])
+def text(v):
+    return c(["`{%s} `" % num(1, v), "`<{a}\\{}>`", "tostring(%s)" % num(1, v), "`{`{b}`}`", 'string.format("%s", %s)' % (c(["%d", "%x", "%08x", "%5.2f", "%g", "%u", "%o", "%s", "%*", "%-6d|", "%+.3e"]), num(1, v)), 'string.format("%%x %%d", bit32.bnot(u(%s)), %s * 1e9)' % (num(1, v), num(1, v))])
 def cond(d, v):
     x, y = num(d - 1, v), num(d - 1, v)
     return c([f'{x} < {y}', f'{x} <= {y}', f'{x} > {y}', f'{x} >= {y}', f'{x} == {y}', f'{x} ~= {y}', f'not ({x} < {y})', f'{x} < {y} and {y} < 9', f'{x} > {y} or {x} == 1', f'type({x}) == "number"', f'typeof({x}) == "string"'])
@@ -38,7 +40,7 @@ def stat(d, v, loop, fn):
         else: w(f'a = cut(a + {x})')
     elif k < .5: w(f'{c([x for x in v if x not in ("i", "k", "e", "n")])} {c(["+=", "-=", "*=", "/=", "//=", "%=", "="])} {num(2, v)}')
     elif k < .56: w(f't.n {c(["+=", "-=", "*="])} {num(1, v)}' + c([' t.n = cut(t.n)', ' t["n"] %= 97 t.n = cut(t.n)']))
-    elif k < .6: w(f's ..= {c(["`{%s} `" % num(1, v), "`<{a}\\{}>`", "tostring(%s)" % num(1, v), "`{`{b}`}`", 'string.format("%s", %s)' % (c(["%d", "%x", "%08x", "%5.2f", "%g", "%u", "%o", "%s", "%*", "%-6d|", "%+.3e"]), num(1, v)), 'string.format("%%x %%d", bit32.bnot(u(%s)), %s * 1e9)' % (num(1, v), num(1, v))])} if #s > 60 then s = s:sub(-20) end')
+    elif k < .6: w('s ..= %s if #s > 60 then s = s:sub(-20) end' % text(v))
     elif k < .7 and d > 0:
         w(f'if {cond(2, v)} then'); inside(lambda: block(d - 1, v, loop, fn))
         if r.random() < .3: w(f'elseif {cond(1, v)} then'); inside(lambda: block(d - 1, v, loop, fn))
