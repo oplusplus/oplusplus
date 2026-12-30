@@ -404,7 +404,8 @@ fn Vm.l_table(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw }
         }
         2 => {
             let n = vm.need_int(a, 1)?
-            if n < 0 || n > 1 << 26 { fail vm.arg_error(1, "size out of range") }
+            if n < 0 { fail vm.arg_error(1, "size out of range") }
+            if n > 1 << 26 { fail vm.throw_str("table overflow") }
             let v = vm.arg(a, 2)
             vm.fits(n.to_u64() * VAL_COST, vm.x.top)?
             let t = vm.t.alloc()
@@ -940,6 +941,7 @@ fn Vm.need_luau_buffer(mut vm: Vm, a: Args, i: u64) -> (u64, i64) fails { Throw 
     (vm.uds[v.bits].data, vm.uds[v.bits].size.to_i64())
 }
 pub fn Vm.new_buffer(mut vm: Vm, n: u64) -> Value needs { Sys } fails { Throw } {
+    if n > LUAU_TEXT { fail vm.throw_str("memory allocation error: buffer too big (exceeds maximum of 1073741824 bytes)") }
     vm.fits(n, vm.x.top)?
     vm.c_tidy()
     let at = Native.f_new(std.num.max(n, 1), 8)

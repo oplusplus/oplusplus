@@ -759,6 +759,15 @@ Started 2026-12-28. The interpreter, C modules, the FFI and callbacks work on AR
   how many registers were missing; and `until` may use a constant that `continue` jumped over in an inner function.
 - A variable declared in a condition (`if local x = ...`) is not at the next register in an expression, so its scope is started by hand (`Comp.bind`), without an entry for the debugger.
 - There are no tail calls: `return f(x)` is a normal call, so an endless recursion ends with an error.
+- Library and behaviour (2026-12-29): `lua/lib_luau.blood`. All libraries and what a module exports are frozen (`T_FROZEN`; `Table.open()` is what compiled stores ask). Not yet: `vector`, and `buffer.readvector` and the like.
+- Luau's limits decide what programs see, so they are ours too: 8,000 values for a built-in function (`LUAU_SLOTS`), 20,000 and 200 nested calls, 511 bytes of a message from the library (`Vm.as_told`; `error` itself does not cut).
+- `==` asks `__eq` even for one and the same object. `x ^ 0.5` and `x ^ 3` are computed in another way if the exponent is a constant (`Vm.pow_k`). No coroutine can wait inside a metamethod (`Vm.in_event`, and `Asm.switch_code`, which
+  the stress build found: it compiled a `yield` that the others only interpreted).
+- Not the same: the order of keys in the hash part (`basic` and `tables` of Luau's tests); a coroutine that gives back too many values is dead here and "suspended" there; `tonumber("nan(12)")`, and `tonumber("0b11", 2)`, where the C library decides;
+  `pairs({}) == next`; and the words when a template gets longer than 1 GB.
+- **Run Luau's benchmarks after changes** (`out/goal/luau/bench.py`): they check their results. `string.format("%x", n)` was wrong from 2^31 on, and only they noticed.
+- Browsers give a worker 500 KB of stack, half of what Node has, and Luau takes 1,000 nested parentheses. So what nests in the parser has to need little: `Comp.operators` and `Comp.if_part` are functions of their own for that. Test in Chromium
+  before a push, not only in Node.
 
 ## WebAssembly
 

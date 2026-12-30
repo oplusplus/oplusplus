@@ -294,7 +294,7 @@ fn Vm.s_gsub(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     }
     while n < max {
         if vm.try_match(s, p, si, pi)? is .Some(e) && e.to_i64() != last {
-            vm.fits(out.len(), vm.x.top)?
+            vm.text_fits(out.len(), vm.x.top)?
             n += 1
             if r.tag == STR {
                 if !changed { out.reserve(ls + 32); changed = true }
@@ -340,6 +340,7 @@ fn Vm.s_gsub(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     }
     if !changed { vm.spare = move out; return vm.ret2(a, s, Value.int(n)) }
     out.push_bytes(vm.s.view(s.bits)[done..ls])
+    vm.text_fits(out.len(), vm.x.top)?
     let v = vm.str(out)
     // No more than that is kept for the next one.
     if out.len() <= 4096 { vm.spare = move out }
@@ -540,7 +541,7 @@ fn Vm.format(mut vm: Vm, a: Args) -> std.bytes.Bytes needs { Sys } fails { Throw
                 continue
             }
         }
-        vm.fits(out.len(), vm.x.top)?
+        vm.text_fits(out.len(), vm.x.top)?
         if arg > a.n { fail vm.arg_error(arg, "no value") }
         let sp = Spec { left: false, plus: false, space: false, alt: false, zero: false, width: 0, prec: -1, any: false }
         i = if vm.mode.luau { vm.luau_spec(f, i, mut sp)? } else { vm.read_spec(f, i, mut sp)? }
@@ -608,6 +609,7 @@ fn Vm.format(mut vm: Vm, a: Args) -> std.bytes.Bytes needs { Sys } fails { Throw
             }
         }
     }
+    vm.text_fits(out.len(), vm.x.top)?
     out
 }
 

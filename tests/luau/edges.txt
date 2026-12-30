@@ -1,0 +1,816 @@
+false	./edges.luau:7: table index is NaN
+true	nil
+false	table index is NaN
+true	nil
+false	./edges.luau:7: table index is NaN
+false	./edges.luau:8: table index is NaN
+0	i8	0	false	buffer access out of bounds	false	buffer access out of bounds
+0	i8	1	false	buffer access out of bounds	false	buffer access out of bounds
+0	i8	-1	false	buffer access out of bounds	false	buffer access out of bounds
+0	i8	-8	false	buffer access out of bounds	false	buffer access out of bounds
+0	i8	0	false	buffer access out of bounds	false	buffer access out of bounds
+0	i8	-1	false	buffer access out of bounds	false	buffer access out of bounds
+0	i8	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+0	i8	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+0	i8	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+0	i8	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+0	i8	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+0	i8	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+0	i8	nan	false	buffer access out of bounds	false	buffer access out of bounds
+0	i8	0.5	false	buffer access out of bounds	false	buffer access out of bounds
+0	i8	-0.5	false	buffer access out of bounds	false	buffer access out of bounds
+0	i8	inf	false	buffer access out of bounds	false	buffer access out of bounds
+0	u8	0	false	buffer access out of bounds	false	buffer access out of bounds
+0	u8	1	false	buffer access out of bounds	false	buffer access out of bounds
+0	u8	-1	false	buffer access out of bounds	false	buffer access out of bounds
+0	u8	-8	false	buffer access out of bounds	false	buffer access out of bounds
+0	u8	0	false	buffer access out of bounds	false	buffer access out of bounds
+0	u8	-1	false	buffer access out of bounds	false	buffer access out of bounds
+0	u8	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+0	u8	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+0	u8	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+0	u8	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+0	u8	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+0	u8	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+0	u8	nan	false	buffer access out of bounds	false	buffer access out of bounds
+0	u8	0.5	false	buffer access out of bounds	false	buffer access out of bounds
+0	u8	-0.5	false	buffer access out of bounds	false	buffer access out of bounds
+0	u8	inf	false	buffer access out of bounds	false	buffer access out of bounds
+0	i16	0	false	buffer access out of bounds	false	buffer access out of bounds
+0	i16	1	false	buffer access out of bounds	false	buffer access out of bounds
+0	i16	-1	false	buffer access out of bounds	false	buffer access out of bounds
+0	i16	-8	false	buffer access out of bounds	false	buffer access out of bounds
+0	i16	0	false	buffer access out of bounds	false	buffer access out of bounds
+0	i16	-1	false	buffer access out of bounds	false	buffer access out of bounds
+0	i16	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+0	i16	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+0	i16	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+0	i16	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+0	i16	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+0	i16	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+0	i16	nan	false	buffer access out of bounds	false	buffer access out of bounds
+0	i16	0.5	false	buffer access out of bounds	false	buffer access out of bounds
+0	i16	-0.5	false	buffer access out of bounds	false	buffer access out of bounds
+0	i16	inf	false	buffer access out of bounds	false	buffer access out of bounds
+0	u16	0	false	buffer access out of bounds	false	buffer access out of bounds
+0	u16	1	false	buffer access out of bounds	false	buffer access out of bounds
+0	u16	-1	false	buffer access out of bounds	false	buffer access out of bounds
+0	u16	-8	false	buffer access out of bounds	false	buffer access out of bounds
+0	u16	0	false	buffer access out of bounds	false	buffer access out of bounds
+0	u16	-1	false	buffer access out of bounds	false	buffer access out of bounds
+0	u16	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+0	u16	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+0	u16	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+0	u16	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+0	u16	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+0	u16	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+0	u16	nan	false	buffer access out of bounds	false	buffer access out of bounds
+0	u16	0.5	false	buffer access out of bounds	false	buffer access out of bounds
+0	u16	-0.5	false	buffer access out of bounds	false	buffer access out of bounds
+0	u16	inf	false	buffer access out of bounds	false	buffer access out of bounds
+0	i32	0	false	buffer access out of bounds	false	buffer access out of bounds
+0	i32	1	false	buffer access out of bounds	false	buffer access out of bounds
+0	i32	-1	false	buffer access out of bounds	false	buffer access out of bounds
+0	i32	-8	false	buffer access out of bounds	false	buffer access out of bounds
+0	i32	0	false	buffer access out of bounds	false	buffer access out of bounds
+0	i32	-1	false	buffer access out of bounds	false	buffer access out of bounds
+0	i32	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+0	i32	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+0	i32	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+0	i32	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+0	i32	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+0	i32	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+0	i32	nan	false	buffer access out of bounds	false	buffer access out of bounds
+0	i32	0.5	false	buffer access out of bounds	false	buffer access out of bounds
+0	i32	-0.5	false	buffer access out of bounds	false	buffer access out of bounds
+0	i32	inf	false	buffer access out of bounds	false	buffer access out of bounds
+0	u32	0	false	buffer access out of bounds	false	buffer access out of bounds
+0	u32	1	false	buffer access out of bounds	false	buffer access out of bounds
+0	u32	-1	false	buffer access out of bounds	false	buffer access out of bounds
+0	u32	-8	false	buffer access out of bounds	false	buffer access out of bounds
+0	u32	0	false	buffer access out of bounds	false	buffer access out of bounds
+0	u32	-1	false	buffer access out of bounds	false	buffer access out of bounds
+0	u32	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+0	u32	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+0	u32	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+0	u32	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+0	u32	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+0	u32	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+0	u32	nan	false	buffer access out of bounds	false	buffer access out of bounds
+0	u32	0.5	false	buffer access out of bounds	false	buffer access out of bounds
+0	u32	-0.5	false	buffer access out of bounds	false	buffer access out of bounds
+0	u32	inf	false	buffer access out of bounds	false	buffer access out of bounds
+0	f32	0	false	buffer access out of bounds	false	buffer access out of bounds
+0	f32	1	false	buffer access out of bounds	false	buffer access out of bounds
+0	f32	-1	false	buffer access out of bounds	false	buffer access out of bounds
+0	f32	-8	false	buffer access out of bounds	false	buffer access out of bounds
+0	f32	0	false	buffer access out of bounds	false	buffer access out of bounds
+0	f32	-1	false	buffer access out of bounds	false	buffer access out of bounds
+0	f32	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+0	f32	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+0	f32	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+0	f32	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+0	f32	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+0	f32	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+0	f32	nan	false	buffer access out of bounds	false	buffer access out of bounds
+0	f32	0.5	false	buffer access out of bounds	false	buffer access out of bounds
+0	f32	-0.5	false	buffer access out of bounds	false	buffer access out of bounds
+0	f32	inf	false	buffer access out of bounds	false	buffer access out of bounds
+0	f64	0	false	buffer access out of bounds	false	buffer access out of bounds
+0	f64	1	false	buffer access out of bounds	false	buffer access out of bounds
+0	f64	-1	false	buffer access out of bounds	false	buffer access out of bounds
+0	f64	-8	false	buffer access out of bounds	false	buffer access out of bounds
+0	f64	0	false	buffer access out of bounds	false	buffer access out of bounds
+0	f64	-1	false	buffer access out of bounds	false	buffer access out of bounds
+0	f64	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+0	f64	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+0	f64	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+0	f64	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+0	f64	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+0	f64	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+0	f64	nan	false	buffer access out of bounds	false	buffer access out of bounds
+0	f64	0.5	false	buffer access out of bounds	false	buffer access out of bounds
+0	f64	-0.5	false	buffer access out of bounds	false	buffer access out of bounds
+0	f64	inf	false	buffer access out of bounds	false	buffer access out of bounds
+true	
+true
+true
+true
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	string length overflow
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	invalid argument #3 to 'readstring' (size)
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	invalid argument #4 to 'writestring' (count)
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	invalid argument #3 to 'readstring' (size)
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	invalid argument #4 to 'writestring' (count)
+false	buffer access out of bounds
+false	buffer access out of bounds
+true	
+true
+true
+true
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	invalid argument #3 to 'readstring' (size)
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	invalid argument #4 to 'writestring' (count)
+false	buffer access out of bounds
+false	buffer access out of bounds
+1	i8	1	false	buffer access out of bounds	false	buffer access out of bounds
+1	i8	-7	false	buffer access out of bounds	false	buffer access out of bounds
+1	i8	1	false	buffer access out of bounds	false	buffer access out of bounds
+1	i8	-1	false	buffer access out of bounds	false	buffer access out of bounds
+1	i8	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+1	i8	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+1	i8	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+1	i8	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+1	i8	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+1	i8	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+1	i8	nan	false	buffer access out of bounds	false	buffer access out of bounds
+1	i8	inf	false	buffer access out of bounds	false	buffer access out of bounds
+1	u8	1	false	buffer access out of bounds	false	buffer access out of bounds
+1	u8	-7	false	buffer access out of bounds	false	buffer access out of bounds
+1	u8	1	false	buffer access out of bounds	false	buffer access out of bounds
+1	u8	-1	false	buffer access out of bounds	false	buffer access out of bounds
+1	u8	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+1	u8	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+1	u8	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+1	u8	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+1	u8	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+1	u8	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+1	u8	nan	false	buffer access out of bounds	false	buffer access out of bounds
+1	u8	inf	false	buffer access out of bounds	false	buffer access out of bounds
+1	i16	0	false	buffer access out of bounds	false	buffer access out of bounds
+1	i16	1	false	buffer access out of bounds	false	buffer access out of bounds
+1	i16	0	false	buffer access out of bounds	false	buffer access out of bounds
+1	i16	-7	false	buffer access out of bounds	false	buffer access out of bounds
+1	i16	1	false	buffer access out of bounds	false	buffer access out of bounds
+1	i16	-1	false	buffer access out of bounds	false	buffer access out of bounds
+1	i16	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+1	i16	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+1	i16	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+1	i16	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+1	i16	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+1	i16	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+1	i16	nan	false	buffer access out of bounds	false	buffer access out of bounds
+1	i16	0.5	false	buffer access out of bounds	false	buffer access out of bounds
+1	i16	-0.5	false	buffer access out of bounds	false	buffer access out of bounds
+1	i16	inf	false	buffer access out of bounds	false	buffer access out of bounds
+1	u16	0	false	buffer access out of bounds	false	buffer access out of bounds
+1	u16	1	false	buffer access out of bounds	false	buffer access out of bounds
+1	u16	0	false	buffer access out of bounds	false	buffer access out of bounds
+1	u16	-7	false	buffer access out of bounds	false	buffer access out of bounds
+1	u16	1	false	buffer access out of bounds	false	buffer access out of bounds
+1	u16	-1	false	buffer access out of bounds	false	buffer access out of bounds
+1	u16	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+1	u16	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+1	u16	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+1	u16	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+1	u16	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+1	u16	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+1	u16	nan	false	buffer access out of bounds	false	buffer access out of bounds
+1	u16	0.5	false	buffer access out of bounds	false	buffer access out of bounds
+1	u16	-0.5	false	buffer access out of bounds	false	buffer access out of bounds
+1	u16	inf	false	buffer access out of bounds	false	buffer access out of bounds
+1	i32	0	false	buffer access out of bounds	false	buffer access out of bounds
+1	i32	1	false	buffer access out of bounds	false	buffer access out of bounds
+1	i32	0	false	buffer access out of bounds	false	buffer access out of bounds
+1	i32	-7	false	buffer access out of bounds	false	buffer access out of bounds
+1	i32	1	false	buffer access out of bounds	false	buffer access out of bounds
+1	i32	-1	false	buffer access out of bounds	false	buffer access out of bounds
+1	i32	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+1	i32	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+1	i32	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+1	i32	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+1	i32	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+1	i32	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+1	i32	nan	false	buffer access out of bounds	false	buffer access out of bounds
+1	i32	0.5	false	buffer access out of bounds	false	buffer access out of bounds
+1	i32	-0.5	false	buffer access out of bounds	false	buffer access out of bounds
+1	i32	inf	false	buffer access out of bounds	false	buffer access out of bounds
+1	u32	0	false	buffer access out of bounds	false	buffer access out of bounds
+1	u32	1	false	buffer access out of bounds	false	buffer access out of bounds
+1	u32	0	false	buffer access out of bounds	false	buffer access out of bounds
+1	u32	-7	false	buffer access out of bounds	false	buffer access out of bounds
+1	u32	1	false	buffer access out of bounds	false	buffer access out of bounds
+1	u32	-1	false	buffer access out of bounds	false	buffer access out of bounds
+1	u32	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+1	u32	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+1	u32	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+1	u32	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+1	u32	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+1	u32	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+1	u32	nan	false	buffer access out of bounds	false	buffer access out of bounds
+1	u32	0.5	false	buffer access out of bounds	false	buffer access out of bounds
+1	u32	-0.5	false	buffer access out of bounds	false	buffer access out of bounds
+1	u32	inf	false	buffer access out of bounds	false	buffer access out of bounds
+1	f32	0	false	buffer access out of bounds	false	buffer access out of bounds
+1	f32	1	false	buffer access out of bounds	false	buffer access out of bounds
+1	f32	0	false	buffer access out of bounds	false	buffer access out of bounds
+1	f32	-7	false	buffer access out of bounds	false	buffer access out of bounds
+1	f32	1	false	buffer access out of bounds	false	buffer access out of bounds
+1	f32	-1	false	buffer access out of bounds	false	buffer access out of bounds
+1	f32	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+1	f32	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+1	f32	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+1	f32	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+1	f32	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+1	f32	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+1	f32	nan	false	buffer access out of bounds	false	buffer access out of bounds
+1	f32	0.5	false	buffer access out of bounds	false	buffer access out of bounds
+1	f32	-0.5	false	buffer access out of bounds	false	buffer access out of bounds
+1	f32	inf	false	buffer access out of bounds	false	buffer access out of bounds
+1	f64	0	false	buffer access out of bounds	false	buffer access out of bounds
+1	f64	1	false	buffer access out of bounds	false	buffer access out of bounds
+1	f64	0	false	buffer access out of bounds	false	buffer access out of bounds
+1	f64	-7	false	buffer access out of bounds	false	buffer access out of bounds
+1	f64	1	false	buffer access out of bounds	false	buffer access out of bounds
+1	f64	-1	false	buffer access out of bounds	false	buffer access out of bounds
+1	f64	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+1	f64	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+1	f64	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+1	f64	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+1	f64	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+1	f64	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+1	f64	nan	false	buffer access out of bounds	false	buffer access out of bounds
+1	f64	0.5	false	buffer access out of bounds	false	buffer access out of bounds
+1	f64	-0.5	false	buffer access out of bounds	false	buffer access out of bounds
+1	f64	inf	false	buffer access out of bounds	false	buffer access out of bounds
+true	
+true
+true
+true
+true	1
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	string length overflow
+true	1
+false	buffer access out of bounds
+false	invalid argument #3 to 'readstring' (size)
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	invalid argument #4 to 'writestring' (count)
+true	0
+false	buffer access out of bounds
+false	invalid argument #3 to 'readstring' (size)
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	invalid argument #4 to 'writestring' (count)
+false	buffer access out of bounds
+false	buffer access out of bounds
+true	
+true
+true
+true
+true	0
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+true	0
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	invalid argument #3 to 'readstring' (size)
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	invalid argument #4 to 'writestring' (count)
+true	1
+false	buffer access out of bounds
+7	i8	-1	false	buffer access out of bounds	false	buffer access out of bounds
+7	i8	7	false	buffer access out of bounds	false	buffer access out of bounds
+7	i8	-1	false	buffer access out of bounds	false	buffer access out of bounds
+7	i8	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+7	i8	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+7	i8	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+7	i8	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+7	i8	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+7	i8	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+7	i8	nan	false	buffer access out of bounds	false	buffer access out of bounds
+7	i8	inf	false	buffer access out of bounds	false	buffer access out of bounds
+7	u8	-1	false	buffer access out of bounds	false	buffer access out of bounds
+7	u8	7	false	buffer access out of bounds	false	buffer access out of bounds
+7	u8	-1	false	buffer access out of bounds	false	buffer access out of bounds
+7	u8	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+7	u8	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+7	u8	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+7	u8	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+7	u8	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+7	u8	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+7	u8	nan	false	buffer access out of bounds	false	buffer access out of bounds
+7	u8	inf	false	buffer access out of bounds	false	buffer access out of bounds
+7	i16	6	false	buffer access out of bounds	false	buffer access out of bounds
+7	i16	-1	false	buffer access out of bounds	false	buffer access out of bounds
+7	i16	7	false	buffer access out of bounds	false	buffer access out of bounds
+7	i16	-1	false	buffer access out of bounds	false	buffer access out of bounds
+7	i16	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+7	i16	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+7	i16	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+7	i16	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+7	i16	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+7	i16	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+7	i16	nan	false	buffer access out of bounds	false	buffer access out of bounds
+7	i16	inf	false	buffer access out of bounds	false	buffer access out of bounds
+7	u16	6	false	buffer access out of bounds	false	buffer access out of bounds
+7	u16	-1	false	buffer access out of bounds	false	buffer access out of bounds
+7	u16	7	false	buffer access out of bounds	false	buffer access out of bounds
+7	u16	-1	false	buffer access out of bounds	false	buffer access out of bounds
+7	u16	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+7	u16	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+7	u16	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+7	u16	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+7	u16	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+7	u16	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+7	u16	nan	false	buffer access out of bounds	false	buffer access out of bounds
+7	u16	inf	false	buffer access out of bounds	false	buffer access out of bounds
+7	i32	6	false	buffer access out of bounds	false	buffer access out of bounds
+7	i32	-1	false	buffer access out of bounds	false	buffer access out of bounds
+7	i32	7	false	buffer access out of bounds	false	buffer access out of bounds
+7	i32	-1	false	buffer access out of bounds	false	buffer access out of bounds
+7	i32	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+7	i32	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+7	i32	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+7	i32	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+7	i32	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+7	i32	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+7	i32	nan	false	buffer access out of bounds	false	buffer access out of bounds
+7	i32	inf	false	buffer access out of bounds	false	buffer access out of bounds
+7	u32	6	false	buffer access out of bounds	false	buffer access out of bounds
+7	u32	-1	false	buffer access out of bounds	false	buffer access out of bounds
+7	u32	7	false	buffer access out of bounds	false	buffer access out of bounds
+7	u32	-1	false	buffer access out of bounds	false	buffer access out of bounds
+7	u32	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+7	u32	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+7	u32	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+7	u32	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+7	u32	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+7	u32	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+7	u32	nan	false	buffer access out of bounds	false	buffer access out of bounds
+7	u32	inf	false	buffer access out of bounds	false	buffer access out of bounds
+7	f32	6	false	buffer access out of bounds	false	buffer access out of bounds
+7	f32	-1	false	buffer access out of bounds	false	buffer access out of bounds
+7	f32	7	false	buffer access out of bounds	false	buffer access out of bounds
+7	f32	-1	false	buffer access out of bounds	false	buffer access out of bounds
+7	f32	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+7	f32	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+7	f32	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+7	f32	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+7	f32	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+7	f32	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+7	f32	nan	false	buffer access out of bounds	false	buffer access out of bounds
+7	f32	inf	false	buffer access out of bounds	false	buffer access out of bounds
+7	f64	0	false	buffer access out of bounds	false	buffer access out of bounds
+7	f64	1	false	buffer access out of bounds	false	buffer access out of bounds
+7	f64	6	false	buffer access out of bounds	false	buffer access out of bounds
+7	f64	-1	false	buffer access out of bounds	false	buffer access out of bounds
+7	f64	7	false	buffer access out of bounds	false	buffer access out of bounds
+7	f64	-1	false	buffer access out of bounds	false	buffer access out of bounds
+7	f64	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+7	f64	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+7	f64	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+7	f64	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+7	f64	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+7	f64	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+7	f64	nan	false	buffer access out of bounds	false	buffer access out of bounds
+7	f64	0.5	false	buffer access out of bounds	false	buffer access out of bounds
+7	f64	-0.5	false	buffer access out of bounds	false	buffer access out of bounds
+7	f64	inf	false	buffer access out of bounds	false	buffer access out of bounds
+true	
+true
+true
+true
+true	0
+true
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	string length overflow
+true	13
+true
+false	invalid argument #3 to 'readstring' (size)
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	invalid argument #4 to 'writestring' (count)
+true	6
+true
+false	invalid argument #3 to 'readstring' (size)
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	invalid argument #4 to 'writestring' (count)
+false	buffer access out of bounds
+false	buffer access out of bounds
+true	
+true
+true
+true
+true	1
+true
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+true	13
+true
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	invalid argument #3 to 'readstring' (size)
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	invalid argument #4 to 'writestring' (count)
+true	27
+true
+8	i8	8	false	buffer access out of bounds	false	buffer access out of bounds
+8	i8	-1	false	buffer access out of bounds	false	buffer access out of bounds
+8	i8	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+8	i8	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+8	i8	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+8	i8	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+8	i8	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+8	i8	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+8	i8	nan	false	buffer access out of bounds	false	buffer access out of bounds
+8	i8	inf	false	buffer access out of bounds	false	buffer access out of bounds
+8	u8	8	false	buffer access out of bounds	false	buffer access out of bounds
+8	u8	-1	false	buffer access out of bounds	false	buffer access out of bounds
+8	u8	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+8	u8	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+8	u8	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+8	u8	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+8	u8	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+8	u8	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+8	u8	nan	false	buffer access out of bounds	false	buffer access out of bounds
+8	u8	inf	false	buffer access out of bounds	false	buffer access out of bounds
+8	i16	7	false	buffer access out of bounds	false	buffer access out of bounds
+8	i16	8	false	buffer access out of bounds	false	buffer access out of bounds
+8	i16	-1	false	buffer access out of bounds	false	buffer access out of bounds
+8	i16	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+8	i16	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+8	i16	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+8	i16	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+8	i16	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+8	i16	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+8	i16	nan	false	buffer access out of bounds	false	buffer access out of bounds
+8	i16	inf	false	buffer access out of bounds	false	buffer access out of bounds
+8	u16	7	false	buffer access out of bounds	false	buffer access out of bounds
+8	u16	8	false	buffer access out of bounds	false	buffer access out of bounds
+8	u16	-1	false	buffer access out of bounds	false	buffer access out of bounds
+8	u16	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+8	u16	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+8	u16	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+8	u16	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+8	u16	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+8	u16	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+8	u16	nan	false	buffer access out of bounds	false	buffer access out of bounds
+8	u16	inf	false	buffer access out of bounds	false	buffer access out of bounds
+8	i32	7	false	buffer access out of bounds	false	buffer access out of bounds
+8	i32	8	false	buffer access out of bounds	false	buffer access out of bounds
+8	i32	-1	false	buffer access out of bounds	false	buffer access out of bounds
+8	i32	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+8	i32	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+8	i32	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+8	i32	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+8	i32	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+8	i32	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+8	i32	nan	false	buffer access out of bounds	false	buffer access out of bounds
+8	i32	inf	false	buffer access out of bounds	false	buffer access out of bounds
+8	u32	7	false	buffer access out of bounds	false	buffer access out of bounds
+8	u32	8	false	buffer access out of bounds	false	buffer access out of bounds
+8	u32	-1	false	buffer access out of bounds	false	buffer access out of bounds
+8	u32	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+8	u32	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+8	u32	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+8	u32	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+8	u32	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+8	u32	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+8	u32	nan	false	buffer access out of bounds	false	buffer access out of bounds
+8	u32	inf	false	buffer access out of bounds	false	buffer access out of bounds
+8	f32	7	false	buffer access out of bounds	false	buffer access out of bounds
+8	f32	8	false	buffer access out of bounds	false	buffer access out of bounds
+8	f32	-1	false	buffer access out of bounds	false	buffer access out of bounds
+8	f32	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+8	f32	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+8	f32	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+8	f32	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+8	f32	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+8	f32	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+8	f32	nan	false	buffer access out of bounds	false	buffer access out of bounds
+8	f32	inf	false	buffer access out of bounds	false	buffer access out of bounds
+8	f64	1	false	buffer access out of bounds	false	buffer access out of bounds
+8	f64	7	false	buffer access out of bounds	false	buffer access out of bounds
+8	f64	8	false	buffer access out of bounds	false	buffer access out of bounds
+8	f64	-1	false	buffer access out of bounds	false	buffer access out of bounds
+8	f64	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+8	f64	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+8	f64	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+8	f64	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+8	f64	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+8	f64	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+8	f64	nan	false	buffer access out of bounds	false	buffer access out of bounds
+8	f64	inf	false	buffer access out of bounds	false	buffer access out of bounds
+true	
+true
+true
+true
+true	0
+true
+true	M     ð?
+true
+true
+false	string length overflow
+true	1
+true
+false	invalid argument #3 to 'readstring' (size)
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	invalid argument #4 to 'writestring' (count)
+true	6
+true
+false	invalid argument #3 to 'readstring' (size)
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	invalid argument #4 to 'writestring' (count)
+false	buffer access out of bounds
+false	buffer access out of bounds
+true	
+true
+true
+true
+true	0
+true
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+true	13
+true
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	invalid argument #3 to 'readstring' (size)
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	invalid argument #4 to 'writestring' (count)
+true	27
+true
+9	i8	9	false	buffer access out of bounds	false	buffer access out of bounds
+9	i8	-1	false	buffer access out of bounds	false	buffer access out of bounds
+9	i8	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+9	i8	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+9	i8	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+9	i8	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+9	i8	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+9	i8	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+9	i8	nan	false	buffer access out of bounds	false	buffer access out of bounds
+9	i8	inf	false	buffer access out of bounds	false	buffer access out of bounds
+9	u8	9	false	buffer access out of bounds	false	buffer access out of bounds
+9	u8	-1	false	buffer access out of bounds	false	buffer access out of bounds
+9	u8	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+9	u8	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+9	u8	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+9	u8	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+9	u8	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+9	u8	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+9	u8	nan	false	buffer access out of bounds	false	buffer access out of bounds
+9	u8	inf	false	buffer access out of bounds	false	buffer access out of bounds
+9	i16	8	false	buffer access out of bounds	false	buffer access out of bounds
+9	i16	9	false	buffer access out of bounds	false	buffer access out of bounds
+9	i16	-1	false	buffer access out of bounds	false	buffer access out of bounds
+9	i16	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+9	i16	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+9	i16	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+9	i16	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+9	i16	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+9	i16	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+9	i16	nan	false	buffer access out of bounds	false	buffer access out of bounds
+9	i16	inf	false	buffer access out of bounds	false	buffer access out of bounds
+9	u16	8	false	buffer access out of bounds	false	buffer access out of bounds
+9	u16	9	false	buffer access out of bounds	false	buffer access out of bounds
+9	u16	-1	false	buffer access out of bounds	false	buffer access out of bounds
+9	u16	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+9	u16	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+9	u16	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+9	u16	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+9	u16	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+9	u16	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+9	u16	nan	false	buffer access out of bounds	false	buffer access out of bounds
+9	u16	inf	false	buffer access out of bounds	false	buffer access out of bounds
+9	i32	8	false	buffer access out of bounds	false	buffer access out of bounds
+9	i32	9	false	buffer access out of bounds	false	buffer access out of bounds
+9	i32	-1	false	buffer access out of bounds	false	buffer access out of bounds
+9	i32	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+9	i32	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+9	i32	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+9	i32	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+9	i32	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+9	i32	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+9	i32	nan	false	buffer access out of bounds	false	buffer access out of bounds
+9	i32	inf	false	buffer access out of bounds	false	buffer access out of bounds
+9	u32	8	false	buffer access out of bounds	false	buffer access out of bounds
+9	u32	9	false	buffer access out of bounds	false	buffer access out of bounds
+9	u32	-1	false	buffer access out of bounds	false	buffer access out of bounds
+9	u32	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+9	u32	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+9	u32	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+9	u32	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+9	u32	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+9	u32	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+9	u32	nan	false	buffer access out of bounds	false	buffer access out of bounds
+9	u32	inf	false	buffer access out of bounds	false	buffer access out of bounds
+9	f32	8	false	buffer access out of bounds	false	buffer access out of bounds
+9	f32	9	false	buffer access out of bounds	false	buffer access out of bounds
+9	f32	-1	false	buffer access out of bounds	false	buffer access out of bounds
+9	f32	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+9	f32	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+9	f32	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+9	f32	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+9	f32	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+9	f32	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+9	f32	nan	false	buffer access out of bounds	false	buffer access out of bounds
+9	f32	inf	false	buffer access out of bounds	false	buffer access out of bounds
+9	f64	8	false	buffer access out of bounds	false	buffer access out of bounds
+9	f64	9	false	buffer access out of bounds	false	buffer access out of bounds
+9	f64	-1	false	buffer access out of bounds	false	buffer access out of bounds
+9	f64	2147483648	false	buffer access out of bounds	false	buffer access out of bounds
+9	f64	2147483647	false	buffer access out of bounds	false	buffer access out of bounds
+9	f64	4294967296	false	buffer access out of bounds	false	buffer access out of bounds
+9	f64	4294967295	false	buffer access out of bounds	false	buffer access out of bounds
+9	f64	9007199254740992	false	buffer access out of bounds	false	buffer access out of bounds
+9	f64	1e+300	false	buffer access out of bounds	false	buffer access out of bounds
+9	f64	nan	false	buffer access out of bounds	false	buffer access out of bounds
+9	f64	inf	false	buffer access out of bounds	false	buffer access out of bounds
+true	
+true
+true
+true
+true	0
+true
+true	M     ð?
+true
+true
+false	string length overflow
+true	1
+true
+false	invalid argument #3 to 'readstring' (size)
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	invalid argument #4 to 'writestring' (count)
+true	6
+true
+false	invalid argument #3 to 'readstring' (size)
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	invalid argument #4 to 'writestring' (count)
+false	buffer access out of bounds
+false	buffer access out of bounds
+true	
+true
+true
+true
+true	0
+true
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+true	13
+true
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	invalid argument #3 to 'readstring' (size)
+false	buffer access out of bounds
+false	buffer access out of bounds
+false	invalid argument #4 to 'writestring' (count)
+true	27
+true
+false	invalid argument #1 to 'create' (size)
+false	invalid argument #1 to 'create' (size)
+false	memory allocation error: buffer too big (exceeds maximum of 1073741824 bytes)
+false	invalid argument #1 to 'create' (size)
+true	buffer: 0x
+true	buffer: 0x
+true	0
+false	./edges.luau:17: buffer access out of bounds
+false	./edges.luau:18: buffer access out of bounds
+false	./edges.luau:17: buffer access out of bounds
+1985
+true	84215045
+false	./edges.luau:20: buffer access out of bounds
+false	./edges.luau:20: buffer access out of bounds
+false	./edges.luau:22: attempt to modify a readonly table
+333	true
+false	./edges.luau:24: attempt to modify a readonly table
+400
+false	attempt to modify a readonly table
+401
+false	./edges.luau:26: attempt to modify a readonly table
+77
+8
+false	./edges.luau:32: no
+false	./edges.luau:30: attempt to call a nil value
+false	./edges.luau:30: attempt to call a number value
+false	./edges.luau:30: attempt to call a number value
+true	2
+false	./edges.luau:33: at 90
+false	./edges.luau:30: attempt to iterate over a number value
+false	./edges.luau:30: attempt to iterate over a nil value
+false	./edges.luau:30: attempt to iterate over a string value
+true	0
+false	./edges.luau:30: attempt to iterate over a userdata value
+true	0
+1	10
+2	20
+x	5
+1	1
+2	4
+3	9
+end
+1640
+nil
+202
+4	nil
+true	1
+9007199254740992	9007199254740992	0	2147483648	2147483648	4294967295	1
+false	table overflow
+false	invalid argument #1 to 'create' (size out of range)
+false	invalid argument #1 to 'create' (size out of range)

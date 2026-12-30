@@ -100,6 +100,14 @@ pub fn Vm.fits(mut vm: Vm, n: u64, top: u64) needs { Sys } fails { Throw } {
     if vm.memory() + n > vm.gc.max { vm.make_room(n, top)? }
 }
 
+/// The same for a string that is being made. Luau has none above 1 GB.
+@inline
+pub fn Vm.text_fits(mut vm: Vm, n: u64, top: u64) needs { Sys } fails { Throw } {
+    if n > LUAU_TEXT && vm.mode.luau { fail vm.throw_str("memory allocation error: string too big (exceeds maximum of 1073741824 bytes)") }
+    vm.fits(n, top)?
+}
+pub const LUAU_TEXT: u64 = 1 << 30
+
 @inline(never)
 fn Vm.make_room(mut vm: Vm, n: u64, top: u64) needs { Sys } fails { Throw } {
     vm.texts.clear()

@@ -333,9 +333,10 @@ pub fn Vm.concat(mut vm: Vm, at: u64, n0: u64) needs { Sys } fails { Throw } {
         }
         let m: u64 = 2
         while m < n && (vm.at(at + n - m - 1).tag == STR || vm.at(at + n - m - 1).is_num()) { m += 1 }
-        if vm.gc.max != NO_LIMIT {
+        if vm.gc.max != NO_LIMIT || vm.mode.luau {
             let len: u64 = 0
             for i in at + n - m..at + n { if vm.x.stk[i].tag == STR { len += vm.s.len(vm.x.stk[i].bits) } }
+            if len > LUAU_TEXT && vm.mode.luau { fail vm.rt_error("string length overflow") }
             vm.fits(len, at + n)?
         }
         vm.buf.clear()

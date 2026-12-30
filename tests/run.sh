@@ -30,7 +30,7 @@ for b in "out/opp --lua51" "out/opp-eager --lua51" "$W/lua5.1"; do for t in lua5
 tests/ready.sh | cmp - lua/ready.blood && echo "the compiled library code is up to date" || { echo "FAIL ready.sh: run tests/ready.sh make"; bad=1; }
 # What Luau 0.751 prints for each is in a .txt file. A file that ends in .luau is taken as such.
 ln -s "$root/out/opp" "$W/luau"
-for b in "../../out/opp" "../../out/opp -joff" "../../out/opp-eager --luau" "$W/luau"; do for t in tests/luau/*.luau; do t=$(basename $t .luau); (cd tests/luau; timeout 60 $b $t.luau 2>&1 | cmp - $t.txt) && echo "$t is as in Luau" || { echo "FAIL $t.luau with $b"; bad=1; }; done; done
+for b in "../../out/opp" "../../out/opp -joff" "../../out/opp-eager --luau" "$W/luau"; do for t in tests/luau/*.luau; do t=$(basename $t .luau); (cd tests/luau; { timeout 60 $b $t.luau 2>&1 || echo "exit code $?"; } | cmp - $t.txt) && echo "$t is as in Luau" || { echo "FAIL $t.luau with $b"; bad=1; }; done; done
 # What LuaJIT 2.1 prints for bit.lua is in bit.txt.
 for b in out/opp out/opp-eager; do timeout 60 $b --lua51 tests/bit.lua 2>&1 | cmp - tests/bit.txt && echo "bit is as in LuaJIT" || { echo "FAIL bit.lua with $b"; bad=1; }; done
 # What LuaJIT 2.1 prints for each is in a .txt file. On ARM64 Linux C's `char` has no sign.

@@ -577,7 +577,7 @@ fn Vm.t_concat(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     // Keeps the default one from the collector.
     let _ = vm.push(sep)
     while i <= last {
-        vm.fits(out.len(), vm.x.top)?
+        vm.text_fits(out.len(), vm.x.top)?
         let v = if plain { vm.t.v[t.bits].get_int(i) } else { vm.get(t, Value.int(i))? }
         if v.tag == STR { out.push_bytes(vm.s.view(v.bits)) }
         else if v.is_num() { push_num(mut out, v, vm.mode) }
@@ -587,6 +587,7 @@ fn Vm.t_concat(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
         if out.len() > 0x7fffffff { fail vm.throw_str("not enough memory") }
         i += 1
     }
+    vm.text_fits(out.len(), vm.x.top)?
     vm.ret_str(a, out)
 }
 

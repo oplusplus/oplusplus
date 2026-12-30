@@ -201,7 +201,7 @@ static void loop_join(uint64_t *c) {
     if (len) memcpy(s->blob + end, from, len);
     end += len;
   }
-  if (end - s->end > 0x7fffffff) return;
+  if (end - s->end > 0x40000000) return;
   c[0] = text_id(s, s->blob + s->end, end - s->end);
   if (both && c[0]) { was[0] = both; was[1] = c[0]; }
 }
@@ -210,7 +210,7 @@ static void loop_rep(uint64_t *c) {
   Strs *s = (Strs *)((char *)c + (int64_t)c[1]);
   uint64_t len = s->ents[c[2]].len, n = (int64_t)c[3] > 0 ? c[3] : 0, room = s->room - s->end;
   c[0] = 0;
-  if (room > 0x7fffffff) room = 0x7fffffff;
+  if (room > 0x40000000) room = 0x40000000;
   if (len && n > room / len) return;
   uint8_t *to = s->blob + s->end;
   const uint8_t *from = s->blob + s->ents[c[2]].off;
@@ -585,7 +585,7 @@ static void loop_gsub(uint64_t *c) {
   last_match.to = times;
   if (!times) { c[0] = c[2]; return; }
   ADD(m.s + done, n - done);
-  if (end - s->end > 0x7fffffff) return;
+  if (end - s->end > 0x40000000) return;
   c[0] = text_id(s, s->blob + s->end, end - s->end);
 }
 /* `string.find` of string `c[3]` in string `c[2]` from place `c[4]` on, without patterns, or with a 4 in `c[5]` for one of a
@@ -645,7 +645,7 @@ static void loop_concat(uint64_t *c) {
     if (len) memcpy(s->blob + end, s->blob + s->ents[id].off, len);
     end += len;
   }
-  if (end - s->end > 0x7fffffff) return;
+  if (end - s->end > 0x40000000) return;
   c[0] = text_id(s, s->blob + s->end, end - s->end);
 }
 /* `string.format(c[3], ...)` with the values from `c[4]` on, `c[2]` & 7 of them, for a format with nothing but text, `%%`, `%s` and,
@@ -710,7 +710,7 @@ static void loop_format(uint64_t *c) {
     if (more) memcpy(s->blob + end, from, more);
     end += more;
   }
-  if (end - s->end > 0x7fffffff) return;
+  if (end - s->end > 0x40000000) return;
   c[0] = text_id(s, s->blob + s->end, end - s->end);
 }
 /* `tonumber(c[2], c[3])` for a string that is a number in that base and has no more than 47 bits: the number, and 3, its tag, in
