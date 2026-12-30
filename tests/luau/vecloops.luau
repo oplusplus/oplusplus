@@ -56,8 +56,8 @@ local function all(a, b) return a + b, a * b, a / b, -a, a.x end
 for i = 1, 200 do all(v(i, 1, 1), v(1, 1, 1)) end
 print(all(v(1, 2, 3), v(3, 2, 1)))
 print(all(t, 1))
-print(pcall(all, 1, 2))
-print(pcall(all, v(1, 1, 1), 2))
+print((string.gsub(select(2, pcall(all, 1, 2)), "^.-:%d+: ", "")))
+print((string.gsub(select(2, pcall(all, v(1, 1, 1), 2)), "^.-:%d+: ", "")))
 -- Raw bytes that are vectors only on the way.
 do
 	local from, to = buffer.create(120), buffer.create(120)

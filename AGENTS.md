@@ -759,7 +759,7 @@ Started 2026-12-28. The interpreter, C modules, the FFI and callbacks work on AR
   how many registers were missing; and `until` may use a constant that `continue` jumped over in an inner function.
 - A variable declared in a condition (`if local x = ...`) is not at the next register in an expression, so its scope is started by hand (`Comp.bind`), without an entry for the debugger.
 - There are no tail calls: `return f(x)` is a normal call, so an endless recursion ends with an error.
-- Library and behaviour (2026-12-29): `lua/lib_luau.blood`. All libraries and what a module exports are frozen (`T_FROZEN`; `Table.open()` is what compiled stores ask). Not yet: `vector`, and `buffer.readvector` and the like.
+- Library and behaviour (2026-12-29): `lua/lib_luau.blood`. All libraries and what a module exports are frozen (`T_FROZEN`; `Table.open()` is what compiled stores ask).
 - Luau's limits decide what programs see, so they are ours too: 8,000 values for a built-in function (`LUAU_SLOTS`), 20,000 and 200 nested calls, 511 bytes of a message from the library (`Vm.as_told`; `error` itself does not cut).
 - `==` asks `__eq` even for one and the same object. `x ^ 0.5` and `x ^ 3` are computed in another way if the exponent is a constant (`Vm.pow_k`). No coroutine can wait inside a metamethod (`Vm.in_event`, and `Asm.switch_code`, which
   the stress build found: it compiled a `yield` that the others only interpreted).
@@ -777,6 +777,13 @@ Started 2026-12-28. The interpreter, C modules, the FFI and callbacks work on AR
 - Loops may have 212 values in memory instead of 56 (`SPILLS`, `in_area`; the last places are at the end of `Vm.area`) and 4,000 instructions instead of 2,000, in all modes: sha3 653 to 29 ms, blake2b 329 to 36. For that `Trace.used` finds what is read in one go: it took a time that grew with the square.
 - A jump to a label that was never placed went to somewhere: `Asm.finish` gives up now, and the eager build stops with 17. In `Gen.natives` say what is not done in `fits`; a `return` in the middle leaves such a label. A side piece whose loop is retired, but still in `jat`, sent control round for ever (`Vm.leads_back`).
 - Against Luau 0.751 (quick build, 67 programs, medians): 2.9 times as fast as its interpreter; its `--codegen` 2.3 on the average. Still leaving: `table.create`, `buffer.create`, `table.clear`, `find` and `clone`, string templates, and `sort` with a function.
+- Vectors (2026-12-30, `lua/vector.blood`): a userdata of its own kind that never changes, so no other mode has to know of them; none of those got slower (81 programs 0.9999, 29 benchmarks 1.00). As keys of tables the first equal
+  vector that was used stands for all (`Vm.vec_key`). Loops keep three floats and make the object only where something needs one (`IR_VNEW`, `IR_VBOX`), rounded to 32 bits after each step (`IR_F32`), which is what 32-bit arithmetic gives.
+  Compiled functions, also in browsers, call `vec_do` in `native/ffi.c`; numbers keep their fast way, as that is only tried once an operand is a userdata.
+- `buffer.readvectorf32x3` keeps all bits of a nan, 64-bit floats do not: loops leave for them. Only programs that read overlapping bytes found it.
+- Vectors must not be looked at for `__gc` when they are made: that list grew with each and made the interpreter up to 30 times as slow.
+- Luau's two benchmarks with vectors in objects are level with its interpreter, as a fifth to a third of the time goes to freeing vectors, which Luau has in the value itself.
+- `tests/alone.py` ran Luau programs without `--luau` until then, so both sides gave the same syntax error. Look at what a test prints before believing it.
 
 ## WebAssembly
 
