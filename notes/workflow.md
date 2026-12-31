@@ -37,6 +37,12 @@ New numbers go into the table in the main `README.md`. `bench/chart.py` then dra
 
 ## Release
 
+What takes long runs side by side where that is safe. Benchmarks are not: they need a quiet machine and take turns.
+
+- **On GitHub**, a branch `release-VERSION` starts everything. `tuned` builds the ARM64 Linux program of the release, then `tuned-suite` tests that program while the three `speed` jobs measure it. If those got different processors (`CPU part` in their logs), run the odd one again before publishing: `fill.py` refuses such numbers. Don't also start the speed job on `main` before a release: it measures the same twice.
+- **Here**, `out/dev/release` has the scripts (not in git): `local.sh VERSION` does steps 1, 4 and 5 and the x86-64 measurements, `publish.sh VERSION RUN` publishes, and `fill.py` writes the numbers into the README and the website. Start `local.sh` right after the push; it does not wait for GitHub.
+- **Slow engines run less often**: PUC Lua 3 times instead of 5, and what is not published (O++ and Luau without their compilers) once. They had taken more than half of the time.
+
 1. The full suite, LuaJIT's own tests and the real programs pass on the exact build that will be released.
 2. Raise the version in `cli/main.blood`.
 3. Push a branch `release-VERSION`. `release.yml` then builds and tests everything, packs all archives but the Linux one for x86-64 (`tests/pack.sh`) and tries each on its system (`tests/open.sh`). They are its artifact `release`; nothing is published. The one for x86-64 Linux is built on AlmaLinux 9, so that it runs with glibc 2.34, and packed here.

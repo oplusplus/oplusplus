@@ -1,7 +1,7 @@
 #!/bin/bash
 # taps.sh VERSION DIR: writes oplusplus.rb for Homebrew, oplusplus.json for Scoop and the folder winget/ for WinGet into DIR, which has the .sha256 files of that release.
 # They point at the published files, so they only work once those exist. .github/workflows/taps.yml tries them.
-set -e; v=${1:?VERSION}; cd "${2:?DIR}"; site=https://oplusplus.org; base=https://github.com/lutvzn/oplusplus/releases/download
+set -e; v=${1:?VERSION}; cd "${2:?DIR}"; site=https://oplusplus.org; base=https://github.com/oplusplus/oplusplus/releases/download
 about="Lua 5.5, 5.1 and LuaJIT compatible interpreter with a JIT compiler"
 sum() { cut -d' ' -f1 "$1.sha256"; }
 of() { f=$(ls "opp-$v-$1".*.sha256); echo "${f%.sha256}"; }
@@ -62,7 +62,7 @@ cat > oplusplus.json <<E
         "arm64": $(scoop windows-arm64)
     },
     "bin": "opp.exe",
-    "checkver": { "github": "https://github.com/lutvzn/oplusplus" },
+    "checkver": { "github": "https://github.com/oplusplus/oplusplus" },
     "autoupdate": {
         "architecture": {
             "64bit": $(next windows-x86_64),
@@ -95,11 +95,11 @@ yaml defaultLocale > winget/$id.locale.en-US.yaml <<E
 PackageLocale: en-US
 Publisher: lutvzn
 PublisherUrl: https://github.com/lutvzn
-PublisherSupportUrl: https://github.com/lutvzn/oplusplus/issues
+PublisherSupportUrl: https://github.com/oplusplus/oplusplus/issues
 PackageName: O++
 PackageUrl: $site
 License: MIT
-LicenseUrl: https://github.com/lutvzn/oplusplus/blob/v$v/LICENSE
+LicenseUrl: https://github.com/oplusplus/oplusplus/blob/v$v/LICENSE
 ShortDescription: $about
 Moniker: oplusplus
 Tags:
@@ -107,5 +107,5 @@ Tags:
 - jit
 - lua
 - luajit
-ReleaseNotesUrl: https://github.com/lutvzn/oplusplus/releases/tag/v$v
+ReleaseNotesUrl: https://github.com/oplusplus/oplusplus/releases/tag/v$v
 E

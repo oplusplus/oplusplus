@@ -30,8 +30,12 @@ jobs:
           name: differing-programs
           path: out/fuzz
           if-no-files-found: ignore
-  # The playground's module, in Node and Chrome.
+  # The playground's module, in Node and Chrome. The parts of tests/web.sh side by side: together they take 20 minutes.
   web:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [node, browser, random, eager]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -47,10 +51,11 @@ jobs:
           sudo apt-get -qq update && sudo apt-get -qq install -y lld
       - run: BLOOD_CPU=x86-64-v2 blood build cli --export-rt -o out/opp
       - run: tests/web.sh google-chrome --headless --no-sandbox --disable-background-networking --no-first-run --user-data-dir=/tmp/chrome
+        env: { PARTS: "${{ matrix.part }}" }
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: differing-programs-web
+          name: differing-programs-web-${{ matrix.part }}
           path: out/fuzz
           if-no-files-found: ignore
   # Windows and Intel Macs only link and test: Blood has no compiler for Intel Macs.

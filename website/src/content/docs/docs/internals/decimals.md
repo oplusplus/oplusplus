@@ -82,6 +82,6 @@ LuaJIT's `tostring` prints 14 digits at most, so it has less to do.
 
 ## How it is tested
 
-[`tests/numbers.lua`](https://github.com/lutvzn/oplusplus/blob/main/tests/numbers.lua) goes through remainders of ordinary, huge, tiny and special numbers, and through many formats. Its output has to match standard Lua's on every change.
+[`tests/numbers.lua`](https://github.com/oplusplus/oplusplus/blob/main/tests/numbers.lua) goes through remainders of ordinary, huge, tiny and special numbers, and through many formats. Its output has to match standard Lua's on every change.
 
-The code is in [`lua/scale.blood`](https://github.com/lutvzn/oplusplus/blob/main/lua/scale.blood) for printing, and in `Asm.modulo` in [`lua/jit.blood`](https://github.com/lutvzn/oplusplus/blob/main/lua/jit.blood) for remainders.
+The code is in [`lua/scale.blood`](https://github.com/oplusplus/oplusplus/blob/main/lua/scale.blood) for printing, and in `Asm.modulo` in [`lua/jit.blood`](https://github.com/oplusplus/oplusplus/blob/main/lua/jit.blood) for remainders.

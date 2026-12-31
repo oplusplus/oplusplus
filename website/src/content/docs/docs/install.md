@@ -22,7 +22,7 @@ Both install the command `opp`, for x86-64 and ARM64. `brew upgrade oplusplus` o
 
 ## Download
 
-[Releases](https://github.com/lutvzn/oplusplus/releases) have the `opp` command for ARM64 processors, and for x86-64 ones with SSE4.2 and POPCNT, which nearly all since 2011 have.
+[Releases](https://github.com/oplusplus/oplusplus/releases) have the `opp` command for ARM64 processors, and for x86-64 ones with SSE4.2 and POPCNT, which nearly all since 2011 have.
 
 | System | File | Needs |
 |---|---|---|
@@ -59,7 +59,7 @@ The Windows and Mac programs aren't signed, so the system may refuse to start th
 xattr -d com.apple.quarantine opp-0.7.1-macos-arm64/opp
 ```
 
-ARM64 is new. All tests pass on GitHub's machines, but nobody has tried it on an ordinary computer yet. If you do, please [tell us](https://github.com/lutvzn/oplusplus/issues) how it went.
+ARM64 is new. All tests pass on GitHub's machines, but nobody has tried it on an ordinary computer yet. If you do, please [tell us](https://github.com/oplusplus/oplusplus/issues) how it went.
 
 [What differs on Windows, Macs and ARM64](/docs/dev/platforms/)
 
@@ -68,7 +68,7 @@ ARM64 is new. All tests pass on GitHub's machines, but nobody has tried it on an
 You need [Blood](https://blood-lang.org/) 0.0.28 and `clang`.
 
 ```sh
-git clone https://github.com/lutvzn/oplusplus.git
+git clone https://github.com/oplusplus/oplusplus.git
 cd oplusplus
 mkdir -p out
 blood build cli --export-rt -o out/opp

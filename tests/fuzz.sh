@@ -2,7 +2,7 @@
 # Random programs: tests/fuzz.sh LUA OPP..., with a reference lua and one or more builds of O++ (absolute paths).
 # Those in LuaJIT mode are compared with the LUAJIT in the environment, or else with the first build.
 # Those in Luau are compared with the LUAU in the environment, version 0.751, or else with the first build.
-# COUNT programs of each kind, from number SEED on; what differs stays in out/fuzz. Needs python3.
+# COUNT programs of each kind, from number SEED on, JOBS at once; what differs stays in out/fuzz. Needs python3.
 [ $# -ge 2 ] || { echo "usage: [SEED=n] [COUNT=n] tests/fuzz.sh LUA OPP..."; exit 2; }
 root=$(cd "$(dirname "$0")/.."; pwd); export root; mkdir -p "$root/out/fuzz"
 seed=${SEED:-$RANDOM$RANDOM}; count=${COUNT:-300}
@@ -27,6 +27,6 @@ echo "random programs from seed $seed"
 export ref=$1; shift; export builds="$*"
 kinds=(general coroutines numbers inline methods format changes loops walks ffi carray big mixed made sums recurse varargs classes joins keys patterns clears objects constructors closures copies descend stacks nested order ccalls moves luausyntax luau luaunest luaubits luaumath luauvec)
 results=$(for kind in "${kinds[@]}"; do for ((i = 0; i < count; i++)); do echo $kind $((seed + i)); done; done |
-  xargs -P 6 -L 1 bash -c 'one "$0" "$1" "$ref" $builds' | sort | uniq -c)
+  xargs -P ${JOBS:-6} -L 1 bash -c 'one "$0" "$1" "$ref" $builds' | sort | uniq -c)
 echo "$results"
 [ "$(grep -oE '[0-9]+ [a-z]+ (same|slow)$' <<<"$results" | awk '{n += $1} END {print n + 0}')" = $((count * ${#kinds[@]})) ]

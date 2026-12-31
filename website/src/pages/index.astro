@@ -4,7 +4,7 @@ import Playground from '../playground.astro';
 import readme from '../../../README.md?raw';
 import comparison from '../content/docs/docs/comparison.md?raw';
 
-const repo = 'https://github.com/lutvzn/oplusplus';
+const repo = 'https://github.com/oplusplus/oplusplus';
 const rows = Array.from(readme.matchAll(/^\| ([\w-]+) \| ([\w+]+) \| ([\d.]+)× \| ([\d.]+)× \| ([\d.]+×|–) \| ([\d.]+)× \| ([\d.]+)× \| ([\d.]+×|–) \|$/gm));
 // In Chromium, against Lua and Luau.
 const wasm = Array.from(comparison.matchAll(/^\| ([\w-]+) \| ([\w+]+) \| ([\d.]+)× \| ([\d.]+)× \|$/gm));
