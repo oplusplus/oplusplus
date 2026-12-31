@@ -93,8 +93,13 @@ jobs:
           path: out/fuzz
           if-no-files-found: ignore
   # Every engine on the same machine, taking turns.
+  # Three machines, each for a comparison of its own. They can have different processors: numbers to publish must be from one kind.
   speed:
     needs: tuned
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [benchmarks, luau, programs]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
     env: { BASES: "${{ inputs.bases }}" }
@@ -109,18 +114,25 @@ jobs:
         with: { name: opp-linux-tuned, path: out }
       - run: chmod +x out/opp; for c in $BASES; do chmod +x out/base-$c; done
       - run: cat /proc/cpuinfo | sort | uniq -c | head -20
-      - name: Benchmarks
+      - name: Get the benchmarks
+        if: matrix.part != 'programs'
         run: |
           l=$PWD/../lua/lua j=$PWD/../luajit/src/luajit o=$PWD/out/opp
           ONLY=none bench/luajit.sh $l $j $o; ONLY=none bench/luau.sh $l $j $o
+      - name: Benchmarks
+        if: matrix.part == 'benchmarks'
+        run: |
+          l=$PWD/../lua/lua j=$PWD/../luajit/src/luajit o=$PWD/out/opp
           old=(); for c in $BASES; do old+=("$c=$PWD/out/base-$c --luajit"); done
           python3 bench/all.py 5 luajit=$j "opp=$o --luajit" "${old[@]}" "opp-int:1=$o --luajit -joff" lua55:3=$l "lua55-opp=$o" || echo "::warning::some output differs"
       # Luau at the commit that bench/luau.sh has just downloaded, 0.751.
       - name: Against Luau
+        if: matrix.part == 'luau'
         run: |
           make -s -j4 -C out/luau-bench config=release luau
           python3 bench/vs-luau.py 5 $PWD/out/luau-bench/luau $PWD/out/opp || echo "::warning::some output differs"
       - name: Larger programs
+        if: matrix.part == 'programs'
         run: |
           l=$PWD/../lua/lua j=$PWD/../luajit/src/luajit o=$PWD/out/opp
           tests/real.sh $l $o || echo "::warning::real programs"

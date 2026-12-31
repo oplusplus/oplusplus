@@ -39,7 +39,7 @@ New numbers go into the table in the main `README.md`. `bench/chart.py` then dra
 
 What takes long runs side by side where that is safe. Benchmarks are not: they need a quiet machine and take turns.
 
-- **On GitHub**, a branch `release-VERSION` starts everything. `tuned` builds the ARM64 Linux program of the release, then `tuned-suite` tests that program while `speed` measures it. Don't also start the speed job on `main` before a release: it measures the same twice.
+- **On GitHub**, a branch `release-VERSION` starts everything. `tuned` builds the ARM64 Linux program of the release, then `tuned-suite` tests that program while the three `speed` jobs measure it. If those got different processors (`CPU part` in their logs), run the odd one again before publishing: `fill.py` refuses such numbers. Don't also start the speed job on `main` before a release: it measures the same twice.
 - **Here**, `out/dev/release` has the scripts (not in git): `local.sh VERSION` does steps 1, 4 and 5 and the x86-64 measurements, `publish.sh VERSION RUN` publishes, and `fill.py` writes the numbers into the README and the website. Start `local.sh` right after the push; it does not wait for GitHub.
 - **Slow engines run less often**: PUC Lua 3 times instead of 5, and what is not published (O++ and Luau without their compilers) once. They had taken more than half of the time.
 
