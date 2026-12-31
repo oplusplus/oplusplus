@@ -10,7 +10,7 @@
 
 ## Test
 
-`tests/run.sh ../lua` is the whole suite. It keeps an existing `out/opp`, so build that first, or it tests an old program.
+`tests/run.sh ../lua` is the whole suite. It keeps an existing `out/opp`, so build that first, or it tests an old program. With `PARTS` it runs only some of its parts, as GitHub does on three machines side by side.
 
 Every part runs on two builds: the normal one, and an *eager* one (`tests/eager.sh`) that compiles everything on first use, has the older-processor path on and checks each garbage collection twice. Most compiler bugs only show in the second.
 
