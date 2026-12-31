@@ -14,7 +14,7 @@ Embed O++ as a Blood package or load it as a C library from other languages. Cod
 
 ## Download
 
-[Releases](https://github.com/lutvzn/oplusplus/releases) have the `opp` command for ARM64 processors, and for x86-64 ones with SSE4.2 and POPCNT, which nearly all since 2011 have:
+[Releases](https://github.com/oplusplus/oplusplus/releases) have the `opp` command for ARM64 processors, and for x86-64 ones with SSE4.2 and POPCNT, which nearly all since 2011 have:
 
 | System | Needs |
 |---|---|

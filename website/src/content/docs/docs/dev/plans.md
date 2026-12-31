@@ -36,8 +36,8 @@ Lua 5.5, Lua 5.1, LuaJIT and Luau share one engine. `lua/mode.blood` has a `Mode
 
 ## Working on the code
 
-How loops are compiled, and the rules for changing that, is in [the loop compiler](/docs/dev/loop-compiler/). Shorter notes on testing, measuring, releasing and what was tried without gain are in the [`notes` folder](https://github.com/lutvzn/oplusplus/tree/main/notes) of the source.
+How loops are compiled, and the rules for changing that, is in [the loop compiler](/docs/dev/loop-compiler/). Shorter notes on testing, measuring, releasing and what was tried without gain are in the [`notes` folder](https://github.com/oplusplus/oplusplus/tree/main/notes) of the source.
 
 ## Adding a page
 
-Put a Markdown file with a `title` in `website/src/content/docs/docs/dev/`. The menu picks it up by itself. How to build and test O++ is in the [README](https://github.com/lutvzn/oplusplus#test).
+Put a Markdown file with a `title` in `website/src/content/docs/docs/dev/`. The menu picks it up by itself. How to build and test O++ is in the [README](https://github.com/oplusplus/oplusplus#test).

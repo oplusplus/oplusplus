@@ -4,7 +4,7 @@ description: Run Lua in a Blood program and give it functions to call.
 sidebar: { order: 1 }
 ---
 
-Depend on the `lua/` folder of the [repository](https://github.com/lutvzn/oplusplus), which is package `opp`.
+Depend on the `lua/` folder of the [repository](https://github.com/oplusplus/oplusplus), which is package `opp`.
 
 ```blood
 let vm = opp.Vm.new()
@@ -39,11 +39,11 @@ priv layer MyHost: opp.Host {
 }
 ```
 
-[`lua/api_tests.blood`](https://github.com/lutvzn/oplusplus/blob/main/lua/api_tests.blood) is a complete example, with everything a program has to provide.
+[`lua/api_tests.blood`](https://github.com/oplusplus/oplusplus/blob/main/lua/api_tests.blood) is a complete example, with everything a program has to provide.
 
 ## Interpret or compile
 
-Provide `opp.Native.Off` to only interpret. For machine code, also depend on `native/` (package `opp.native`) and provide `opp.native.X64`. [`native/package.blood`](https://github.com/lutvzn/oplusplus/blob/main/native/package.blood) says what your program has to allow for that, and the `cli/` folder shows it in use.
+Provide `opp.Native.Off` to only interpret. For machine code, also depend on `native/` (package `opp.native`) and provide `opp.native.X64`. [`native/package.blood`](https://github.com/oplusplus/oplusplus/blob/main/native/package.blood) says what your program has to allow for that, and the `cli/` folder shows it in use.
 
 ## Useful settings
 

@@ -10,8 +10,8 @@ export default defineConfig({
       logo: { src: './public/favicon.svg', replacesTitle: true },
       favicon: '/favicon.svg',
       disable404Route: true,
-      social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/lutvzn/oplusplus' }],
-      editLink: { baseUrl: 'https://github.com/lutvzn/oplusplus/edit/main/website/' },
+      social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/oplusplus/oplusplus' }],
+      editLink: { baseUrl: 'https://github.com/oplusplus/oplusplus/edit/main/website/' },
       customCss: ['@fontsource-variable/space-grotesk', '@fontsource/ibm-plex-mono/latin-400.css', './src/docs/docs.css'],
       // The site is always dark.
       components: { ThemeProvider: './src/docs/none.astro', ThemeSelect: './src/docs/none.astro' },

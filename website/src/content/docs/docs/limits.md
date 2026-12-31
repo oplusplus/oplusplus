@@ -60,4 +60,4 @@ Release 0.4 fixes these, so please update:
 - **Endless compiling:** O++ can hang on a function that ends with nested calls to itself, such as `return f(f(x - 1))`.
 - **Lists in Lua 5.1 mode:** [two mistakes](/docs/dev/8-byte-lists/#mistakes-it-uncovered) with pointers and with `#`.
 
-Found something else? [Open an issue](https://github.com/lutvzn/oplusplus/issues).
+Found something else? [Open an issue](https://github.com/oplusplus/oplusplus/issues).

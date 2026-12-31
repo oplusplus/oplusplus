@@ -61,7 +61,7 @@ This is possible thanks to [bellhyve](https://github.com/bellhyve), who ported B
 Install `blood` as [described there](https://github.com/bellhyve/blood-freebsd-port#install), then:
 
 ```sh
-git clone https://github.com/lutvzn/oplusplus.git
+git clone https://github.com/oplusplus/oplusplus.git
 cd oplusplus
 mkdir -p out
 BLOOD_TOOLCHAIN=local blood build cli --export-rt -o out/opp

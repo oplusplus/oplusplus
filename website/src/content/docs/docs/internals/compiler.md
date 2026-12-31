@@ -35,4 +35,4 @@ A recursive function can skip most of what a call needs: O++ checks once that th
 
 ## Where to look
 
-[`lua/jit.blood`](https://github.com/lutvzn/oplusplus/blob/main/lua/jit.blood) compiles functions, [`lua/trace.blood`](https://github.com/lutvzn/oplusplus/blob/main/lua/trace.blood) records loops and [`lua/tcode.blood`](https://github.com/lutvzn/oplusplus/blob/main/lua/tcode.blood) turns recordings into code. The rules for changing them are in [the loop compiler](/docs/dev/loop-compiler/).
+[`lua/jit.blood`](https://github.com/oplusplus/oplusplus/blob/main/lua/jit.blood) compiles functions, [`lua/trace.blood`](https://github.com/oplusplus/oplusplus/blob/main/lua/trace.blood) records loops and [`lua/tcode.blood`](https://github.com/oplusplus/oplusplus/blob/main/lua/tcode.blood) turns recordings into code. The rules for changing them are in [the loop compiler](/docs/dev/loop-compiler/).
