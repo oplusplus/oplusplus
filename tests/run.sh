@@ -3,16 +3,20 @@
 # Needs blood, clang, make, git and python3. Uses out/opp if it is there, so a PGO build gets tested too.
 # Everything also runs on out/opp-eager, a build that compiles all code to machine code the first time it runs, and
 # whose small area for that is often full. It collects garbage all the time, in tiny steps, and checks each collection.
+# PARTS are the only ones to run, for several machines side by side: fixed (tests that are always the same), random (programs), and real (projects, and the interfaces for Blood and C).
 set -o pipefail # a program that crashes after its last output has failed
 cd "$(dirname "$0")/.."; root=$PWD; src=$(realpath "${1:?usage: tests/run.sh LUA_SOURCE_DIR}"); bad=0
 export root W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
+PARTS=${PARTS:-fixed random real}; for p in $PARTS; do case $p in fixed | random | real) ;; *) echo "no part $p"; exit 2 ;; esac; done
+has() { [[ " $PARTS " = *" $1 "* ]]; }
 mkdir -p out; export BLOOD_CPU=$([ "$(uname -m)" = x86_64 ] && echo x86-64-v2 || echo generic)
 [ -x out/opp ] || blood build cli --export-rt -o out/opp || exit 1
 tests/eager.sh "$W/eager" || exit 1
 (cd "$W/eager" && blood build cli --export-rt -o "$root/out/opp-eager") || exit 1
-blood build cabi --emit cdylib --emit-header out/opp.h -o out/libopp.so || exit 1
+if has real; then blood build cabi --emit cdylib --emit-header out/opp.h -o out/libopp.so || exit 1; fi
 git -C "$src" archive HEAD | (mkdir "$W/ref" && tar x -C "$W/ref") && make -s -C "$W/ref" CC=clang CWARNS= MYCFLAGS='-std=c99 -DLUA_USE_LINUX' MYLIBS=-ldl MYLDFLAGS=-Wl,-E lua >/dev/null || exit 1
 
+if has fixed; then
 cp -r "$src/testes" "$W/src"; (cd "$W/src" && sed -i -f "$root/tests/deviations.sed" *.lua)
 one() { # each test gets its own copy, as they write files
   b=$root/out/$1; name=$2; log=$W/$1.$2; cp -r "$W/src" "$log"; cd "$log"
@@ -106,12 +110,17 @@ for f in bench/*.lua; do
   "$W/ref/lua" $f > "$W/want"
   for b in out/opp out/opp-eager; do timeout 60 $b $f 2>&1 | cmp -s - "$W/want" || { echo "FAIL $f with $b"; bad=1; }; done
 done
+fi
+if has random; then
 # Without reserved addresses, as on Windows, a store to a wrong place does harm sooner. Of these, 69064709 and others crashed once.
 for b in out/opp out/opp-eager; do KINDS="clears keys objects" OPTS=--no-res JOBS=6 python3 tests/alone.py $b 120 69064700 || { echo "FAIL random programs without reserved addresses with $b"; bad=1; }; done
 tests/fuzz.sh "$W/ref/lua" "$root/out/opp" "$root/out/opp-eager" || bad=1
+fi
+if has real; then
 tests/real.sh "$W/ref/lua" "$root/out/opp" "$root/out/opp-eager" || bad=1
 blood test lua || bad=1
 tests/encode.sh || bad=1
 clang -Wall -Wextra tests/cabi.c -o "$W/cabi" -Lout -lopp -Wl,-rpath,"$root/out" && "$W/cabi" || bad=1
 python3 tests/cabi.py || bad=1
+fi
 [ $bad = 0 ] && echo "all passed"; exit $bad

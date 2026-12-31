@@ -11,7 +11,12 @@ on:
 permissions:
   contents: read
 jobs:
+  # The parts of tests/run.sh side by side.
   test:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [fixed, random, real]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -24,10 +29,11 @@ jobs:
       - name: Get Lua
         run: git clone -q https://github.com/lua/lua ../lua && git -C ../lua checkout -q febad3d2
       - run: tests/run.sh ../lua
+        env: { PARTS: "${{ matrix.part }}" }
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: differing-programs
+          name: differing-programs-${{ matrix.part }}
           path: out/fuzz
           if-no-files-found: ignore
   # The playground's module, in Node and Chrome. The parts of tests/web.sh side by side: together they take 20 minutes.
