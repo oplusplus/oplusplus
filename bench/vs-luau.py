@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """O++ in Luau mode against Luau's own program: bench/vs-luau.py ROUNDS LUAU OPP. The benchmarks of LuaJIT and Luau, taking turns; median ms, or with
-CYCLES=1 millions of user cycles (needs perf). Speeds are Luau's compiler (-O2 --codegen) and interpreter (-O2) divided by O++. Both get the same file: the
+CYCLES=1 millions of user cycles (needs perf). Speeds are Luau's compiler (-O2 --codegen) and interpreter (-O2, run only once) divided by O++. Both get the same file: the
 program behind a few lines with what Luau lacks. bench/luajit.sh and bench/luau.sh have the lists and must have run once. ONLY="name..." chooses some.
 Left out: what reads its input, which Luau's program can't, and `series`, which prints times."""
 import os, re, statistics as st, subprocess, sys, tempfile, time
@@ -21,7 +21,9 @@ for source, name, program, arg in jobs:
     times, said = [[], [], []], set()
     for r in range(rounds):
         for k in range(3):
-            k = (k + r) % 3; cmd = engines[k] + [f] + (["-a"] if k < 2 else []) + ([arg] if source == "LuaJIT" else [])
+            k = (k + r) % 3
+            if k == 1 and times[k]: continue
+            cmd = engines[k] + [f] + (["-a"] if k < 2 else []) + ([arg] if source == "LuaJIT" else [])
             if cycles: cmd = ["taskset", "-c", "4", "perf", "stat", "-x,", "-o", count, "-e", "cpu_core/cycles/u"] + cmd
             t = time.perf_counter(); p = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300); t = (time.perf_counter() - t) * 1000
             if cycles: t = int(re.search(r"^(\d+),", open(count).read(), re.M)[1]) / 1e6
