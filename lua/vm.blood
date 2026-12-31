@@ -1605,7 +1605,8 @@ pub fn Vm.main_fn(mut vm: Vm, id: u32) -> Value {
 /// `mode` holds `t`, `b` or both.
 pub fn Vm.load(mut vm: Vm, move src: std.bytes.Bytes, name: [u8], text: bool, binary: bool, verify: bool) -> Value needs { Sys } fails { Throw } {
     let size = src.len()
-    let is_bin = size > 0 && src.byte(0) == 27
+    // Luau only takes source, as scripts could write bytecode that gets past `sound`. What is not verified is our own library code.
+    let is_bin = size > 0 && src.byte(0) == 27 && !(vm.mode.luau && verify)
     if (is_bin && !binary) || (!is_bin && !text) {
         let what = if is_bin { "binary" } else { "text" }
         let mode = if text { "t" } else if binary { "b" } else { "" }

@@ -766,3 +766,5 @@ for _, n in ipairs({ 10, 100, 300 }) do
   local s = "x = = 1 --" .. string.rep("a", n)
   try(s, s) try(s, "=" .. s) try(s, "@" .. s) try("\n" .. s, "a\n" .. s)
 end
+-- Bytecode is no source.
+for _, s in ipairs({ "\27", "\27Lua", "\27LuaU\0\25\147\r\n\26\n", "\27LJ\2" }) do try(s) end

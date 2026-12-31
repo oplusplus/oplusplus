@@ -13,7 +13,7 @@ description: What O++ does not do, or does differently from standard Lua.
 
 O++ is not a sandbox. Run scripts from strangers in a separate process that the system restricts.
 
-- **Bytecode:** `load` also takes bytecode, unless its third argument is `"t"`. O++ checks it and refuses damaged files, but someone could still build a file that gets past the checks. Releases before 0.4 didn't check the instructions at all.
+- **Bytecode:** `load` also takes bytecode, unless its third argument is `"t"`. In Luau mode only source is taken. O++ checks it and refuses damaged files, but someone could still build a file that gets past the checks. Releases before 0.4 didn't check the instructions at all.
 - **`ffi` and C modules** can read and write any memory, as in LuaJIT.
 - **Machine code:** a mistake in the compilers could let a script do harm. `-joff` turns them off.
 
