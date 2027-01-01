@@ -802,6 +802,17 @@ Started 2026-12-28. The interpreter, C modules, the FFI and callbacks work on AR
   all. The stress build's `counts` failed by chance once tables got another layout. `tests/swapped.lua` puts other things in the place of 35 built-in functions, in 8 kinds of call.
 - `tests/fuzz/moves.py` runs in three modes. It did not find a missing `Tabs.changed`; only `tests/queue.lua` with the stress build does.
 
+## O++ mode
+
+`--opp`, or a file that ends in `.opp` (`OPP` in `lua/mode.blood`): Lua 5.5 with additions, which all become instructions that were there before. Language: `website/src/content/docs/docs/guides/opp.md`.
+- Valid Lua 5.5 has to keep its meaning. With `--opp` all 7,483 valid Lua files of `out/corpus` gave the same code, byte for byte: repeat that after changes to the parser.
+- `t[k] += f()` copies `t` and `k` first (`own_copy`), as `f` may assign to them. LuaJIT mode doesn't.
+- `OPP_PRELUDE` has the library, itself in O++. Run `tests/ready.sh make` after changes. Functions with `...` get no code for their loops, so what does the work has none. Their errors are meant for the caller's caller, and `Vm.push_where`
+  leaves out their own lines.
+- `tests/opp.sh` tests it, `tests/fuzz/opp.py` writes random programs in O++ and the same in Lua 5.5, and `tests/opp/examples` has pairs of programs.
+- `a and b or c` must not become `a and b ?? c`: that is `false` if `a` is.
+- With `--opp` in front of a script, `arg[-1]` is the option. Programs that start themselves again by that fail. To run real projects in O++, make a build in which `LUA55` has `opp: true`.
+
 ## WebAssembly
 
 The playground's module (`web/`). `web/opp.mjs` runs it as `opp`, in Node or in a browser, and `tests/web.sh` tests it against the normal build's interpreter (also on GitHub, job `web`).

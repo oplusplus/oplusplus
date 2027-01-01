@@ -52,7 +52,7 @@ def stat(d, depth):
     if k == 5: s = v(e); return line((f'n {op}= {s[0]} n = small(n)', f'n = n {op} ({s[1]}) n = small(n)'), d)
     if k == 6: s = v(e); f = r.choice(['N.x', 'N[p]', 'N[log(p)]', 'N[i % 3 + 1]']); o, i = f[0], f[1:]; i = '"x"' if i == '.x' else i[1:-1]; return line((f'{f} {op}= {s[0]} p = p % 3 + 1', f'do local o, j = N, {i} o[j] = o[j] {op} ({s[1]}) end p = p % 3 + 1'), d)
     if k == 7: s = v(e); return line((f'N[p] {op}= (function() p = p % 3 + 1 if p == 2 then N = fresh() end return {s[0]} end)()', f'do local o, j = N, p o[j] = o[j] {op} ((function() p = p % 3 + 1 if p == 2 then N = fresh() end return {s[1]} end)()) end'), d)
-    if k == 8: return line((f'local {r.choice('abc')} = {e[0]}',) * 2 if e[0] == e[1] else (f'a = {e[0]}', f'a = {e[1]}'), d)
+    if k == 8: return line((f'local {r.choice("abc")} = {e[0]}',) * 2 if e[0] == e[1] else (f'a = {e[0]}', f'a = {e[1]}'), d)
     return line((f'log({e[0]})', f'log({e[1]})'), d)
 out.append('''local trace, count, fs = 0, 0, {}
 local function log(v) count = count + 1 local s = type(v) == "number" and string.format("%.6g", v) or type(v) == "string" and v or type(v) trace = (trace * 31 + #s + s:byte(1) * count) % 1000003 return v end
