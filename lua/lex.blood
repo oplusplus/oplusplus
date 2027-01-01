@@ -39,7 +39,7 @@ pub const TK_FLT: i64 = 289
 pub const TK_INT: i64 = 290
 pub const TK_NAME: i64 = 291
 pub const TK_STRING: i64 = 292
-/// Of LuaJIT: `?.`, `??`, `~>>` and `->`. `&&`, `||` and `!=` are `and`, `or` and `~=`, with `true` for a value.
+/// Of LuaJIT: `~>>`, and `?.`, `??` and `->`, which O++ has too. `&&`, `||` and `!=` are `and`, `or` and `~=`, with `true` for a value.
 pub const TK_NAV: i64 = 293
 pub const TK_COAL: i64 = 294
 pub const TK_SAR: i64 = 295
@@ -207,7 +207,7 @@ priv fn Comp.scan(mut c: Comp) -> Token fails { Refused } {
             ' ' | '\t' | 11 | 12 => { c.pos += 1 }
             '-' => {
                 c.pos += 1
-                if c.cur() == 62 && c.mode.jit() { c.pos += 1; return Token { t: TK_ARROW, v: VNIL } }
+                if c.cur() == 62 && c.mode.short() { c.pos += 1; return Token { t: TK_ARROW, v: VNIL } }
                 if c.cur() != 45 { return Token { t: 45, v: VNIL } }
                 c.pos += 1
                 let long = false
@@ -257,6 +257,11 @@ priv fn Comp.scan(mut c: Comp) -> Token fails { Refused } {
                 if ch == 63 && c.cur() == 46 { c.pos += 1; return Token { t: TK_NAV, v: VNIL } }
                 if ch != 33 && ch != 35 && c.cur() == ch { c.pos += 1; return Token { t: if ch == 38 { TK_AND } else if ch == 124 { TK_OR } else { TK_COAL }, v: yes } }
                 return Token { t: ch, v: VNIL }
+            }
+            '?' if c.mode.opp => {
+                c.pos += 1
+                if c.cur() == 46 { c.pos += 1; return Token { t: TK_NAV, v: VNIL } }
+                return c.pair(63, TK_COAL, 63)
             }
             ':' => { c.pos += 1; return c.pair(58, TK_DBCOLON, 58) }
             '"' | '\'' => {

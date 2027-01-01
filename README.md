@@ -74,13 +74,22 @@ A Blood program that depends on `native/` can load them too, if it is built with
 
 ## Write O++ programs
 
-O++ is becoming a language of its own, on top of Lua 5.5. Its files end in `.opp`. So far it has exactly the syntax and the library of Lua 5.5, so a script only needs another name:
+O++ is becoming a language of its own, on top of Lua 5.5. Its files end in `.opp`. Lua 5.5 scripts run as they are and only need another name:
 
 ```sh
 mv main.lua main.opp
 opp main.opp
 opp --opp main.lua      # the same without another name, also for -e and standard input
 ```
+
+So far it adds `a ?? b` (`b` if `a` is nil), `a?.b` (nil if `a` is nil) and short functions:
+
+```lua
+local name = user?.profile?.name ?? "anonymous"
+table.sort(users, |a, b| -> a.age < b.age)
+```
+
+[What they do exactly](https://oplusplus.org/docs/command-line/#o-programs) is in the documentation.
 
 Modules are still looked for as `.lua` files. To load `.opp` files too, begin the script with `package.path = "./?.opp;" .. package.path`. The browser and the interfaces for Blood and C don't have this mode yet.
 

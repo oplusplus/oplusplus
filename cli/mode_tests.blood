@@ -1,4 +1,4 @@
-/// Which language the command line chooses, and that the state then has it: O++ behaves as Lua 5.5, so its output can't show that.
+/// Which language the command line chooses, and that the state then has it: O++ runs Lua 5.5 as it is, so the output of that can't show that.
 namespace opp.cli
 
 priv fn mode_name(m: opp.Mode) -> str {

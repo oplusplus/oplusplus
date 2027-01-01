@@ -1,0 +1,118 @@
+local a return a ?? 5, false ?? 1, nil ?? nil ?? 3, nil ?? false ?? 3, 0 ?? 1, '' ?? 1	=>	true 5 false 3 false 0 
+local n = 0 local function f() n = n + 1 return n end return 1 ?? f(), nil ?? f(), f() ?? f(), n	=>	true 1 1 2 2
+local function f() return 1, 2 end return f() ?? 3	=>	true 1
+local function f() end return f() ?? 3, (f() ?? f())	=>	true 3 nil
+local function f() return 1, 2 end return nil ?? f()	=>	true 1
+return nil ?? 1 + 1, (nil ?? 2) * 3, 1 ?? 2 + {}	=>	true 2 6 1
+return 1 + nil ?? 5	=>	false t:1: attempt to perform arithmetic on a nil value
+return 1 or nil ?? 2, nil or false ?? 2, nil ?? false or 2, false ?? 1 or 2, false ?? (1 or 2)	=>	true 1 false 2 2 false
+return nil and 1 ?? 2, false and 1 ?? 2, not nil ?? 1, 1 == nil ?? 5, nil ?? 1 .. 2, nil ?? 1 < 2	=>	true 2 false true false 12 true
+local t = {} t.x = t.x ?? 9 t.x = t.x ?? 10 return t.x	=>	true 9
+local x <const> = nil ?? 7 local y <const> = 8 return x, y ?? 9, 2^53 | 0 ?? 1	=>	true 7 8 9007199254740992
+return nil ?? error('reached', 0)	=>	false reached
+return false ?? error('reached')	=>	true false
+local a = setmetatable({}, { __eq = function() error('compared') end }) return (a ?? 1) == a	=>	true true
+return function() return nil ?? ... end	=> refused	t:1: cannot use '...' outside a vararg function near '...'
+return 1 ? 2	=> refused	t:1: <eof> expected near '?'
+return 1 ? ? 2	=> refused	t:1: <eof> expected near '?'
+return 1 ??	=> refused	t:1: unexpected symbol near <eof>
+return ?? 1	=> refused	t:1: unexpected symbol near '??'
+return 1 ??? 2	=> refused	t:1: unexpected symbol near '?'
+x ?? 1	=> refused	t:1: syntax error near '??'
+local a return a?.b, a?.b.c.d, a?.[1], a?.(1), a?.:m(2), a?.b:c(4).d, a?.'x', a?.{}	=>	true nil nil nil nil nil nil nil nil
+local a = { b = { c = 1 } } return a?.b.c, a?.b?.c, a.x?.c.d, a?.['b'].c	=>	true 1 1 nil 1
+local a = {} return a?.b?.c, a?.b.c	=>	false t:1: attempt to index a nil value (field 'b')
+local a = false return a?.b	=>	false t:1: attempt to index a boolean value (local 'a')
+return none?.x, none?.x.y	=>	true nil nil
+local n = 0 local function f() n = n + 1 return n end local a a?.(f()) a?.[f()].x = f() a?.b = f() local _ = a?.b.c[f()] return n	=>	true 0
+local n = 0 local function f() n = n + 1 return { x = { y = 5 } } end return f()?.x?.y, n	=>	true 5 1
+local n = 0 local t = { a = { b = 1 } } local function k() n = n + 1 return 'a' end return t?.[k()]?.b, n	=>	true 1 1
+local t = { m = function(s, x, y) return x, y end } return t:m?.(1, 2), t:n?.(3), t?.:m(4), (t:m?.(5, 6))	=>	true 1 nil 4 5
+local t = { m = function(s, x, y) return x, y end } local a, b, c = t:m?.(1, 2) local d, e = t:n?.(1) return a, b, c, d, e	=>	true 1 2 nil nil nil
+local f = function(...) return ... end return f?.(1, 2, 3)	=>	true 1
+local a a?.b = 1 a?.b.c = 2 a?.m() a?.:m() return a	=>	true nil
+local a = { b = { c = 1 } } a?.b.c = 5 a?.d = 6 a.x?.c = 1 return a.b.c, a.d, a.x	=>	true 5 6 nil
+local a = { b = 1 } a?.b = nil return a.b	=>	true nil
+a?.b = 1 b = {} b?.c = 2 local r = b.c b = nil return a, r	=>	true nil 2
+local a = setmetatable({}, { __index = function(t, k) return k end, __newindex = function(t, k, v) rawset(t, k, v * 2) end, __call = function(t, x) return x end }) a?.y = 4 return a?.x, a?.y, a?.(3), a?.[7]	=>	true x 8 3 7
+local t = {} return t?.x == nil, not t?.x, t?.x or 7, t?.x ?? 8, -(t?.x ?? 1), #(t.b?.c ?? 'four')	=>	true true true 7 8 -1 4
+local x = 'abc' return x?.:upper(), ('q')?.:rep(3), x:nope?.()	=>	true ABC qqq nil
+local a = { b = 1 } local function f() return a?.b end return f(), { a?.b, a.c?.d, 3 }[3]	=> refused	t:1: <eof> expected near '['
+local a = { b = 1 } local t = { a?.b, a.c?.d, 3 } return #t, t[3]	=>	true 1 3
+return ((x -> x)?.(4))	=>	true 4
+local a local b <const> = a?.c local d <close> = a?.c return b, d	=>	true nil nil
+local a, b a?.b, b = 1, 2	=> refused	t:1: syntax error near ','
+local a = {} b, a?.c = 1, 2	=> refused	t:1: '=' expected near '?.'
+local t = {} return t?:f()	=> refused	t:1: <eof> expected near '?'
+local t = {} return t?.	=> refused	t:1: unexpected symbol near <eof>
+local t = {} t?.x	=> refused	t:1: syntax error near <eof>
+local a = {} return a?..b	=> refused	t:1: unexpected symbol near '.'
+return 1 ?.5	=> refused	t:1: <eof> expected near '?.'
+local t = {} t?.x ?? 1	=> refused	t:1: syntax error near '??'
+local t <const> = {} t?.x = 3 return t.x	=>	true 3
+local f = |x| -> x + 1 return f(2)	=>	true 3
+local f = x -> x * 2 return f(4)	=>	true 8
+local f = || -> 7 return f()	=>	true 7
+local f = | | -> 7 return f()	=>	true 7
+local f = |x, y| -> do return x * y end return f(2, 3)	=>	true 6
+local f = x -> do end return f(1), select('#', f(1))	=>	true nil 0
+local add = a -> b -> a + b return add(1)(2)	=>	true 3
+return (x -> x)(5)	=>	true 5
+local two, none = || -> do return 1, 2 end, || -> do end local f, g = || -> two(), || -> (two()) local h, i = || -> none(), || -> (none()) return select('#', f()), select('#', g()), select('#', h()), select('#', i())	=>	true 2 1 0 1
+local g = |a, b| -> 1, 2 return type(g)	=>	true function
+local t = { a -> a, k = b -> b + 1, |c| -> c } return t[1](1), t.k(1), t[2](3)	=>	true 1 2 3
+local f = |...| -> select('#', ...) return f(1, nil, nil), f()	=>	true 3 0
+local f = |a, ...| -> ... return f(1, 2, 3)	=>	true 2 3
+local f = |...rest| -> rest.n return f(1, nil, nil), f()	=>	true 3 0
+local f = |a, ...rest| -> do local b = 5 return a, b, rest.n, rest[2], ... end return f(1, 2, 3)	=>	true 1 5 2 3 2 3
+local f = |...rest| -> rest return f(4, 5).n, f(4, 5)[2]	=>	true 2 5
+local f = |...rest| -> || -> rest[1] return f(6)()	=>	true 6
+local f = |...rest| -> rest?.n ?? 0 return f(1, 2)	=>	true 2
+local f = |...rest| -> do rest = 1 end	=> refused	t:1: attempt to assign to const variable 'rest'
+local f = |a| -> ...	=> refused	t:1: cannot use '...' outside a vararg function near '...'
+local t = { 3, 1, 2 } table.sort(t, |a, b| -> a > b) return t[1], t[2], t[3]	=>	true 3 2 1
+return string.gsub('abc', '%w', c -> c:upper() .. '.')	=>	true A.B.C. 3
+return pcall(x -> x.y.z, {})	=>	true false t:1: attempt to index a nil value (field 'y')
+local c = 0 local inc = || -> do c = c + 1 return c end inc() return inc(), c	=>	true 2 2
+local fs = {} for i = 1, 3 do fs[i] = || -> i end return fs[1](), fs[2](), fs[3]()	=>	true 1 2 3
+local f f = n -> n < 2 and n or f(n - 1) + f(n - 2) return f(15)	=>	true 610
+local o = { n = 3, get = |self, k| -> self.n * k } return o:get(2)	=>	true 6
+local f = x -> x ?? 'none' return f(), f(false)	=>	true none false
+local f = o -> o?.a?.b ?? 0 return f(), f({}), f({ a = { b = 1 } })	=>	true 0 0 1
+local f = x -> x | 1 local g = |x| -> x | 1 | 2 return f(4), g(4), 1 | (|x| -> x)(6)	=>	true 5 7 7
+local global = global -> global + 1 return global(1)	=>	true 2
+return (|| -> 7 // 2)(), (|| -> math.type(1 << 40))()	=>	true 3 integer
+local function n(f) return debug.getinfo(f, 'u').nparams, debug.getinfo(f, 'u').isvararg end local a, b = n(|a, b, ...| -> a) return a, b, n(x -> x)	=>	true 2 true 1 false
+local f = x ->
+  x +
+  nil
+return pcall(f, 1)	=>	true false t:2: attempt to perform arithmetic on a nil value
+local f = || -> do goto out end ::out::	=> refused	t:1: no visible label 'out' for <goto> at line 1
+local log = {} local c = setmetatable({}, { __close = || -> do log[#log + 1] = 'closed' end }) do local x <close> = c end return log[1]	=>	true closed
+return coroutine.wrap(x -> coroutine.yield(x + 1) * 2)(1)	=>	true 2
+x -> x	=> refused	t:1: syntax error near '->'
+|x| -> x	=> refused	t:1: unexpected symbol near '|'
+return |x, | -> x	=> refused	t:1: <name> or '...' expected near '|'
+return |..., x| -> x	=> refused	t:1: '|' expected near ','
+return |x| x + 1	=> refused	t:1: '->' expected near 'x'
+return |x x + 1	=> refused	t:1: ',' expected near 'x'
+return |1| -> 1	=> refused	t:1: <name> or '...' expected near '1'
+return x ->	=> refused	t:1: unexpected symbol near <eof>
+return x -> do return x	=> refused	t:1: 'end' expected near <eof>
+return (x, y) -> x	=> refused	t:1: ')' expected near ','
+return x - > x	=> refused	t:1: unexpected symbol near '>'
+return 1 || 2	=> refused	t:1: <name> or '...' expected near '2'
+return 1 && 2	=> refused	t:1: unexpected symbol near '&'
+return !1	=> refused	t:1: unexpected symbol near '!'
+return 1 != 2	=> refused	t:1: <eof> expected near '!'
+return 1 ? 2 : 3	=> refused	t:1: <eof> expected near '?'
+return 1 ~>> 2	=> refused	t:1: unexpected symbol near '>>'
+return 0b1	=> refused	t:1: malformed number near '0b1'
+local a = 1 a += 1	=> refused	t:1: syntax error near '+'
+return 1_000	=> refused	t:1: malformed number near '1_'
+66792667	16000
+100020000	10	20000	19999.5
+200	300.0
+68799667
+101040000
+2999	3000

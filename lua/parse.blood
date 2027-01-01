@@ -704,7 +704,12 @@ priv fn Comp.short_func(mut c: Comp, first: u32) -> Exp fails { Refused } {
     if first != 0 { let _ = c.new_var(first, VAR_REG); n = 1 } else if !c.accept(TK_OR)? {
         c.need(124)?
         while c.t.t != 124 {
-            if c.accept(TK_DOTS)? { dots = true; break }
+            if c.accept(TK_DOTS)? {
+                dots = true
+                // As in `body`: LuaJIT has no such variable.
+                if c.mode.opp { if c.t.t == TK_NAME { let id = c.name()?; let _ = c.new_var(id, VAR_VARARG) } else { c.new_internal("(vararg table)") } }
+                break
+            }
             if c.t.t != TK_NAME { fail c.syntax("<name> or '...' expected") }
             let id = c.fresh()?
             let _ = c.new_var(id, VAR_REG)
@@ -715,7 +720,7 @@ priv fn Comp.short_func(mut c: Comp, first: u32) -> Exp fails { Refused } {
     }
     c.activate(n)?
     c.f.p.params = c.f.nact.to_u8()
-    if dots { c.set_vararg() }
+    if dots { c.set_vararg(); if c.mode.opp { c.activate(1)? } }
     c.reserve(c.f.nact)?
     c.need(TK_ARROW)?
     if c.accept(TK_DO)? {
@@ -724,7 +729,7 @@ priv fn Comp.short_func(mut c: Comp, first: u32) -> Exp fails { Refused } {
         c.f.p.source = c.source
         c.need_match(TK_END, TK_DO, line)?
     } else {
-        let e = c.expr_as(c.no_colon)?
+        let e = if c.mode.binary { c.expr_as(c.no_colon)? } else { c.expr()? }
         c.return_list(mut e, 1)?
         c.f.p.last_line = c.last_line.to_u32()
         c.f.p.source = c.source
@@ -819,7 +824,7 @@ priv fn Comp.simple(mut c: Comp) -> Exp fails { Refused } {
         }
         123 => return c.constructor()?,
         TK_FUNCTION => { c.next()?; return c.body(false, c.line)? }
-        124 | TK_OR if c.mode.jit() && (c.t.t == 124 || !c.t.v.is_nil()) => return c.short_func(0)?,
+        124 | TK_OR if c.mode.short() && (c.t.t == 124 || !c.t.v.is_nil()) => return c.short_func(0)?,
         _ => return c.suffixed()?,
     }
     c.next()?
