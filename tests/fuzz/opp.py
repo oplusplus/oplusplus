@@ -82,5 +82,5 @@ out.append(f'''for i = 1, {r.choice([30, 300])} do
   for j = 1, #fs do log(fs[j]()) end fs = {{}}
   if i % 10 == 0 then print(i, trace, count) end
 end
-print(f0(1, {{}}, nil, function() end, 1) ~= nil)''')
+print((pcall(f0, 1, {{}}, nil, function() end, 1)))''')
 print('\n'.join(out))
