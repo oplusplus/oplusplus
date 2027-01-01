@@ -98,7 +98,7 @@ end
 
 The documentation has [the whole language](https://oplusplus.org/docs/guides/opp/) and [what to know when moving from Lua](https://oplusplus.org/docs/guides/from-lua/).
 
-Modules are still looked for as `.lua` files. To load `.opp` files too, begin the script with `package.path = "./?.opp;" .. package.path`. The playground and the interface for C don't have this mode yet; in Blood it is `vm.use_mode(opp.OPP)`.
+`require` also finds `.opp` files in the program's folder. In Blood this mode is `vm.use_opp()`, in C `opp_opp(L)`, and the playground has it too.
 
 ## Run Lua 5.1, LuaJIT and Luau programs
 

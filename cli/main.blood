@@ -249,11 +249,21 @@ priv fn jit_option(mut vm: opp.Vm, prog: str, kind: u8, rest: str) -> bool needs
 
 priv fn version(mut vm: opp.Vm, mode: opp.Mode) { vm.lib.files[1].wbuf.push_str(if mode.binary { VERSION_JIT } else if mode.old { VERSION_51 } else { VERSION }); vm.lib.files[1].wbuf.push_byte('\n') }
 
+/// The folder of `path`: `.` if it has none.
+priv fn folder(path: str) -> str {
+    let b = std.bytes.of_str(path)
+    let n = b.len()
+    while n > 0 && b[n - 1] != '/' && !(std.os.target() is .Windows && b[n - 1] == '\\') { n -= 1 }
+    if n == 0 { "." } else if n == 1 { "/." } else { std.text.from_utf8_lossy(b[0..n - 1]) }
+}
+
 /// Everything between making the state and closing it.
 priv fn session(mut vm: opp.Vm, argv: Vec<str>, o: Options) -> bool needs { opp.Sys } {
     let prog = argv[0]
     if o.v { version(mut vm, o.mode) }
     if !(try { vm.use_mode(o.mode)?; true } catch { opp.Throw { .. } => false }) { return report(mut vm, prog) }
+    let stdin = o.script > 0 && argv[o.script] == "-" && argv[o.script - 1] != "--"
+    if o.script > 0 && !stdin { vm.lib.home = folder(argv[o.script]) }
     if !o.no_env { vm.use_env() }
     let arg = vm.new_table()
     if !o.mode.luau { vm.set_global("arg", arg) }
@@ -296,7 +306,6 @@ priv fn session(mut vm: opp.Vm, argv: Vec<str>, o: Options) -> bool needs { opp.
         i += 1
     }
     if o.script > 0 {
-        let stdin = argv[o.script] == "-" && argv[o.script - 1] != "--"
         if !run_file(mut vm, prog, argv[o.script], stdin, true, !o.no_env, argv[o.script + 1..argv.len()]) { return false }
     }
     if o.i { repl(mut vm); return true }

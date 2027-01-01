@@ -143,10 +143,15 @@ All of these return something new and leave their arguments alone.
 
 ## Modules
 
-`require` looks for `.lua` files, as always. To load `.opp` files too, start the program with:
+`require("lib.shapes")` works as in Lua. If nothing is found that way, it looks in the folder of the program for these files, in this order:
 
-```lua
-package.path = "./?.opp;" .. package.path
-```
+1. `lib/shapes.lua` and `lib/shapes/init.lua`
+2. `lib/shapes.opp` and `lib/shapes/init.opp`
 
-All of a program runs as O++, its `.lua` modules too.
+- It doesn't matter in which folder you start the program. With `-e`, `-i` and standard input, the current folder counts.
+- If there are both `shapes.lua` and `shapes.opp`, the first one is loaded.
+- All of a program runs as O++, its `.lua` modules too. Other Lua libraries work unchanged.
+- `require("./shapes")`, relative to the file that asks, doesn't exist, and `.luau` files can't be loaded.
+- For programs that look: this is a fifth function in `package.searchers`. `package.path` is unchanged.
+
+In version 0.8, programs needed `package.path = "./?.opp;" .. package.path` at their start. That still works.

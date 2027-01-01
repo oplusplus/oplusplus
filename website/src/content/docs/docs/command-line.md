@@ -44,7 +44,7 @@ opp main.opp
 
 - **Without another name:** `opp --opp main.lua`. This also works with `-e` and `-`.
 - **What counts:** first an option such as `--lua51`, then the script's ending, then the name that `opp` was started by and the script's first line. `--opp` can't be combined with an option for another language, and O++ has none of LuaJIT's options but `-joff`.
-- **Modules:** `require` looks for `.lua` files, as always. `package.path = "./?.opp;" .. package.path` at the start of the script adds `.opp` files.
+- **Modules:** `require` also finds [`.opp` files in the program's folder](/docs/guides/opp/#modules).
 
 [What O++ adds to Lua](/docs/guides/opp/) has a page of its own, and so has [moving from Lua](/docs/guides/from-lua/).
 

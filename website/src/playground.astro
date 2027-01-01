@@ -2,14 +2,15 @@
 // An editor with the named programs from examples/ and their output.
 const { names } = Astro.props;
 // As `how` in web/web.blood.
-const languages = ['Lua 5.5', 'Lua 5.1', 'LuaJIT', 'Luau'];
-const files = import.meta.glob('./examples/*.lua', { query: '?raw', import: 'default', eager: true });
-const source = (name: string) => (files[`./examples/${name.toLowerCase().replaceAll(' ', '-')}.lua`] as string).trimEnd();
+const languages = { 0: 'Lua 5.5', 8: 'O++', 1: 'Lua 5.1', 2: 'LuaJIT', 3: 'Luau' };
+const own: Record<string, number> = { Luau: 3, 'O++': 8 };
+const files = import.meta.glob(['./examples/*.lua', './examples/*.opp'], { query: '?raw', import: 'default', eager: true });
+const source = (name: string) => ((files[`./examples/${name.toLowerCase().replaceAll(' ', '-')}.lua`] ?? files['./examples/opp.opp']) as string).trimEnd();
 ---
 <div class="terminal">
   <div class="tabs">
-    {names.map((name,i) => <button data-code={source(name)} data-how={name === 'Luau' ? 3 : 0} aria-pressed={i===0}>{name}</button>)}
-    <select id="how" aria-label="Language">{languages.map((name,i) => <option value={i}>{name}</option>)}</select>
+    {names.map((name,i) => <button data-code={source(name)} data-how={own[name] ?? 0} aria-pressed={i===0}>{name}</button>)}
+    <select id="how" aria-label="Language">{[0, 8, 1, 2, 3].map(i => <option value={i}>{languages[i]}</option>)}</select>
     <button id="share" title="Copy a link to this program">Share</button>
     <button id="run" title="Ctrl+Enter">Run ▸</button>
   </div>
@@ -103,7 +104,7 @@ const source = (name: string) => (files[`./examples/${name.toLowerCase().replace
       const bytes = await pipe(new Blob([Uint8Array.from(text, c => c.charCodeAt(0))]), new DecompressionStream('deflate-raw'));
       if (running) end('Stopped.');
       code.value = new TextDecoder().decode(bytes);
-      how.value = /^[1-3]$/.test(language) ? language : '0';
+      how.value = /^[1238]$/.test(language) ? language : '0';
       programs.forEach(p => p.setAttribute('aria-pressed', 'false'));
       output.textContent = '';
       status.textContent = 'Opened from a link. Press Run or Ctrl+Enter.';

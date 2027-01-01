@@ -41,7 +41,7 @@ test "O++ is a mode of its own with the rules of Lua 5.5, and stays" {
         assert !vm.mode.opp && !vm.mode.old
         vm.use_mode(LUA55)?
         assert !vm.mode.opp
-        vm.use_mode(OPP)?
+        vm.use_opp()?
         assert vm.mode.opp && !vm.mode.old && !vm.mode.binary && !vm.mode.luau && !vm.mode.wraps
         for other in [LUA55, LUA51, LUAJIT, LUAU] { vm.use_mode(other)?; assert vm.mode.opp && !vm.mode.old }
         let r = vm.eval("return _VERSION, math.maxinteger + 1 == math.mininteger, 10 / 2", "=t")?

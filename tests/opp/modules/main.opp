@@ -1,0 +1,16 @@
+-- A program of several files. tests/opp.sh starts it from other folders, too.
+local shapes = require("lib.shapes")
+local text = require("lib.text")
+local plain = require("plain")
+print(shapes.area({ w = 2, h = 3 }), text.list({ 1, 2 }), plain.add(1, 2), ...)
+-- Both are there: .lua wins. A folder with init.opp, and one in a folder.
+print(require("both"), require("lib.deep").name, require("lib.deep.inner").name)
+-- Once each, with the file as a second result the first time.
+print(require("lib.shapes") == shapes, select("#", require("lib.shapes")), select("#", require("lib.last")), #package.searchers)
+-- Mistakes name the file.
+print((select(2, pcall(require, "lib.broken")):gsub("[^\n' ]*/lib/", "HOME/lib/")))
+print((select(2, pcall(shapes.area, nil)):gsub("^.*/lib/", "HOME/lib/")))
+print(select(2, pcall(require, "lib.none")):match("[^\n]*"))
+package.loaded.plain = nil
+package.preload.plain = || -> "preloaded"
+print((require("plain")))

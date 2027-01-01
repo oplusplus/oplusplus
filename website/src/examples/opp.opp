@@ -1,0 +1,22 @@
+-- The O++ language: Lua 5.5 and a few things more.
+local users = {
+  { name = "  Ada ", age = 36, home = { city = "London" } },
+  { name = "Linus", age = 21 },
+  { name = "Grace", age = 85, hidden = true },
+}
+
+local function describe(user, unknown = "somewhere")
+  return user.name:trim() .. " from " .. (user.home?.city ?? unknown)
+end
+
+local total = 0
+for _, user in ipairs(users) do
+  if user.hidden then continue end
+  total += user.age
+  print(describe(user))
+end
+print("together", total)
+
+local names = table.map(users, user -> user.name:trim())
+table.sort(names, |a, b| -> #a < #b)
+print(table.concat(names, ", "))

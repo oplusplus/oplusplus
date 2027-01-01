@@ -48,6 +48,7 @@ For older programs there are [Lua 5.1 and LuaJIT modes](/docs/guides/lua-51/). T
 - **Syntax:** every valid Lua 5.5 program has the same meaning. 7,483 Lua files from public projects compile to exactly the same code in both.
 - **Lua's own tests** pass in O++.
 - **Real programs:** the tests of 16 Lua projects, such as Penlight, Teal, luacheck and Fennel, give the same results in O++, but for one: it checks that `a,b->a->b` is a syntax error, which it no longer is.
+- **`require` looks in one more place:** the program's own folder, for `.lua` and `.opp` files. Only modules that Lua doesn't find get there.
 - **The library has 15 more fields.** Programs that add their own `table.map` or `string.split` just replace them. Those that only add what is missing get ours, which may take other arguments.
 - **Error messages** for wrong syntax can differ.
 - **Speed** is the same: the additions become the same instructions as the Lua code that they replace.
@@ -65,9 +66,9 @@ Other engines:
 | | |
 |---|---|
 | The `opp` command on all systems | yes |
-| Blood programs | `vm.use_mode(opp.OPP)` before any code runs |
-| C, Python and others through `libopp` | not yet |
-| The [playground](/playground/) | not yet |
+| Blood programs | `vm.use_opp()` before any code runs |
+| C, Python and others through `libopp` | `opp_opp(L)` before any code runs |
+| The [playground](/playground/) | yes, choose O++ |
 | With `-joff` | yes |
 | As bytecode | `string.dump` and `load` work. Lua 5.5 mode also runs it, if it doesn't use the new library functions |
 

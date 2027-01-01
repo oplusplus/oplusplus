@@ -50,4 +50,5 @@ Provide `opp.Native.Off` to only interpret. For machine code, also depend on `na
 ## Useful settings
 
 - `vm.limit_memory(bytes)` limits what scripts can use.
+- `vm.use_opp()` turns on [O++](/docs/guides/opp/). `require` then also looks in the folder `vm.lib.home`, which is the current one unless you set it.
 - `vm.use_lua51()` and `vm.use_luajit()` turn on [Lua 5.1 or LuaJIT mode](/docs/guides/lua-51/), and `vm.use_luau()` [Luau mode](/docs/guides/luau/).

@@ -1,7 +1,7 @@
 #!/bin/bash
 # opp.sh OPP...: files that end in .opp, and --opp, run Lua 5.5 as it is, whatever else asks for another language. And what only O++ has.
 # That they have a mode of their own can't be seen from here: `blood test cli` looks at it.
-all=(); for b; do all+=("$(realpath "$b")"); done; cd "$(dirname "$0")/opp"; dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT; bad=0
+all=(); for b; do all+=("$(realpath "$b")"); done; cd "$(dirname "$0")/opp"; top=$PWD dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT; bad=0
 unset LUA_INIT LUA_INIT_5_5 LUA_PATH LUA_PATH_5_5 LUA_CPATH LUA_CPATH_5_5
 fail() { echo "FAIL $*"; bad=1; }
 # is WANT ARGS...: the output and exit code of a command.
@@ -51,6 +51,18 @@ for b in "${all[@]}"; do
   for t in examples/*.lua; do for o in "" -joff; do
     diff <("$b" "$t" 2>&1) <("$b" $o "${t%.lua}.opp" 2>&1) || fail "$b $o ${t%.lua}.opp differs from $t"
   done; done
+  # Modules are found in the program's folder, wherever it is started and whatever its name.
+  cp -r modules 'we;ird?'; mkdir -p other
+  for o in "" -joff; do
+    is "$(cat modules.txt; echo '= 0')" "$b" $o modules/main.opp a b
+    is "$(cat modules.txt; echo '= 0')" "$b" $o 'we;ird?/main.opp' a b
+    is "$(cat modules.txt; echo '= 0')" "$b" $o "$PWD/modules/main.opp" a b
+    LUA_PATH='/none/?.lua' is "$(cat modules.txt; echo '= 0')" "$b" $o modules/main.opp a b
+    cd modules; is "$(cat ../modules.txt; echo '= 0')" "$b" $o main.opp a b; in=main.opp is "$(cat ../modules.txt; echo '= 0')" "$b" $o --opp - a b; cd ..
+    cd other; is "$(cat ../modules.txt; echo '= 0')" "$b" $o ../modules/main.opp a b; is $'false\n= 0' "$b" $o --opp -e 'print((pcall(require, "lib.text")))'; cd ..
+  done
+  cd modules; is $'1+2\n= 0' "$b" --opp -e 'print(require("lib.text").list { 1, 2 })'; is $'4\n= 0' "$b" -e 'print(#package.searchers)'
+  for m in "" --lua51 --luajit; do "$b" $m -e 'require("lib.text")' 2>/dev/null && fail "$b $m finds .opp files"; done; cd ..
   # Nor does its library have what O++ adds.
   none='for _, n in pairs { "map", "filter", "reduce", "find", "keys", "values", "merge" } do assert(not table[n], n) end for _, n in pairs { "split", "trim", "starts_with", "ends_with" } do assert(not string[n], n) end for _, n in pairs { "clamp", "round", "sign", "lerp" } do assert(not math[n], n) end'
   for m in "" --lua51 --luajit; do is '= 0' "$b" $m -e "$none"; done; "$b" --opp -e "$none" 2>/dev/null && fail "$b --opp has no library"
@@ -60,6 +72,6 @@ for b in "${all[@]}"; do
   done
   # As without the name luajit, O++ has none of LuaJIT's options.
   for c in "$b --opp -jon v.lua" "./luajit -jon v.opp" "./luajit -j flush v.opp"; do got=$($c 2>&1); [ $? = 1 ] && [[ $got = *"unrecognized option '-j"* ]] || fail "$c: $got"; done
-  cd "$OLDPWD"
+  cd "$top"
 done
 [ $bad = 0 ] && echo "O++ is Lua 5.5 and its own syntax"; exit $bad
