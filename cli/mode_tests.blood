@@ -1,0 +1,49 @@
+/// Which language the command line chooses, and that the state then has it: O++ behaves as Lua 5.5, so its output can't show that.
+namespace opp.cli
+
+priv fn mode_name(m: opp.Mode) -> str {
+    if m.opp { if m.old || m.binary || m.luau || m.wraps { "mixed" } else { "opp" } }
+    else if m.luau { "luau" } else if m.binary { "luajit" } else if m.old { "lua51" } else { "lua55" }
+}
+
+/// The mode for a command line, or why it is refused.
+priv fn choice(line: str) -> str {
+    let o = read_options(std.text.split(line, " "))
+    if o.clash { "clash" } else if o.bad { "bad" } else { mode_name(o.mode) }
+}
+
+test "the command line chooses the language" {
+    let cases = [
+        ("opp main.opp", "opp"), ("opp dir.lua/main.opp a.luau", "opp"), ("opp -- main.opp", "opp"), ("opp -E -e x=1 main.opp", "opp"), ("opp -l m main.opp", "opp"),
+        ("opp --opp main.lua", "opp"), ("opp --opp main.luau", "opp"), ("opp --opp -", "opp"), ("opp --opp -e x=1", "opp"), ("opp --opp", "opp"), ("opp --opp --opp -- main.luau", "opp"),
+        ("luajit main.opp", "opp"), ("/bin/luau main.opp", "opp"), ("lua5.1 -- main.opp", "opp"), ("luajit --opp main.lua", "opp"), ("luau --opp -e x=1", "opp"), ("luajit -joff main.opp", "opp"),
+        ("opp main.lua", "lua55"), ("opp main.lua argument.opp", "lua55"), ("opp main.lua --opp", "lua55"), ("opp -- main.lua a.opp", "lua55"), ("opp -- --opp", "lua55"),
+        ("opp main.OPP", "lua55"), ("opp main.opp.lua", "lua55"), ("opp mainopp", "lua55"), ("opp -l x.opp main.lua", "lua55"), ("opp -e x.opp", "lua55"), ("opp", "lua55"), ("opp -", "lua55"), ("opp -- main.luau", "lua55"),
+        ("opp main.luau", "luau"), ("opp main.luau a.opp", "luau"), ("luajit main.luau", "luajit"), ("luajit main.lua", "luajit"), ("luau main.lua", "luau"), ("lua5.1 main.lua", "lua51"),
+        ("opp --lua51 main.opp", "lua51"), ("opp --luajit main.opp", "luajit"), ("opp --luau main.opp", "luau"), ("luajit --lua51 -- main.opp", "lua51"), ("opp --luajit -jon main.opp", "luajit"),
+        ("opp --lua51 --luajit main.lua", "luajit"), ("opp --luau --lua51 main.lua", "lua51"),
+        ("opp --opp --lua51 main.lua", "clash"), ("opp --lua51 --opp main.lua", "clash"), ("opp --opp --luajit -e x=1", "clash"), ("opp --luajit --opp -", "clash"),
+        ("opp --opp --luau main.opp", "clash"), ("opp --luau -e x=1 --opp main.opp", "clash"), ("opp --lua51 --luau --opp", "clash"),
+        ("opp --opp -jon main.lua", "bad"), ("luajit -jon main.opp", "bad"), ("luajit -j flush -- main.opp", "bad"), ("luajit -O3 --opp main.lua", "bad"), ("opp --opps main.lua", "bad"),
+    ]
+    for (line, want) in cases {
+        std.test.assert_eq(line, choice(line), want)
+    }
+}
+
+/// The mode of the state after a whole run.
+priv fn mode_after(argv: Vec<str>) -> str needs { opp.Sys } {
+    let o = read_options(argv)
+    let vm = opp.Vm.new()
+    let ok = session(mut vm, argv, o)
+    if ok { mode_name(vm.mode) } else { "failed" }
+}
+
+test "the state has the language that was chosen, whatever the first line asks for" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.SystemProcess, opp.Host.None, opp.Native.Off } {
+        for (line, want) in [
+            ("opp -e x=1", "lua55"), ("opp --opp -e x=1", "opp"), ("opp tests/opp/hint.opp", "opp"), ("luau tests/opp/hint.opp", "opp"),
+            ("opp --opp tests/opp/hint.lua", "opp"), ("opp tests/opp/hint.lua", "luajit"), ("opp --lua51 tests/opp/hint.opp", "lua51"),
+        ] { std.test.assert_eq(line, mode_after(std.text.split(line, " ")), want) }
+    }
+}

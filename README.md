@@ -72,6 +72,18 @@ Modules that do much in each call run as fast as in PUC Lua. Each access to a Lu
 
 A Blood program that depends on `native/` can load them too, if it is built with `--export-rt`.
 
+## Write O++ programs
+
+O++ is becoming a language of its own, on top of Lua 5.5. Its files end in `.opp`. So far it has exactly the syntax and the library of Lua 5.5, so a script only needs another name:
+
+```sh
+mv main.lua main.opp
+opp main.opp
+opp --opp main.lua      # the same without another name, also for -e and standard input
+```
+
+Modules are still looked for as `.lua` files. To load `.opp` files too, begin the script with `package.path = "./?.opp;" .. package.path`. The browser and the interfaces for Blood and C don't have this mode yet.
+
 ## Run Lua 5.1, LuaJIT and Luau programs
 
 ```sh

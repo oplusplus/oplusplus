@@ -35,6 +35,7 @@ tests/ready.sh | cmp - lua/ready.blood && echo "the compiled library code is up 
 # What Luau 0.751 prints for each is in a .txt file. A file that ends in .luau is taken as such.
 ln -s "$root/out/opp" "$W/luau"
 for b in "../../out/opp" "../../out/opp -joff" "../../out/opp-eager --luau" "$W/luau"; do for t in tests/luau/*.luau; do t=$(basename $t .luau); (cd tests/luau; { timeout 60 $b $t.luau 2>&1 || echo "exit code $?"; } | cmp - $t.txt) && echo "$t is as in Luau" || { echo "FAIL $t.luau with $b"; bad=1; }; done; done
+tests/opp.sh out/opp out/opp-eager || bad=1
 # What LuaJIT 2.1 prints for bit.lua is in bit.txt.
 for b in out/opp out/opp-eager; do timeout 60 $b --lua51 tests/bit.lua 2>&1 | cmp - tests/bit.txt && echo "bit is as in LuaJIT" || { echo "FAIL bit.lua with $b"; bad=1; }; done
 # What LuaJIT 2.1 prints for each is in a .txt file. On ARM64 Linux C's `char` has no sign.
@@ -119,6 +120,7 @@ fi
 if has real; then
 tests/real.sh "$W/ref/lua" "$root/out/opp" "$root/out/opp-eager" || bad=1
 blood test lua || bad=1
+blood test cli || bad=1
 tests/encode.sh || bad=1
 clang -Wall -Wextra tests/cabi.c -o "$W/cabi" -Lout -lopp -Wl,-rpath,"$root/out" && "$W/cabi" || bad=1
 python3 tests/cabi.py || bad=1

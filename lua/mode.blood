@@ -1,4 +1,4 @@
-/// Language modes: Lua 5.5, Lua 5.1 and LuaJIT. The engine is the same for all; a `Mode` says which rules the parser and
+/// Language modes: Lua 5.5, O++, Lua 5.1, LuaJIT and Luau. The engine is the same for all; a `Mode` says which rules the parser and
 /// the library follow. The functions that only some versions have are in Lua, below.
 /// Numbers are integers and floats in all of them: `old_arith` hides that from programs for older versions.
 namespace opp
@@ -15,11 +15,14 @@ pub struct Mode {
     pub luau: bool
     /// Whole numbers wrap around at 2^63 all the same, for the library's own code.
     pub wraps: bool
+    /// O++: the rules of Lua 5.5, so far without any difference.
+    pub opp: bool
 }
-pub const LUA55: Mode = Mode { old: false, binary: false, luau: false, wraps: false }
-pub const LUA51: Mode = Mode { old: true, binary: false, luau: false, wraps: false }
-pub const LUAJIT: Mode = Mode { old: true, binary: true, luau: false, wraps: false }
-pub const LUAU: Mode = Mode { old: true, binary: false, luau: true, wraps: false }
+pub const LUA55: Mode = Mode { old: false, binary: false, luau: false, wraps: false, opp: false }
+pub const OPP: Mode = Mode { old: false, binary: false, luau: false, wraps: false, opp: true }
+pub const LUA51: Mode = Mode { old: true, binary: false, luau: false, wraps: false, opp: false }
+pub const LUAJIT: Mode = Mode { old: true, binary: true, luau: false, wraps: false, opp: false }
+pub const LUAU: Mode = Mode { old: true, binary: false, luau: true, wraps: false, opp: false }
 
 /// The mode that a program's name or a script's first line asks for.
 pub fn mode_for(text: str) -> Mode {
@@ -40,7 +43,7 @@ pub fn Mode.number(m: Mode, text: [u8]) -> Value {
     if m.luau {
         // It is C's text there, which ends at the first 0, and "-0" has its sign.
         let end = std.bytes.find_byte(text, 0, text.len(), 0)
-        let v = (Mode { old: true, binary: false, luau: false, wraps: false }).number(text[0..end])
+        let v = LUA51.number(text[0..end])
         if v.tag == INT && v.bits == 0 { for c in text[0..end] { if c == '-' { return Value.float(-0.0) } } }
         return v
     }
@@ -82,10 +85,11 @@ pub fn Mode.number(m: Mode, text: [u8]) -> Value {
 @overflow(wrap)
 pub fn Value.rounded(v: Value) -> Value { if v.tag == INT && (v.bits + (1 << 53)) >= 1 << 54 { Value.float(v.as_int().to_f64()) } else { v } }
 
-/// Uses `mode` for all code that is loaded from now on. Lua 5.1 and LuaJIT can't be left again.
+/// Uses `mode` for all code that is loaded from now on. Only Lua 5.5 can be left for another one.
 pub fn Vm.use_mode(mut vm: Vm, mode: Mode) needs { Sys } fails { Throw } {
-    if vm.mode.old || !mode.old { return }
+    if vm.mode.old || vm.mode.opp { return }
     vm.mode = mode
+    if !mode.old { return }
     if mode.luau { vm.open_luau(); return }
     vm.set_global("newproxy", Value.obj(NAT, N_PROXY))
     vm.set_field(vm.loaded.to_u64(), "utf8", VNIL)
