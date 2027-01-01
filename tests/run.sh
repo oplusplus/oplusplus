@@ -18,16 +18,16 @@ git -C "$src" archive HEAD | (mkdir "$W/ref" && tar x -C "$W/ref") && make -s -C
 
 if has fixed; then
 cp -r "$src/testes" "$W/src"; (cd "$W/src" && sed -i -f "$root/tests/deviations.sed" *.lua)
-one() { # each test gets its own copy, as they write files
-  b=$root/out/$1; name=$2; log=$W/$1.$2; cp -r "$W/src" "$log"; cd "$log"
+one() { # each test gets its own copy, as they write files. The build may have an option: opp:--opp
+  b=$root/out/${1%%:*}; o=${1#${1%%:*}}; name=$2; log=$W/$1.$2; cp -r "$W/src" "$log"; cd "$log"
   case $name in main) set -- main.lua;; all) set -- -e _U=true all.lua;; *) set -- -e "_port=true _soft=true _nomsg=true" "$name.lua";; esac
-  timeout 120 "$b" "$@" </dev/null >"$log.log" 2>&1 && echo "pass $name" || { echo "FAIL $name with $b"; tail -5 "$log.log"; }
+  timeout 120 "$b" ${o#:} "$@" </dev/null >"$log.log" 2>&1 && echo "pass $name" || { echo "FAIL $name with $b ${o#:}"; tail -5 "$log.log"; }
 }
 export -f one
-for b in opp opp-eager; do for t in "$W"/src/*.lua; do t=$(basename "$t" .lua); [ $t = heavy ] || echo $b $t; done; done |
+for b in opp opp-eager opp:--opp; do for t in "$W"/src/*.lua; do t=$(basename "$t" .lua); [ $t = heavy ] || echo $b $t; done; done |
   xargs -P 6 -L 1 bash -c 'one "$@"' _ | sort > "$W/results"
-n=$(grep -c ^pass "$W/results"); echo "Lua's own tests, twice: $n pass"; grep -v ^pass "$W/results" && bad=1
-[ $n = $(($(ls "$W"/src/*.lua | grep -vc /heavy.lua) * 2)) ] || { echo "FAIL: not all of them ran"; bad=1; }
+n=$(grep -c ^pass "$W/results"); echo "Lua's own tests, twice and as O++: $n pass"; grep -v ^pass "$W/results" && bad=1
+[ $n = $(($(ls "$W"/src/*.lua | grep -vc /heavy.lua) * 3)) ] || { echo "FAIL: not all of them ran"; bad=1; }
 # What Lua 5.1.5 prints for lua51.lua is in lua51.txt, and for the others in .51.txt files.
 ln -s "$root/out/opp" "$W/lua5.1"
 for b in "out/opp --lua51" "out/opp-eager --lua51" "$W/lua5.1"; do for t in lua51 late late2 old old51; do timeout 60 $b tests/$t.lua 2>&1 | cmp - tests/$t$([ -f tests/$t.51.txt ] && echo .51).txt && echo "Lua 5.1 mode is as Lua 5.1" || { echo "FAIL $t.lua with $b"; bad=1; }; done; done

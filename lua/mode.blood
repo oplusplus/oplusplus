@@ -91,7 +91,7 @@ pub fn Value.rounded(v: Value) -> Value { if v.tag == INT && (v.bits + (1 << 53)
 pub fn Vm.use_mode(mut vm: Vm, mode: Mode) needs { Sys } fails { Throw } {
     if vm.mode.old || vm.mode.opp { return }
     vm.mode = mode
-    if !mode.old { return }
+    if !mode.old { if mode.opp { vm.run_opp_prelude()? }; return }
     if mode.luau { vm.open_luau(); return }
     vm.set_global("newproxy", Value.obj(NAT, N_PROXY))
     vm.set_field(vm.loaded.to_u64(), "utf8", VNIL)
@@ -200,6 +200,206 @@ fn Vm.b_newproxy(mut vm: Vm, a: Args) -> u64 fails { Throw } {
     let u = vm.new_udata(0, 0, meta)
     vm.ret(a, u)
 }
+
+const OPP_PRELUDE: str = r#"
+-- What O++ has beyond the library of Lua 5.5. In O++ itself.
+local error, type, tonumber, pairs, ipairs, select = error, type, tonumber, pairs, ipairs, select
+local table, string, math, metatable, tointeger = table, string, math, debug.getmetatable, math.tointeger
+local sub, byte, search, floor, ceil, math_type = string.sub, string.byte, string.find, math.floor, math.ceil, math.type
+
+-- Errors are for the line that calls the function that calls one of these.
+local function bad(i, name, what) error("bad argument #" .. i .. " to '" .. name .. "' (" .. what .. ")", 3) end
+local function wrong(i, name, want, v) error("bad argument #" .. i .. " to '" .. name .. "' (" .. want .. " expected, got " .. (metatable(v)?.__name ?? type(v)) .. ")", 3) end
+local function calls(v) return type(v) == "function" or metatable(v)?.__call ~= nil end
+-- A number for a string and the other way round, as the other functions of Lua take them; or nil.
+local function text(v) if type(v) == "string" then return v end if type(v) == "number" then return v .. "" end end
+local function number(v) if type(v) == "number" then return v end if type(v) == "string" then return tonumber(v) end end
+
+-- Those that do the work have no `...`, as loops are faster without.
+local function map(t, f)
+  local r = {}
+  for k, v in pairs(t) do r[k] = f(v, k) end
+  return r
+end
+function table.map(t, f, ...)
+  if type(t) ~= "table" then wrong(1, "map", "table", t) end
+  if not calls(f) then wrong(2, "map", "function", f) end
+  if select('#', ...) == 0 then return map(t, f) end
+  local r = {}
+  for k, v in pairs(t) do r[k] = f(v, k, ...) end
+  return r
+end
+
+local function filter(t, f)
+  local r, n = {}, 0
+  for i, v in ipairs(t) do if f(v, i) then n += 1 r[n] = v end end
+  return r
+end
+function table.filter(t, f, ...)
+  if type(t) ~= "table" then wrong(1, "filter", "table", t) end
+  if not calls(f) then wrong(2, "filter", "function", f) end
+  if select('#', ...) == 0 then return filter(t, f) end
+  local r, n = {}, 0
+  for i, v in ipairs(t) do if f(v, i, ...) then n += 1 r[n] = v end end
+  return r
+end
+
+local function reduce(t, f, r, i)
+  local v = t[i]
+  while v ~= nil do
+    r = f(r, v, i)
+    i += 1
+    v = t[i]
+  end
+  return r
+end
+function table.reduce(t, f, ...)
+  if type(t) ~= "table" then wrong(1, "reduce", "table", t) end
+  if not calls(f) then wrong(2, "reduce", "function", f) end
+  if select('#', ...) > 0 then return reduce(t, f, (...), 1) end
+  local first = t[1]
+  if first == nil then bad(1, "reduce", "an empty list needs an initial value") end
+  return reduce(t, f, first, 2)
+end
+
+function table.find(t, x, i = 1)
+  if type(t) ~= "table" then wrong(1, "find", "table", t) end
+  local from = number(i)
+  if from == nil then wrong(3, "find", "number", i) end
+  i = tointeger(from)
+  if i == nil then bad(3, "find", "number has no integer representation") end
+  if i < 1 then bad(3, "find", "index out of range") end
+  local v = t[i]
+  while v ~= nil do
+    if v == x then return i end
+    i += 1
+    v = t[i]
+  end
+  return nil
+end
+
+function table.keys(t)
+  if type(t) ~= "table" then wrong(1, "keys", "table", t) end
+  local r, n = {}, 0
+  for k in pairs(t) do n += 1 r[n] = k end
+  return r
+end
+function table.values(t)
+  if type(t) ~= "table" then wrong(1, "values", "table", t) end
+  local r, n = {}, 0
+  for _, v in pairs(t) do n += 1 r[n] = v end
+  return r
+end
+local function add(r, t) for k, v in pairs(t) do r[k] = v end end
+function table.merge(...)
+  local n = select('#', ...)
+  if n == 0 then bad(1, "merge", "table expected, got no value") end
+  for i = 1, n do
+    local t = select(i, ...)
+    if type(t) ~= "table" then wrong(i, "merge", "table", t) end
+  end
+  local r = {}
+  for i = 1, n do add(r, (select(i, ...))) end
+  return r
+end
+
+function string.split(s, sep = ",", limit = nil)
+  local str, by, most = text(s), text(sep), nil
+  if str == nil then wrong(1, "split", "string", s) end
+  if by == nil then wrong(2, "split", "string", sep) end
+  if limit ~= nil then
+    most = number(limit)
+    if most == nil then wrong(3, "split", "number", limit) end
+    most = tointeger(most)
+    if most == nil then bad(3, "split", "number has no integer representation") end
+    if most < 1 then bad(3, "split", "limit must be at least 1") end
+  end
+  local r, n, from = {}, 0, 1
+  if by == "" then
+    while from <= #str and n + 1 ~= most do n += 1 r[n] = sub(str, from, from) from += 1 end
+    if from <= #str then r[n + 1] = sub(str, from) end
+    return r
+  end
+  while n + 1 ~= most do
+    local a = search(str, by, from, true)
+    if a == nil then break end
+    n += 1
+    r[n] = sub(str, from, a - 1)
+    from = a + #by
+  end
+  r[n + 1] = sub(str, from)
+  return r
+end
+
+local white = { [9] = true, [10] = true, [11] = true, [12] = true, [13] = true, [32] = true }
+function string.trim(s, chars)
+  local str, set = text(s), white
+  if str == nil then wrong(1, "trim", "string", s) end
+  if chars ~= nil then
+    local list = text(chars)
+    if list == nil then wrong(2, "trim", "string", chars) end
+    set = {}
+    for i = 1, #list do set[byte(list, i)] = true end
+  end
+  local a, b = 1, #str
+  while a <= b and set[byte(str, a)] do a += 1 end
+  while a <= b and set[byte(str, b)] do b -= 1 end
+  return sub(str, a, b)
+end
+function string.starts_with(s, prefix)
+  local str, p = text(s), text(prefix)
+  if str == nil then wrong(1, "starts_with", "string", s) end
+  if p == nil then wrong(2, "starts_with", "string", prefix) end
+  return sub(str, 1, #p) == p
+end
+function string.ends_with(s, suffix)
+  local str, p = text(s), text(suffix)
+  if str == nil then wrong(1, "ends_with", "string", s) end
+  if p == nil then wrong(2, "ends_with", "string", suffix) end
+  return p == "" or sub(str, -#p) == p
+end
+
+function math.clamp(x, min, max)
+  local v, low, high = number(x), number(min), number(max)
+  if v == nil then wrong(1, "clamp", "number", x) end
+  if low == nil then wrong(2, "clamp", "number", min) end
+  if high == nil then wrong(3, "clamp", "number", max) end
+  if not (low <= high) then bad(3, "clamp", "max must be greater than or equal to min") end
+  if v < low then return low end
+  if v > high then return high end
+  return v
+end
+-- To the nearest whole number, and from the middle away from 0. What is no integer, as it is too large, stays a float.
+function math.round(x)
+  local v = number(x)
+  if v == nil then wrong(1, "round", "number", x) end
+  local r = v >= 0 and floor(v) or ceil(v)
+  local rest = v - r
+  if rest >= 0.5 then return r + 1 end
+  if rest <= -0.5 then return r - 1 end
+  return r
+end
+function math.sign(x)
+  local v = number(x)
+  if v == nil then wrong(1, "sign", "number", x) end
+  return v > 0 and 1 or v < 0 and -1 or 0
+end
+function math.lerp(a, b, t)
+  local x, y, z = number(a), number(b), number(t)
+  if x == nil then wrong(1, "lerp", "number", a) end
+  if y == nil then wrong(2, "lerp", "number", b) end
+  if z == nil then wrong(3, "lerp", "number", t) end
+  if z == 0 then return x end
+  if z == 1 then return y end
+  local apart = x < 0 and y > 0 or x > 0 and y < 0
+  -- As floats, two large integers could lose what is left between them.
+  if z == 0.5 and apart and math_type(x) == "integer" and math_type(y) == "integer" then return (x + y) / 2 end
+  x += 0.0 y += 0.0 z += 0.0
+  -- The difference could be infinite.
+  if apart and x - x == 0 and y - y == 0 and z - z == 0 then return (1.0 - z) * x + z * y end
+  return x + (y - x) * z
+end
+"#
 
 const PRELUDE: str = r#"
 local S, library = { G = _G }, library

@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."; b=out/opp
 make() {
   echo '/// The library code of lua/mode.blood and lua/ffi_lua.blood, compiled so that these modes start faster. Made by `tests/ready.sh make`.'
   echo 'namespace opp'; echo
-  "$b" --lua51 tests/ready.lua && "$b" --luajit tests/ready.lua
+  "$b" --lua51 tests/ready.lua && "$b" --luajit tests/ready.lua && "$b" --opp tests/ready.lua
 }
 [ "$1" = make ] || { make; exit; }
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT; b=$t/opp

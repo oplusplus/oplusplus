@@ -1,0 +1,59 @@
+-- What O++ adds to `table`, `string` and `math`. What it has to print is in library.txt.
+local run = require("run")
+-- Shows lists in order, and other fields sorted.
+function show(t)
+  if type(t) ~= "table" then return math.type(t) == "float" and string.format("%.17g", t) .. "f" or type(t) == "string" and string.format("%q", t) or tostring(t) end
+  local r, n = {}, #t
+  for i = 1, n do r[i] = show(t[i]) end
+  local rest = {} for k, v in pairs(t) do if math.type(k) ~= "integer" or k < 1 or k > n then rest[#rest + 1] = tostring(k) .. "=" .. show(v) end end
+  table.sort(rest) for _, v in ipairs(rest) do r[#r + 1] = v end
+  return "{" .. table.concat(r, " ") .. "}" .. (getmetatable(t) and "M" or "")
+end
+function all(...) return table.concat(table.map({ ... }, show), " ") end
+-- Tables.
+run("return all(table.map({ 1, 2, 3 }, x -> x * 2), table.map({ a = 1, b = 2 }, |v, k| -> k .. v), table.map({}, x -> x))", "return all(table.map({ 1, 2, 3, 4 }, x -> x % 2 == 0 and x or nil))", "return all(table.map({ 1, x = false }, v -> v == false), table.map({ 1, 2 }, |v, k, a, b| -> (a or 0) + b, nil, 5), table.map({ 1 }, || -> do return 1, 2 end))",
+  "local t = setmetatable({ 1, 2 }, { x = 1 }) local r = table.map(t, x -> x) return r ~= t, getmetatable(r), #t", "return all(table.map(setmetatable({}, { __pairs = || -> (next, { p = 1 }) }), x -> x))", "return all(table.map(setmetatable({}, { __pairs = function() return next, { p = 1 } end }), x -> x))", "local t = {} t[3] = 'c' t[7] = 'g' return all(table.map(t, string.upper))", "return all(table.map({ 2 }, setmetatable({}, { __call = |_, x| -> x + 1 })))",
+  "return all(table.filter({ 1, 2, 3, 4 }, x -> x % 2 == 0), table.filter({ 5, 6, 7 }, |_, i| -> i ~= 2), table.filter({ 1, 2, nil, 4 }, || -> true), table.filter({ a = 1 }, || -> true))", "return all(table.filter({ false, 1, false }, x -> not x), table.filter({ 1, 5, 9 }, |x, _, low, high| -> x > low and x < high, 2, 8))",
+  "return table.reduce({ 1, 2, 3 }, |a, x| -> a + x), table.reduce({ 1, 2, 3 }, |a, x, i| -> a + x * i, 10), table.reduce({}, |a, x| -> a + x, 0), table.reduce({ 7 }, error)", "return table.reduce({ 1, 2 }, |a, x| -> (a ?? 'nil') .. x, nil), table.reduce({}, error, nil), table.reduce({ 'a', 'b' }, |a, x, i| -> a .. x .. i), table.reduce({ 1 }, |a| -> a, false)", "return table.reduce({}, |a, x| -> a + x)", "return table.reduce({ a = 1 }, |a, x| -> a + x)",
+  "return table.find({ 'a', 'b', 'a' }, 'a'), table.find({ 'a', 'b', 'a' }, 'a', 2), table.find({ 1, 2 }, 3), table.find({ 1, nil, 3 }, 3), table.find({ x = 1 }, 1), table.find({ 1, 2 }, 2.0), table.find({ 1 }, nil), table.find({ 0/0 }, 0/0), table.find({ 1, 2 }, 2, 9), table.find({ 1, 2 }, 2, '2')", "local m = { __eq = || -> true } return table.find({ setmetatable({}, m) }, setmetatable({}, m)), table.find({ {} }, {}), table.find({ false }, false)",
+  "local k = table.keys({ a = 1, b = 2, 5 }) table.sort(k, |a, b| -> tostring(a) < tostring(b)) local v = table.values({ a = 1, b = false, 5 }) table.sort(v, |a, b| -> tostring(a) < tostring(b)) return all(k, v, table.keys({}), table.values({}), table.values({ 3, 2, 1 }))",
+  "return all(table.merge({ 1, 2, 3, a = 1 }, { 9, b = 2 }, { a = 5 }), table.merge({}), table.merge({ x = false }, { y = 1 }))", "local inner = {} local a = setmetatable({ inner }, {}) local r = table.merge(a) return r[1] == inner, r ~= a, getmetatable(r)", "return string.len(all(table.pack(string.byte(('x'):rep(50), 1, -1))))")
+-- Strings.
+run("return all(string.split('a,b,c'), string.split('a b', ' '), string.split(',a,,b,'), string.split('', ','), string.split('abc', ''), string.split('', ''), string.split('a--b', '--'), string.split('---', '--'), string.split('a.b', '.'), string.split('a%sb', '%s'), string.split('abc', 'abcd'))", "return all(string.split('a,b,c,d', ',', 2), string.split('a,b', ',', 1), string.split('a,b', ',', 2), string.split('a,b', ',', 9), string.split('abc', '', 2), string.split('abc', '', 1), string.split('abc', '', 3), string.split('a,b', nil, 1))",
+  "return all(('x\\0y\\0z'):split('\\0')), all(string.split(1203, 0), string.split('a1b', 1), string.split('é,ü'), string.split('a,b,c', ',', '2'), string.split('a,b,c', ',', 2.0))", "return all((' \\t\\r\\n\\v\\fa b \\n'):trim(), (''):trim(), ('   '):trim(), ('a'):trim(), ('xxaxbxx'):trim('x'), ('[a]'):trim('[]'), ('%a.'):trim('.%'), (' a '):trim(''), ('\\0a\\0'):trim('\\0'), ('\\u{a0}a'):trim() == '\\u{a0}a', string.trim(12))",
+  "return ('abc'):starts_with('ab'), ('abc'):starts_with('b'), ('abc'):starts_with(''), ('abc'):starts_with('abcd'), ('a.c'):starts_with('a%'), (''):starts_with(''), string.starts_with(123, 12)", "return ('abc'):ends_with('bc'), ('abc'):ends_with('b'), ('abc'):ends_with(''), ('abc'):ends_with('xabc'), ('abc'):ends_with('abc'), (''):ends_with(''), string.ends_with(123, 23)")
+-- Numbers.
+run("return all(math.clamp(5, 1, 3), math.clamp(0, 1, 3), math.clamp(2, 1, 3), math.clamp(2.0, 1, 3), math.clamp(5, 1, 3.0), math.clamp(1, 1, 1), math.clamp('5', 1, 3), math.clamp(-math.huge, -1, 1), math.clamp(math.mininteger, math.mininteger, 0))", "local n = math.clamp(0/0, 1, 2) return n ~= n", "return math.clamp(1, 3, 2)", "return math.clamp(1, 0/0, 2)",
+  "return all(math.round(2.5), math.round(-2.5), math.round(2.4), math.round(-2.4), math.round(0.49999999999999994), math.round(-0.3), math.round(7), math.round(math.maxinteger), math.round(4503599627370497.5), math.round(2^53), math.round(2^62), math.round(2^63), math.round(-2^63), math.round(1e300), math.round(math.huge), math.round(-math.huge), math.round('1.5'), math.round(-0.0))", "local n = math.round(0/0) return n ~= n",
+  "return all(math.sign(5), math.sign(-0.1), math.sign(0), math.sign(-0.0), math.sign(0/0), math.sign(math.huge), math.sign(-math.huge), math.sign(math.mininteger), math.sign('-3'))", "return all(math.lerp(0, 10, 0.5), math.lerp(1, 3, 0), math.lerp(1, 3, 1), math.lerp(1, 3.5, 1.0), math.lerp(10, 20, 2), math.lerp(10, 20, -1), math.lerp(3, 3, 0.3), math.lerp(1, 2, 0.25), math.lerp('1', '3', '0.5'))",
+  "local a, b = math.mininteger, math.maxinteger return all(math.lerp(a, b, 0.5), math.lerp(b, a, 0.5), math.lerp(a, b, 0), math.lerp(a, b, 1), math.lerp(-1e308, 1e308, 0.5), math.lerp(1e308, -1e308, 0.25), math.lerp(b - 1, b, 0.5), math.lerp(-3, 4, 0.5))", "return all(math.lerp(0, math.huge, 0.5), math.lerp(1, 2, math.huge), math.lerp(math.huge, 1, 0), math.lerp(0, 1, -math.huge))", "local n = math.lerp(-1, 1, 0/0) return n ~= n")
+-- Wrong arguments, and where it is said that they are.
+run("table.map()", "table.map('x', print)", "table.map({})", "table.map({}, 5)", "table.filter(1, print)", "table.filter({}, {})", "table.reduce(nil, print)", "table.reduce({ 1 })", "table.find()", "table.find({}, 1, 0)", "table.find({}, 1, 1.5)", "table.find({}, 1, 'x')", "table.keys(1)", "table.values()", "table.merge()", "table.merge({}, 1)", "table.merge({}, nil, {})", "table.keys(io.stdout)",
+  "string.split()", "string.split({})", "string.split('a', {})", "string.split('a', ',', 0)", "string.split('a', ',', -1)", "string.split('a', ',', 1.5)", "string.split('a', ',', {})", "string.trim()", "string.trim('a', {})", "string.starts_with('a')", "string.starts_with(nil, 'a')", "string.ends_with('a')", "string.ends_with({}, 'a')",
+  "math.clamp()", "math.clamp(1)", "math.clamp(1, 2)", "math.clamp(1, 'x', 2)", "math.round()", "math.round('x')", "math.sign({})", "math.lerp(1, 2)", "math.lerp(1)", "math.lerp()",
+  "local t = {}\n\ntable.map(nil, print)", "return table.map({ 1 }, function(x) return x.y.z end)", "return table.map({ 1 }, || -> error('mine', 0))", "return select(2, pcall(table.filter, { 1 }, || -> error({ code = 5 }))).code", "local function f() return table.keys(1) end f()")
+-- As the other functions: in C, by what programs can see of them. But callbacks may wait.
+print(debug.getinfo(table.map, "S").what, debug.getinfo(table.map, "S").short_src)
+local co = coroutine.wrap(|| -> table.map({ 1, 2 }, x -> coroutine.yield(x) * 10))
+print(co(), co(5), all(co(6)))
+-- The program's own changes of the library do not matter to them, and nobody else has them.
+local type_, find, floor = type, string.find, math.floor
+type, string.find, math.floor = nil, nil, nil
+local parts, r = ("a-b"):split("-"), math.round(1.5)
+type, string.find, math.floor = type_, find, floor
+print(parts[1], parts[2], r)
+-- Long enough to be compiled.
+local list = {} for i = 1, 2000 do list[i] = i end
+local sum = 0
+for i = 1, 40 do
+  local even = table.filter(table.map(list, x -> x + i), x -> x % 2 == 0)
+  sum += table.reduce(even, |a, x| -> a + x) + table.find(list, i * 40) + #table.keys(list) + #table.values({ i, x = i }) + #table.merge(list, { [2001] = 1 })
+end
+print(sum)
+local text, n = {}, 0
+for i = 1, 3000 do
+  local p = ("  k" .. i .. " = " .. i * 2 .. " "):split("=") local k, v = p[1]:trim(), p[2]:trim()
+  if k:starts_with("k1") and k:ends_with("7") then n += tonumber(v) end
+  n += math.clamp(i, 10, 20) + math.sign(i - 1500) + math.round(i / 4) + math.lerp(i, 0, 0.5)
+end
+print(n)
