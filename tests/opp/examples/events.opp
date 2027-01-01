@@ -1,0 +1,26 @@
+-- An event bus: handlers are optional, one that fails does not stop the others, and each run is closed.
+local Bus = {}
+Bus.__index = Bus
+function Bus.new() return setmetatable({ handlers = {}, count = {} }, Bus) end
+function Bus:on(name, f)
+  self.handlers[name] = self.handlers[name] ?? {}
+  self.handlers[name][#self.handlers[name] + 1] = f
+end
+function Bus:emit(name, ...)
+  local done = 0
+  for _, f in ipairs(self.handlers[name] ?? {}) do
+    local run <close> = setmetatable({}, { __close = || -> do self.count[name] = (self.count[name] ?? 0) + 1 end })
+    local ok, err = pcall(f, ...)
+    if ok then done += 1 continue end
+    self.log?.(type(err) == "table" and err.code or err)
+  end
+  return done
+end
+
+local bus = Bus.new()
+bus:on("add", |a, b| -> print(a + b))
+bus:on("add", || -> error({ code = 42 }))
+bus:on("add", |...| -> print(select("#", ...), ...))
+print(bus:emit("add", 1, 2), bus:emit("none"), bus.count.add)
+bus.log = x -> print("log", (tostring(x):gsub("^.-:%d+: ", "")))
+print(bus:emit("add", 1, nil), bus.count.add)

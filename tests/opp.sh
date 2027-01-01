@@ -7,7 +7,7 @@ fail() { echo "FAIL $*"; bad=1; }
 # is WANT ARGS...: the output and exit code of a command.
 is() { local want=$1 got; shift; got=$(timeout 60 "$@" 2>&1 < "${in:-/dev/null}"; echo "= $?"); [ "$got" = "$want" ] || { fail "$*"; diff <(echo "$want") <(echo "$got") | head -5; }; }
 for b in "${all[@]}"; do
-  w=$(mktemp -d -p "$dir"); cp ./* "$w"; cd "$w"
+  w=$(mktemp -d -p "$dir"); cp -r ./* "$w"; cd "$w"
   for n in luajit luau lua5.1; do ln -s "$b" $n; done
   # The same text as .lua, as .opp and with --opp. The script's name is all that may differ.
   cp same.lua same.opp
@@ -47,6 +47,10 @@ for b in "${all[@]}"; do
     is '= 0' "$b" --opp -e "$t"; for m in "" --lua51 --luau; do "$b" $m -e "$t" 2>/dev/null && fail "$b $m takes $t"; done
   done
   for t in 'x = 1 x += 1' 'for i = 1, 2 do continue end'; do is '= 0' "$b" --opp -e "$t"; for m in "" --lua51; do "$b" $m -e "$t" 2>/dev/null && fail "$b $m takes $t"; done; done
+  # Small programs in Lua, and the same in O++.
+  for t in examples/*.lua; do for o in "" -joff; do
+    diff <("$b" "$t" 2>&1) <("$b" $o "${t%.lua}.opp" 2>&1) || fail "$b $o ${t%.lua}.opp differs from $t"
+  done; done
   # Nor does its library have what O++ adds.
   none='for _, n in pairs { "map", "filter", "reduce", "find", "keys", "values", "merge" } do assert(not table[n], n) end for _, n in pairs { "split", "trim", "starts_with", "ends_with" } do assert(not string[n], n) end for _, n in pairs { "clamp", "round", "sign", "lerp" } do assert(not math[n], n) end'
   for m in "" --lua51 --luajit; do is '= 0' "$b" $m -e "$none"; done; "$b" --opp -e "$none" 2>/dev/null && fail "$b --opp has no library"

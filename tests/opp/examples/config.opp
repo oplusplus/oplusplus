@@ -1,0 +1,18 @@
+-- Settings from several places, with a default for each. `false` and 0 are values like any other.
+local function settings(file, user)
+  return {
+    port = user?.server?.port ?? file?.server?.port ?? 8080,
+    host = user?.server?.host ?? file?.server?.host ?? "localhost",
+    color = user?.color ?? file?.color ?? true,
+    retries = user?.retries ?? file?.retries ?? 3,
+  }
+end
+
+local function connect(r, scheme = "http", path = "/")
+  return scheme .. "://" .. r.host .. ":" .. r.port .. path
+end
+
+for _, c in ipairs { {}, { file = { server = { port = 80 }, color = false } }, { file = { server = {} }, user = { server = { host = "::1" }, retries = 0 } } } do
+  local r = settings(c.file, c.user)
+  print(connect(r), connect(r, "https", "/a"), r.color, r.retries)
+end

@@ -1,7 +1,7 @@
 ---
 title: Modules written in C
 description: Load LPeg, LuaSocket and other C modules with require.
-sidebar: { order: 3 }
+sidebar: { order: 5 }
 ---
 
 `require` loads modules written for Lua's C API, such as LPeg, LuaSocket, lua-cjson and LuaFileSystem.

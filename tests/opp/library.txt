@@ -81,6 +81,9 @@ local t = {}
 table.map(nil, print)	=>	false t:3: bad argument #1 to 'map' (table expected, got nil)
 return table.map({ 1 }, function(x) return x.y.z end)	=>	false t:1: attempt to index a number value (local 'x')
 return table.map({ 1 }, || -> error('mine', 0))	=>	false mine
+return table.map({ 1 }, || -> error('by the caller', 2))	=>	false by the caller
+return table.map({ '10' }, tonumber)	=>	false bad argument #2 to 'f' (base out of range)
+return table.filter({ {} }, string.rep)	=>	false bad argument #1 to 'f' (string expected, got table)
 return select(2, pcall(table.filter, { 1 }, || -> error({ code = 5 }))).code	=>	true 5
 local function f() return table.keys(1) end f()	=>	false t:1: bad argument #1 to 'keys' (table expected, got number)
 C	[C]

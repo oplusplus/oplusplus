@@ -1,0 +1,25 @@
+-- Totals for each customer from lines of text, where some are empty, comments or wrong.
+local text = [[
+# customer, product, count, price
+ann, tea, 2, 3.5
+bob,coffee,1,8
+
+ann , cups, 6, 2.25
+eve, tea, x, 3.5
+bob, tea, 10, 3.5
+]]
+
+local totals, bad = {}, 0
+for _, row in ipairs(text:split("\n")) do
+  local line = row:trim()
+  if line == "" or line:starts_with("#") then continue end
+  local parts = table.map(line:split(), part -> part:trim())
+  local count, price = tonumber(parts[3]), tonumber(parts[4])
+  if not (count and price) then bad += 1 continue end
+  totals[parts[1]] = (totals[parts[1]] ?? 0) + count * price
+end
+
+local names = table.keys(totals)
+table.sort(names, |a, b| -> totals[a] > totals[b])
+for _, name in ipairs(names) do print(name, totals[name]) end
+print("total", table.reduce(table.values(totals), |sum, x| -> sum + x, 0), "wrong lines", bad)

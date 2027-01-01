@@ -46,20 +46,7 @@ opp main.opp
 - **What counts:** first an option such as `--lua51`, then the script's ending, then the name that `opp` was started by and the script's first line. `--opp` can't be combined with an option for another language, and O++ has none of LuaJIT's options but `-joff`.
 - **Modules:** `require` looks for `.lua` files, as always. `package.path = "./?.opp;" .. package.path` at the start of the script adds `.opp` files.
 
-What O++ adds to Lua 5.5:
-
-| Syntax | What it does |
-|---|---|
-| `a ?? b` | `a`, or `b` if `a` is nil. `false` stays `false`. `b` only runs if it is needed |
-| `a?.b`, `a?.[k]`, `a?.(x)`, `a?.:m(x)`, `a:m?.(x)` | nil if what is before `?.` is nil, and nothing after it runs |
-| `a?.b = c` | does nothing if `a` is nil, and `c` does not run |
-| `x -> x + 1` | a function that returns an expression |
-| <code>&#124;a, b&#124; -> a + b</code>, <code>&#124;&#124; -> 7</code> | the same with several parameters or none. `...` and `...rest` work too |
-| `x -> do ... end` | a function with statements |
-
-- `??` binds as `or` does, from left to right: `1 + n ?? 5` is `(1 + n) ?? 5`, and `false ?? 1 or 2` is `(false ?? 1) or 2`.
-- `a?.b.c` is nil if `a` is nil, but an error if only `a.b` is. `a?.b?.c` allows both.
-- `x -> f(x)` returns all results of `f`, `x -> (f(x))` only the first.
+[What O++ adds to Lua](/docs/guides/opp/) has a page of its own, and so has [moving from Lua](/docs/guides/from-lua/).
 
 ## LuaJIT's options
 

@@ -7,7 +7,7 @@ root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 opp, module = map(os.path.abspath, sys.argv[1:3])
 def run(cmd, limit=110):
     t = time.time()
-    try: p = subprocess.run(cmd, cwd=root, env=dict(os.environ, OPP_WASM=module), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=limit)
+    try: p = subprocess.run(cmd, cwd=root, env=dict(os.environ, OPP_WASM=module, LUA_PATH="./?.lua;./tests/opp/?.lua"), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=limit)
     except subprocess.TimeoutExpired: return None, "too slow", limit
     return p.returncode, p.stdout.decode("utf-8", "replace").replace(cmd[0] + ": ", ""), time.time() - t
 browser = " ".join(sys.argv[3:])
@@ -30,9 +30,10 @@ MODES = {"": "loops builtins numbers jit calls rounded", "--lua51": "lua51 old51
 MAY = {"loops": 1, "numbers": 4, "lua51": 1, "late": 1, "late2": 1, "rules": 1}
 jobs = [("tests/%s.lua" % t, [m] if m else []) for ms, ts in MODES.items() for t in ts.split() for m in (ms.split(" ") if ms else [""])]
 jobs += [("tests/luau/" + t, ["--luau"]) for t in sorted(os.listdir(root + "/tests/luau")) if t.endswith(".luau") and t != "require.luau"]
+jobs += [("tests/opp/%s.opp" % t, []) for t in ("expressions", "statements", "library")]
 if browser:
     todo = [m + o + [f] for f, m in jobs for o in (["-joff"], [])]
-    p = subprocess.run(["node", "web/opp.mjs", "--browser", browser], cwd=root, env=dict(os.environ, OPP_WASM=module), input=json.dumps(todo).encode(), stdout=subprocess.PIPE, timeout=1500)
+    p = subprocess.run(["node", "web/opp.mjs", "--browser", browser], cwd=root, env=dict(os.environ, OPP_WASM=module, LUA_PATH="./?.lua;./tests/opp/?.lua"), input=json.dumps(todo).encode(), stdout=subprocess.PIPE, timeout=1500)
     seen = {json.dumps(t): (c, o, ms / 1000) for t, (c, o, ms) in zip(todo, json.loads(p.stdout))}
 bad = 0
 def results():

@@ -1,7 +1,7 @@
 ---
 title: Lua 5.1 and LuaJIT programs
 description: What the Lua 5.1 and LuaJIT modes change, and what still differs.
-sidebar: { order: 4 }
+sidebar: { order: 6 }
 ---
 
 ```sh

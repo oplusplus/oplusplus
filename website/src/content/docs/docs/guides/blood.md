@@ -1,7 +1,7 @@
 ---
 title: Use from Blood
 description: Run Lua in a Blood program and give it functions to call.
-sidebar: { order: 1 }
+sidebar: { order: 3 }
 ---
 
 Depend on the `lua/` folder of the [repository](https://github.com/oplusplus/oplusplus), which is package `opp`.
