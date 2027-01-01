@@ -1,7 +1,7 @@
 /// The C interface: a shared library that any language with a C FFI can load.
-/// It is its own package so that Blood programs using `opp` need no FFI permission.
+/// It is its own package so that Blood programs using `opp` need not allow its symbols.
 Package {
     name: "opp.cabi"
-    deps: [Dep { name: "opp", source: .Path { path: "../lua" } }, Dep { name: "opp.native", source: .Path { path: "../native" }, allow_ffi: true }]
+    deps: [Dep { name: "opp", source: .Path { path: "../lua" }, allow_ffi: true }, Dep { name: "opp.native", source: .Path { path: "../native" }, allow_ffi: true }]
     ffi: Ffi { symbols: ["opp_*", "@indirect"] }
 }

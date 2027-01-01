@@ -120,7 +120,7 @@ pub fn opp_open() -> u64 {
 pub fn opp_close(h: u64) -> i32 {
     let .Some(st) = std.hot.try_box_take<State>(h) else { return -1 }
     if st.calling { let _ = std.hot.try_box_put<State>(h, move st); return -1 }
-    provide { std.Unsafe } { provide { opp.native.Sys } { provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.SystemProcess, opp.native.X64, opp.Host.None } { st.vm.close() } } }
+    provide { std.Unsafe } { provide { opp.native.Sys } { provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.SystemProcess, opp.native.X64, opp.Host.None } { st.vm.close() } } }
     let _ = std.hot.try_box_drop<Fns>(st.fns)
     // An empty state goes back only to be dropped, which frees the handle.
     let _ = std.hot.try_box_put<State>(h, State { vm: opp.Vm.blank(0), base: 0, calling: false, fns: 0 })
@@ -132,7 +132,7 @@ pub fn opp_close(h: u64) -> i32 {
 /// results and returns how many, or pushes the error message with its traceback and returns -1.
 @export("opp_eval")
 pub fn opp_eval(h: u64, source: [u8], name: [u8]) -> i32 {
-    provide { std.Unsafe } { provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.SystemProcess, Callback, opp.native.Sys } { provide { Calls, opp.native.X64 } { run(h, -1, source, name) } } }
+    provide { std.Unsafe } { provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.SystemProcess, Callback, opp.native.Sys } { provide { Calls, opp.native.X64 } { run(h, -1, source, name) } } }
 }
 
 /// Calls a function: push it, then `nargs` arguments. They are popped; the rest is as for `opp_eval`.
@@ -140,7 +140,7 @@ pub fn opp_eval(h: u64, source: [u8], name: [u8]) -> i32 {
 pub fn opp_call(h: u64, nargs: u32) -> i32 {
     let ready = on(h, |mut s: State| -> i32 { if s.vm.gc.pins.len() - s.base > nargs.to_u64() { 0 } else { -1 } })
     if ready < 0 { return -1 }
-    provide { std.Unsafe } { provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.SystemProcess, Callback, opp.native.Sys } { provide { Calls, opp.native.X64 } { run(h, nargs.to_i64(), "", "") } } }
+    provide { std.Unsafe } { provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.SystemProcess, Callback, opp.native.Sys } { provide { Calls, opp.native.X64 } { run(h, nargs.to_i64(), "", "") } } }
 }
 
 priv fn word(x: u64) -> opp.Value { opp.Value { bits: x, tag: opp.INT } }
@@ -172,19 +172,19 @@ pub fn opp_limit_memory(h: u64, bytes: u64) -> i32 { on(h, |mut s: State| -> i32
 /// Runs the code that is loaded from now on as Lua 5.1, for programs written for it. There is no way back.
 @export("opp_lua51")
 pub fn opp_lua51(h: u64) -> i32 {
-    provide { std.Unsafe } { provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.SystemProcess, Callback, opp.native.Sys } { provide { Calls, opp.native.X64 } { run(h, -2, "", "") } } }
+    provide { std.Unsafe } { provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.SystemProcess, Callback, opp.native.Sys } { provide { Calls, opp.native.X64 } { run(h, -2, "", "") } } }
 }
 
 /// Runs the code that is loaded from now on as LuaJIT does, with its libraries except `ffi`. There is no way back.
 @export("opp_luajit")
 pub fn opp_luajit(h: u64) -> i32 {
-    provide { std.Unsafe } { provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.SystemProcess, Callback, opp.native.Sys } { provide { Calls, opp.native.X64 } { run(h, -3, "", "") } } }
+    provide { std.Unsafe } { provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.SystemProcess, Callback, opp.native.Sys } { provide { Calls, opp.native.X64 } { run(h, -3, "", "") } } }
 }
 
 /// Runs the code that is loaded from now on as Luau does, with its libraries. There is no way back.
 @export("opp_luau")
 pub fn opp_luau(h: u64) -> i32 {
-    provide { std.Unsafe } { provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.SystemProcess, Callback, opp.native.Sys } { provide { Calls, opp.native.X64 } { run(h, -4, "", "") } } }
+    provide { std.Unsafe } { provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.SystemProcess, Callback, opp.native.Sys } { provide { Calls, opp.native.X64 } { run(h, -4, "", "") } } }
 }
 
 /// The number of values on the stack.

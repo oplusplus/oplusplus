@@ -12,7 +12,7 @@ priv layer TestHost: Host {
 }
 
 test "Blood runs Lua, reads results and errors, and serves functions to it" {
-    provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.SystemProcess, TestHost, Native.Off } {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.SystemProcess, TestHost, Native.Off } {
         let vm = Vm.new()
         let r = vm.eval("return 6 * 7, 'x' .. 1", "=t")?
         assert r.len() == 2 && r[0].as_int() == 42 && vm.to_text(r[1]) == "x1"
@@ -32,5 +32,25 @@ test "Blood runs Lua, reads results and errors, and serves functions to it" {
         luau.use_luau()?
         let v = luau.eval("local n: number = 6 n += 1 return `{n}`, vector.one * n", "=t")?
         assert v.len() == 2 && luau.to_text(v[0]) == "7" && luau.is_vec(v[1]) && luau.vec(v[1]).z == 7.0
+    }
+}
+
+test "O++ is a mode of its own with the rules of Lua 5.5, and stays" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.SystemProcess, Host.None, Native.Off } {
+        let vm = Vm.new()
+        assert !vm.mode.opp && !vm.mode.old
+        vm.use_mode(LUA55)?
+        assert !vm.mode.opp
+        vm.use_mode(OPP)?
+        assert vm.mode.opp && !vm.mode.old && !vm.mode.binary && !vm.mode.luau && !vm.mode.wraps
+        for other in [LUA55, LUA51, LUAJIT, LUAU] { vm.use_mode(other)?; assert vm.mode.opp && !vm.mode.old }
+        let r = vm.eval("return _VERSION, math.maxinteger + 1 == math.mininteger, 10 / 2", "=t")?
+        assert vm.to_text(r[0]) == "Lua 5.5" && r[1].tag == TRUE && vm.to_text(vm.tostring(r[2])?) == "5.0"
+        for other in [LUA51, LUAJIT, LUAU] {
+            let old = Vm.new()
+            old.use_mode(other)?
+            old.use_mode(OPP)?
+            assert old.mode.old && !old.mode.opp
+        }
     }
 }

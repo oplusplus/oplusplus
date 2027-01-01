@@ -96,11 +96,11 @@ static void loop_put(uint64_t *c) { c[0] = opp_b_from(c[1], c[2], c[3]); }
 static void loop_int(uint64_t *c) { c[0] = put_int(c[1], (int64_t)c[2]); }
 static void loop_skip(uint64_t *c) { c[0] = opp_b_skip(c[1], (int64_t)c[2]); }
 static void loop_reset(uint64_t *c) { c[0] = opp_b_reset(c[1]); }
-/* `Strs` and `StrEnt` of lua/strs.blood, with a `Vec` as its address, length and capacity; `Bytes` has one more field. */
+/* `Strs` and `StrEnt` of lua/strs.blood, with a `Vec` as its address, length and capacity; `Bytes` is one of bytes since Blood 0.0.30. */
 typedef struct { uint64_t off; uint32_t len, hash, next; uint8_t mark, live, word; } Ent;
 #define STR_COST 32
 typedef struct { uint64_t *at, len, cap; } Holes;
-typedef struct { Ent *ents; uint64_t nents, most; uint8_t *blob; uint64_t room, d, end; uint32_t *buckets; uint64_t nbuckets, e; uint32_t free; uint64_t count, fresh, limit, dead; Holes *holes; uint64_t nholes, h; uint8_t born; uint64_t *copies, ncopies, o, *dropped, ndropped, r; } Strs;
+typedef struct { Ent *ents; uint64_t nents, most; uint8_t *blob; uint64_t end, room; uint32_t *buckets; uint64_t nbuckets, e; uint32_t free; uint64_t count, fresh, limit, dead; Holes *holes; uint64_t nholes, h; uint8_t born; uint64_t *copies, ncopies, o, *dropped, ndropped, r; } Strs;
 /* The string with the `n` bytes at `d`. As `Strs.intern`, but 0 if a new one needs more memory or a collection, which are for
    the interpreter: compiled loops have addresses in there. `d` may be the free end of the pool already. */
 static uint64_t text_id(Strs *s, const uint8_t *d, uint64_t n) {

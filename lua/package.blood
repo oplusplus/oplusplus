@@ -1,4 +1,6 @@
-/// The interpreter as a library. It holds no `ffi`, so any Blood program can depend on it.
+/// The interpreter as a library. Its only `ffi` is `std.os.Libc`, without which Blood does not turn a number back into an open
+/// file. A program that depends on it says `allow_ffi: true` there.
 Package {
     name: "opp"
+    ffi: Ffi {}
 }

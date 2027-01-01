@@ -157,7 +157,8 @@ pub layer Native.Off: Native {
     fn noise(x: f64, y: f64, z: f64) -> f64 { 0.0 }
 }
 
-pub bundle Sys = { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.Process, Host, Native }
+/// `Libc` is only for `std.os.from_raw`, which opens nothing: files are kept as numbers.
+pub bundle Sys = { std.os.Libc, std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.Process, Host, Native }
 
 /// The arguments of a native call: `n` of them, from stack slot `base`.
 @derive(Copy)

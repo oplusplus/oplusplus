@@ -2,5 +2,5 @@
 Package {
     name: "opp.encode"
     entry: "opp.encode.main"
-    deps: [Dep { name: "opp", source: .Path { path: "../../lua" } }]
+    deps: [Dep { name: "opp", source: .Path { path: "../../lua" }, allow_ffi: true }]
 }

@@ -5,13 +5,20 @@ priv const VERSION: str = "Lua 5.5.1  O++ 0.7.1, compatible with Lua.org, PUC-Ri
 /// What `-v` prints in the other modes.
 priv const VERSION_51: str = "Lua 5.1  O++ 0.7.1, compatible with Lua.org, PUC-Rio"
 priv const VERSION_JIT: str = "LuaJIT 2.1  O++ 0.7.1, compatible with luajit.org"
-priv const USAGE: str = "Available options are:\n  -e stat   execute string 'stat'\n  -i        enter interactive mode after executing 'script'\n  -l mod    require library 'mod' into global 'mod'\n  -l g=mod  require library 'mod' into global 'g'\n  -m size   let scripts use about 'size' megabytes of memory\n  --res size  reserve about 'size' megabytes of addresses, instead of 240\n  --no-res  reserve none\n  -v        show version information\n  -E        ignore environment variables\n  -joff     only interpret\n  --lua51   run programs written for Lua 5.1\n  --luau    run programs written for Luau; for files that end in .luau it is not needed\n  --luajit  run programs written for LuaJIT; then there are also:\n  -b ...    save bytecode, see -b alone\n  -j cmd    on, off, flush, or p=options for a profile\n  -O[opt]   accepted, without effect\n  -W        turn warnings on\n  --        stop handling options\n  -         stop handling options and execute stdin"
+priv const USAGE: str = "Available options are:\n  -e stat   execute string 'stat'\n  -i        enter interactive mode after executing 'script'\n  -l mod    require library 'mod' into global 'mod'\n  -l g=mod  require library 'mod' into global 'g'\n  -m size   let scripts use about 'size' megabytes of memory\n  --res size  reserve about 'size' megabytes of addresses, instead of 240\n  --no-res  reserve none\n  -v        show version information\n  -E        ignore environment variables\n  -joff     only interpret\n  --opp     run programs written for O++; for files that end in .opp it is not needed\n  --lua51   run programs written for Lua 5.1\n  --luau    run programs written for Luau; for files that end in .luau it is not needed\n  --luajit  run programs written for LuaJIT; then there are also:\n  -b ...    save bytecode, see -b alone\n  -j cmd    on, off, flush, or p=options for a profile\n  -O[opt]   accepted, without effect\n  -W        turn warnings on\n  --        stop handling options\n  -         stop handling options and execute stdin"
 
-/// What the arguments ask for; `script` is the script's index, or 0.
-priv struct Options { script: u64, bad: bool, i: bool, v: bool, e: bool, no_env: bool, exec: bool, memory: u64, reserve: u64, mode: opp.Mode }
+/// What the arguments ask for; `script` is the script's index, or 0. `asked` is the last option for a language, and `clash` says
+/// that the one at `script` can't go with it. `jit_at` is the index of the first option that only LuaJIT has, or 0.
+priv struct Options { script: u64, bad: bool, i: bool, v: bool, e: bool, no_env: bool, exec: bool, memory: u64, reserve: u64, mode: opp.Mode, asked: str, clash: bool, jit_at: u64 }
+
+/// Chooses O++, which refuses the options of LuaJIT that its name had let through.
+priv fn choose_opp(mut o: Options) {
+    o.mode = opp.OPP
+    if o.jit_at > 0 { o.script = o.jit_at; o.bad = true }
+}
 
 priv fn read_options(argv: Vec<str>) -> Options {
-    let o = Options { script: 0, bad: false, i: false, v: false, e: false, no_env: false, exec: false, memory: 0, reserve: opp.usual_reserve(), mode: opp.LUA55 }
+    let o = Options { script: 0, bad: false, i: false, v: false, e: false, no_env: false, exec: false, memory: 0, reserve: opp.usual_reserve(), mode: opp.LUA55, asked: "", clash: false, jit_at: 0 }
     // A link with such a name stands in for that program.
     let parts = std.text.split(argv[0], "/")
     o.mode = opp.mode_for(parts[parts.len() - 1])
@@ -20,15 +27,21 @@ priv fn read_options(argv: Vec<str>) -> Options {
         let a = std.bytes.of_str(argv[i])
         o.script = i
         if a.len() == 0 || a[0] != '-' || a.len() == 1 {
-            if std.text.ends_with(argv[i], ".luau") && !o.mode.old { o.mode = opp.LUAU }
+            if std.text.ends_with(argv[i], ".opp") && o.asked == "" { choose_opp(mut o) }
+            else if std.text.ends_with(argv[i], ".luau") && !o.mode.old && !o.mode.opp { o.mode = opp.LUAU }
             return o
         }
         let more = a.len() > 2
         match a[1] {
             '-' => {
-                if argv[i] == "--lua51" { o.mode = opp.LUA51; i += 1; continue }
-                if argv[i] == "--luau" { o.mode = opp.LUAU; i += 1; continue }
-                if argv[i] == "--luajit" { o.mode = opp.LUAJIT; i += 1; continue }
+                if argv[i] == "--opp" || argv[i] == "--lua51" || argv[i] == "--luau" || argv[i] == "--luajit" {
+                    if o.asked != "" && (o.asked == "--opp") != (argv[i] == "--opp") { o.clash = true; o.bad = true; return o }
+                    o.asked = argv[i].clone()
+                    if argv[i] == "--opp" { choose_opp(mut o); if o.bad { return o } }
+                    else { o.mode = if argv[i] == "--lua51" { opp.LUA51 } else if argv[i] == "--luau" { opp.LUAU } else { opp.LUAJIT } }
+                    i += 1
+                    continue
+                }
                 if argv[i] == "--no-res" { o.reserve = 0; i += 1; continue }
                 if argv[i] == "--res" {
                     let size = if i + 1 < argv.len() { std.num.parse_u64(argv[i + 1]) ?? 0 } else { 0 }
@@ -37,7 +50,9 @@ priv fn read_options(argv: Vec<str>) -> Options {
                     i += 2
                     continue
                 }
-                if more { o.bad = true } else { o.script = if i + 1 < argv.len() { i + 1 } else { 0 } }
+                if more { o.bad = true; return o }
+                o.script = if i + 1 < argv.len() { i + 1 } else { 0 }
+                if o.script > 0 && std.text.ends_with(argv[o.script], ".opp") && o.asked == "" { choose_opp(mut o) }
                 return o
             }
             'E' => { o.no_env = true; o.bad = more }
@@ -53,8 +68,8 @@ priv fn read_options(argv: Vec<str>) -> Options {
             }
             // Only the interpreter; also without --luajit, unlike the rest of -j.
             'j' if argv[i] == "-joff" => {}
-            'j' if o.mode.binary => { if !more { i += 1; o.bad = i >= argv.len() } }
-            'O' if o.mode.binary => {}
+            'j' if o.mode.binary => { if o.jit_at == 0 { o.jit_at = i }; if !more { i += 1; o.bad = i >= argv.len() } }
+            'O' if o.mode.binary => { if o.jit_at == 0 { o.jit_at = i } }
             // Everything after it is for that command.
             'b' if o.mode.binary => { o.script = 0; o.exec = true; return o }
             'm' => {
@@ -106,8 +121,8 @@ priv fn run_file(mut vm: opp.Vm, prog: str, path: str, stdin: bool, args: bool, 
             if vm.mode.luau { std.sys.Stdio.write_err_bytes("Error opening ${opp.normal_path(path)}\n") ?? (); return false }
             fail opp.Throw {}
         } }
-        // Such a first line asks for another mode.
-        if args && vm.lib.asks.old && !vm.mode.old {
+        // Such a first line asks for another mode, but not in O++.
+        if args && vm.lib.asks.old && !vm.mode.old && !vm.mode.opp {
             let mode = vm.lib.asks
             vm.use_mode(mode)?
             if env { vm.use_env() }
@@ -292,7 +307,7 @@ priv fn session(mut vm: opp.Vm, argv: Vec<str>, o: Options) -> bool needs { opp.
 }
 
 pub fn main() -> u8 needs { std.sys.Host } {
-    provide { std.Unsafe } { provide { opp.native.Sys } { provide { opp.native.X64, opp.Host.None } {
+    provide { std.Unsafe } { provide { opp.native.Sys } { provide { std.os.Libc, opp.native.X64, opp.Host.None } {
         if opp.native.Sys.cpu() == 0 { std.sys.Stdio.eprintln("opp: this processor is too old, it needs SSE4.2 and POPCNT"); return 1 }
         let name = std.os.argv0_bytes() ?? std.bytes.Bytes.new()
         let argv: Vec<str> = [(move name).into_str_lossy()]
@@ -302,7 +317,7 @@ pub fn main() -> u8 needs { std.sys.Host } {
         if o.bad {
             let a = argv[o.script]
             let need = std.text.starts_with(a, "-e") || std.text.starts_with(a, "-l") || a == "-m" || a == "--res"
-            std.sys.Stdio.eprintln(if need { "$prog: '$a' needs argument" } else { "$prog: unrecognized option '$a'" })
+            std.sys.Stdio.eprintln(if o.clash { "$prog: '$a' cannot be combined with '${o.asked}'" } else if need { "$prog: '$a' needs argument" } else { "$prog: unrecognized option '$a'" })
             std.sys.Stdio.eprintln("usage: $prog [options] [script [args]]\n$USAGE")
             return 1
         }

@@ -919,5 +919,5 @@ Their comparison was interrupted. Verify artifact availability first.
 - LuaJIT reference: `references/luajit`, revision
   `b82d612fe6d4d9901e63cb9fb9d7ddd201b03180`. See `src/lj_opt_mem.c`,
   `lj_opt_narrow.c`, `lj_record.c`, `lj_trace.c`, and `vm_x64.dasc`.
-- Use `~/.blood/toolchains/v0.0.28/blood`, which `workspace.blood` pins.
+- Use `~/.blood/toolchains/v0.0.30/blood`, which `workspace.blood` pins.
   PGO builds used `localhost/opp-release` with Clang 22 and `bench/pgo.sh`.

@@ -28,9 +28,23 @@ Only in O++:
 | `-m size` | lets scripts use about `size` megabytes of memory |
 | `--res size` | reserves about `size` megabytes of addresses, instead of 240 |
 | `--no-res` | reserves none at the start |
+| `--opp` | runs [O++ programs](#o-programs), as files that end in `.opp` do without it. Newer than 0.7.1 |
 | `--lua51` | runs [programs written for Lua 5.1](/docs/guides/lua-51/) |
 | `--luajit` | runs [programs written for LuaJIT](/docs/guides/lua-51/#what-luajit-mode-adds) |
 | `--luau` | runs [programs written in Luau](/docs/guides/luau/), as files that end in `.luau` do without it |
+
+## O++ programs
+
+Files that end in `.opp` are written in O++, which so far has exactly the syntax and the library of Lua 5.5. To turn a Lua 5.5 script into one, rename it:
+
+```sh
+mv main.lua main.opp
+opp main.opp
+```
+
+- **Without another name:** `opp --opp main.lua`. This also works with `-e` and `-`.
+- **What counts:** first an option such as `--lua51`, then the script's ending, then the name that `opp` was started by and the script's first line. `--opp` can't be combined with an option for another language, and O++ has none of LuaJIT's options but `-joff`.
+- **Modules:** `require` looks for `.lua` files, as always. `package.path = "./?.opp;" .. package.path` at the start of the script adds `.opp` files.
 
 ## LuaJIT's options
 
