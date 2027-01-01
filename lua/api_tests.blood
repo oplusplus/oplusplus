@@ -12,7 +12,7 @@ priv layer TestHost: Host {
 }
 
 test "Blood runs Lua, reads results and errors, and serves functions to it" {
-    provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.SystemProcess, TestHost, Native.Off } {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.SystemProcess, TestHost, Native.Off } {
         let vm = Vm.new()
         let r = vm.eval("return 6 * 7, 'x' .. 1", "=t")?
         assert r.len() == 2 && r[0].as_int() == 42 && vm.to_text(r[1]) == "x1"

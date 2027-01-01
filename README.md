@@ -43,7 +43,7 @@ The other downloads are archives to unpack: `opp-0.7.1-…`. Windows, Mac and AR
 
 ## Build
 
-Needs `blood` 0.0.28 and `clang`. `Containerfile` has everything but `blood` itself.
+Needs `blood` 0.0.30 and `clang`. `Containerfile` has everything but `blood` itself.
 
 ```sh
 blood build cli --export-rt -o out/opp     # CLI with the options of lua, and -m to limit memory

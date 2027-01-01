@@ -292,7 +292,7 @@ priv fn session(mut vm: opp.Vm, argv: Vec<str>, o: Options) -> bool needs { opp.
 }
 
 pub fn main() -> u8 needs { std.sys.Host } {
-    provide { std.Unsafe } { provide { opp.native.Sys } { provide { opp.native.X64, opp.Host.None } {
+    provide { std.Unsafe } { provide { opp.native.Sys } { provide { std.os.Libc, opp.native.X64, opp.Host.None } {
         if opp.native.Sys.cpu() == 0 { std.sys.Stdio.eprintln("opp: this processor is too old, it needs SSE4.2 and POPCNT"); return 1 }
         let name = std.os.argv0_bytes() ?? std.bytes.Bytes.new()
         let argv: Vec<str> = [(move name).into_str_lossy()]

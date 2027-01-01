@@ -1,8 +1,8 @@
-/// Runs the machine code that `opp` makes, so that `opp` itself needs no FFI. Only the program at the root may allow
+/// Runs the machine code that `opp` makes, so that `opp` itself needs no FFI for that. Only the program at the root may allow
 /// that: its `package.blood` needs `ffi: Ffi { symbols: ["@indirect"] }` and `allow_ffi: true` on this dependency, for its C code, and its `main` says
 /// `provide { std.Unsafe } { provide { opp.native.Sys } { provide { opp.native.X64 } { … } } }`.
 Package {
     name: "opp.native"
-    deps: [Dep { name: "opp", source: .Path { path: "../lua" } }]
+    deps: [Dep { name: "opp", source: .Path { path: "../lua" }, allow_ffi: true }]
     ffi: Ffi { symbols: ["opp_s_*", "opp_c_*", "opp_f_*", "opp_b_*", "@indirect"], common: Link { c_sources: ["sys.c", "capi.c", "lua/lauxlib.c"], c_flags: ["-std=gnu11", "-Wall"] } }
 }

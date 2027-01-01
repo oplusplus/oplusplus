@@ -65,7 +65,7 @@ ARM64 is new. All tests pass on GitHub's machines, but nobody has tried it on an
 
 ## Build from source
 
-You need [Blood](https://blood-lang.org/) 0.0.28 and `clang`.
+You need [Blood](https://blood-lang.org/) 0.0.30 and `clang`.
 
 ```sh
 git clone https://github.com/oplusplus/oplusplus.git

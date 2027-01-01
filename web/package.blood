@@ -1,7 +1,7 @@
 /// O++ for a web page: a WebAssembly module, interpreter only. The page gives it the functions of `Page`.
 Package {
     name: "opp.web"
-    deps: [Dep { name: "opp", source: .Path { path: "../lua" } }]
+    deps: [Dep { name: "opp", source: .Path { path: "../lua" }, allow_ffi: true }]
     ffi: Ffi {
         symbols: ["opp_run", "opp_math", "page_write", "page_wall_ms", "page_clock_us", "page_zone", "page_exit", "page_add", "opp_w_*", "opp_c_*", "opp_f_*", "opp_b_*"]
         common: Link { ld_flags: ["--allow-undefined"], c_sources: ["web.c"], c_flags: ["-std=gnu11", "-Wall", "-O2"] }

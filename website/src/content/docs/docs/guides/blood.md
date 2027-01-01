@@ -6,6 +6,8 @@ sidebar: { order: 1 }
 
 Depend on the `lua/` folder of the [repository](https://github.com/oplusplus/oplusplus), which is package `opp`.
 
+With Blood 0.0.30, say `allow_ffi: true` on that dependency, and also provide `std.os.Libc`. O++ uses it only for the files that `io` opens. Programs written for O++ 0.7.1 and older have to add both.
+
 ```blood
 let vm = opp.Vm.new()
 let r = vm.eval("return 6 * 7", "=example")?   // r[0].as_int() == 42

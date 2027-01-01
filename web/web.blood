@@ -124,7 +124,7 @@ pub fn opp_math(f: u32, x: f64, y: f64) -> f64 { if f.to_u64() == opp.LM_MOD { o
 /// chunk's name, or "=playground" if empty, and then the arguments, with a zero before each.
 @export("opp_run")
 pub fn opp_run(source: [u8], how: u32, name: [u8]) -> i32 {
-    provide { Page, C } { provide { PageStdio, PageClock, PageProcess, std.sys.MemFs(), std.sys.Env.Empty, opp.Host.None, opp.Native.Off } { provide { Web } {
+    provide { Page, C } { provide { std.os.Libc, PageStdio, PageClock, PageProcess, std.sys.MemFs(), std.sys.Env.Empty, opp.Host.None, opp.Native.Off } { provide { Web } {
         let vm = opp.Vm.new()
         let _ = try { std.sys.Fs.create_dir("/tmp")?; true } catch { std.sys.IoError { .. } => false }
         // Before the page itself runs out.
