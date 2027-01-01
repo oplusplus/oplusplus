@@ -1,0 +1,19 @@
+-- Each example prints what the same program in Lua does.
+local function output(path)
+  local lines = {}
+  local env = setmetatable({ print = |...list| -> do
+    for i = 1, list.n do list[i] = tostring(list[i]) end
+    lines[#lines + 1] = table.concat(list, "\t")
+  end }, { __index = _G })
+  assert(loadfile(path, "t", env))()
+  return lines
+end
+
+local here = arg[0]:match("^(.*)[/\\]") ?? "."
+for _, name in ipairs({ "config", "events", "labels", "orders" }) do
+  test(name, || -> do
+    local got = output(here .. "/" .. name .. ".opp")
+    assert(#got > 0)
+    test.equal(got, output(here .. "/" .. name .. ".lua"))
+  end)
+end

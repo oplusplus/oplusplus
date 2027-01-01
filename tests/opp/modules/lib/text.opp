@@ -1,0 +1,1 @@
+return { list = |l| -> table.concat(table.map(l, tostring), "+") }

@@ -89,6 +89,8 @@ pub struct Var {
     pub taken: bool
     /// Declared with LuaJIT's `const`.
     pub named_const: bool
+    /// Its `NOTE_LOCAL`, or 0.
+    pub note: u32
 }
 
 @derive(Copy)
@@ -195,6 +197,13 @@ pub struct Comp {
     /// whose end was not indented as its start; the exported names. See `luau.blood`.
     pub place: Place
     pub mark: Place
+    /// For `Vm.look`: what the source has, four numbers for each token and name; the last name that was read, the end of the
+    /// token before the current one, and the last note about a name that is used.
+    pub noting: bool
+    pub notes: Vec<u32>
+    pub spot: Place
+    pub before: u64
+    pub last_use: u64
     pub braces: Vec<bool>
     /// Parentheses and `do` blocks that are open, in Luau: they need no call each, as browsers have a small stack.
     pub opens: Vec<Open>

@@ -81,13 +81,13 @@ priv fn State.table(s: State, i: i32) -> Option<u64> { let v = s.get(i); if v.ta
 /// Runs `f` on the state behind `h`; -1 if there is none.
 priv fn on(h: u64, f: |mut State| -> i32) -> i32 { std.hot.try_with_box_mut<State, i32>(h, f) ?? -1 }
 
-/// Calls the function that lies below `nargs` values, or with -1 compiles and runs `source`, or with -2, -3 or -4 turns
-/// Lua 5.1, LuaJIT or Luau mode on. Pushes
+/// Calls the function that lies below `nargs` values, or with -1 compiles and runs `source`, or with -2 to -5 turns
+/// Lua 5.1, LuaJIT, Luau or O++ mode on. Pushes
 /// the results, or on failure the error. Returns the number of results, or -1.
 priv fn run(h: u64, nargs: i64, source: [u8], name: [u8]) -> i32 needs { opp.Sys } {
     let .Some(st) = std.hot.try_box_take<State>(h) else { return -1 }
     let n: i32 = -1
-    let done = try { Option.Some(if nargs <= -2 { st.vm.use_mode(if nargs == -2 { opp.LUA51 } else if nargs == -3 { opp.LUAJIT } else { opp.LUAU })?; [] } else if nargs < 0 { st.vm.eval(source, std.text.from_utf8_lossy(name))? } else { st.call(nargs.to_u64())? }) } catch { opp.Throw { .. } => .None }
+    let done = try { Option.Some(if nargs <= -2 { st.vm.use_mode(if nargs == -2 { opp.LUA51 } else if nargs == -3 { opp.LUAJIT } else if nargs == -4 { opp.LUAU } else { opp.OPP })?; [] } else if nargs < 0 { st.vm.eval(source, std.text.from_utf8_lossy(name))? } else { st.call(nargs.to_u64())? }) } catch { opp.Throw { .. } => .None }
     if done is .Some(vals) {
         for v in vals { st.push(v) }
         n = vals.len().to_i32()
@@ -185,6 +185,12 @@ pub fn opp_luajit(h: u64) -> i32 {
 @export("opp_luau")
 pub fn opp_luau(h: u64) -> i32 {
     provide { std.Unsafe } { provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.SystemProcess, Callback, opp.native.Sys } { provide { Calls, opp.native.X64 } { run(h, -4, "", "") } } }
+}
+
+/// Runs the code that is loaded from now on as O++, which is Lua 5.5 and more. There is no way back.
+@export("opp_opp")
+pub fn opp_opp(h: u64) -> i32 {
+    provide { std.Unsafe } { provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.SystemProcess, Callback, opp.native.Sys } { provide { Calls, opp.native.X64 } { run(h, -5, "", "") } } }
 }
 
 /// The number of values on the stack.

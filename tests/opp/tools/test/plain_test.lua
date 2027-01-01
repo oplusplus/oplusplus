@@ -1,0 +1,6 @@
+test("Lua 5.5, and a state of its own", function()
+  test.equal(global_of_this_file, nil)
+  test.equal(table.map, nil)
+  test.equal(load("x += 1"), nil)
+  test.equal(arg[0]:match("[^/]*$"), "plain_test.lua")
+end)

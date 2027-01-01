@@ -20,10 +20,12 @@ pub struct Lib {
     pub asks: Mode
     /// Buffers that nothing has any more, for `c_tidy`.
     pub old_bufs: Vec<u64>
+    /// The folder of the program, where O++ looks for modules in the end.
+    pub home: str
 }
 
 pub fn Lib.new() -> Lib {
-    Lib { moved: (0, 0), warn_on: false, warn_more: false, files: [], free_files: [], file_meta: 0, input: VNIL, output: VNIL, started: 0, asks: LUA55, old_bufs: [] }
+    Lib { moved: (0, 0), warn_on: false, warn_more: false, files: [], free_files: [], file_meta: 0, input: VNIL, output: VNIL, started: 0, asks: LUA55, old_bufs: [], home: "." }
 }
 
 @inline(always)
@@ -303,6 +305,8 @@ pub const N_TRACE: u32 = 152
 pub const N_C_FILE: u32 = 153
 pub const N_C_ROOT: u32 = 154
 pub const N_PROXY: u32 = 155
+/// The last of O++'s searchers for `require`.
+pub const N_HOME: u32 = 235
 /// The `bit` library's 12 functions start here.
 pub const N_BIT: u32 = 156
 /// The 19 native functions of `string.buffer`.
@@ -390,6 +394,7 @@ pub fn Vm.native(mut vm: Vm, id: u32, a: Args) -> u64 needs { Sys } fails { Thro
         N_C_ROOT => vm.p_c_file(a, true)?,
         N_TRACE => vm.trace_error(a)?,
         N_PROXY => vm.b_newproxy(a)?,
+        N_HOME => vm.p_home_file(a)?,
         _ => {
             if id >= 49 && id <= 73 { return vm.math(id - 49, a)? }
             if id >= 79 && id <= 89 { return vm.os(id - 79, a)? }

@@ -1,0 +1,120 @@
+# O++
+
+> O++ is a fast Lua: an interpreter and compiler for Lua 5.5, Lua 5.1, LuaJIT and Luau programs, and a language of its own. Files that end in `.opp` are written in the O++ language: Lua 5.5 with some additions. Every valid Lua 5.5 program means the same in O++.
+
+This file has what you need to write O++. For all else, the [Lua 5.5 manual](https://www.lua.org/manual/5.5/) holds.
+
+- [The language](https://oplusplus.org/docs/guides/opp/)
+- [Library](https://oplusplus.org/docs/guides/library/)
+- [Checker, tests and formatter](https://oplusplus.org/docs/guides/tools/)
+- [Moving from Lua](https://oplusplus.org/docs/guides/from-lua/)
+- [Command line](https://oplusplus.org/docs/command-line/)
+
+## Commands
+
+- `opp main.opp` runs a program, `opp --opp main.lua` one with another ending.
+- `opp --check --json .` finds mistakes without running anything. Run it after each change.
+- `opp --test --json` runs the tests in `*_test.opp` files.
+- `opp --fmt .` sets the spacing.
+
+## What O++ adds to Lua 5.5
+
+```lua
+local user = { name = "  Ann ", tags = { "a", "b" } }
+-- ?? is the right side only if the left one is nil; false stays false. It binds as `or`.
+print(user.age ?? "unknown", false ?? 1)
+-- ?. gives nil if what is before it is nil. Also t?.[key], f?.(x), t?.:method(x).
+print(user.address?.city, user.tags?.[1])
+-- Short functions. Several parameters are between bars, statements between do and end.
+local add = |a, b| -> a + b
+local greet = name -> do
+  return "hi " .. name:trim()
+end
+print(add(1, 2), greet(user.name))
+-- += -= *= /= //= %= ^= ..= are statements.
+local count = 0
+count += 1
+-- continue goes on with the next round. It is the last statement of its block.
+for i = 1, 3 do
+  if i == 2 then continue end
+  count += i
+end
+print(count)
+-- Default values are for arguments that are nil or left out. They run at each call.
+local function area(w, h = w) return w * h end
+print(area(3), area(3, 4))
+```
+
+```text
+unknown	false
+nil	a
+3	hi Ann
+5
+9	12
+```
+
+`require("lib.shapes")` also finds `lib/shapes.lua`, `lib/shapes/init.lua`, `lib/shapes.opp` and `lib/shapes/init.opp` in the program's folder, in this order, after all places where Lua looks.
+
+## What O++ does not have
+
+- No classes, types, text templates (`` `Hi {name}` ``), `try`, `switch`, `import` or `a ? b : c`. Use metatables, `..` or `string.format`, `pcall`, `if`, `require`, and `a and b or c`.
+- No `&=`, `|=`, `<<=`, `>>=` or `++`. `~=` compares.
+- Unlike Luau: no type annotations, no `if` as a value, no loops over a table without `pairs` or `ipairs`, no `bit32`, `buffer` or `task`. `x // y`, `&`, `|`, `<<` and integers are as in Lua 5.5.
+- Unlike JavaScript: lists start at 1, `0` and `""` are true, `..` joins strings, and only nil and false are false.
+
+## Checker
+
+Each line is `file:line:column: severity: text [code]`. The exit code is 1 for an error, or with `--strict` for anything. The codes:
+
+- `syntax` (error): the file can't be compiled
+- `unknown-global`: a global that nothing in the checked files sets
+- `new-global`: a function sets a global; often a `local` is missing
+- `unused-local`: a local variable that is never read. Names that begin with `_` are fine
+- `no-module`: `require` with a constant name that is not found
+- `module-cycle`: modules that need each other while they load
+
+`-- check: ignore code` is for its own line, and `-- check: globals a, b` names globals that come from elsewhere.
+
+## Tests
+
+```lua
+-- shapes_test.opp
+local shapes = require("shapes")
+test("area of a square", || -> do
+  test.equal(shapes.area(2), 4)          -- also compares tables by what is in them
+  test.fails(|| -> shapes.area("x"), "number expected")
+end)
+```
+
+## Library
+
+### O++'s own
+
+- `table.map(t, f, ...)` -> a table: the same keys with `f(value, key, ...)` as values. Where that is nil, the key is missing
+- `table.filter(list, f, ...)` -> a list: the values for which `f(value, index, ...)` is true
+- `table.reduce(list, f [, init])` -> a value: `f(result, value, index)` from value to value. Without `init` the first value is the start, and an empty list is an error
+- `table.find(list, value [, from])` -> a whole number or nil: the index of the first equal value
+- `table.keys(t)` -> a list: the keys, in no particular order
+- `table.values(t)` -> a list: the values, in no particular order
+- `table.merge(a, b, ...)` -> a table: one table with the keys of all. Later ones win
+- `string.split(s [, sep [, limit]])` -> a list: the parts between `sep`, which is plain text and `","` if left out. At most `limit` parts; the last one has the rest. With `""`, a list of bytes
+- `string.trim(s [, chars])` -> a string: `s` without the spaces, tabs and line ends at its ends, or without the characters in `chars`
+- `string.starts_with(s, prefix)` -> true or false: whether `s` begins with this plain text
+- `string.ends_with(s, suffix)` -> true or false: whether `s` ends with this plain text
+- `math.clamp(x, min, max)` -> a number: `x`, or the limit that it is beyond
+- `math.round(x)` -> a number: the nearest whole number. From the middle it goes away from 0. Too large ones stay floats
+- `math.sign(x)` -> 1, -1 or 0: the sign of a number
+- `math.lerp(a, b, t)` -> a number: the value between `a` (`t` = 0) and `b` (`t` = 1). Beyond those, it goes on in the same direction
+
+### Lua 5.5's own
+
+- Basic functions: `_G`, `_VERSION`, `assert(v [, message])`, `collectgarbage([option [, ...]])`, `dofile([path])`, `error(message [, level])`, `getmetatable(v)`, `ipairs(t)`, `load(chunk [, name [, mode [, env]]])`, `loadfile([path [, mode [, env]]])`, `next(t [, key])`, `pairs(t)`, `pcall(f, ...)`, `print(...)`, `rawequal(a, b)`, `rawget(t, key)`, `rawlen(v)`, `rawset(t, key, value)`, `require(name)`, `select(n, ...)`, `setmetatable(t, mt)`, `tonumber(v [, base])`, `tostring(v)`, `type(v)`, `warn(message, ...)`, `xpcall(f, handler, ...)`
+- Strings: `string.byte(s [, i [, j]])`, `string.char(...)`, `string.dump(f [, strip])`, `string.find(s, pattern [, from [, plain]])`, `string.format(format, ...)`, `string.gmatch(s, pattern [, from])`, `string.gsub(s, pattern, new [, n])`, `string.len(s)`, `string.lower(s)`, `string.match(s, pattern [, from])`, `string.pack(format, ...)`, `string.packsize(format)`, `string.rep(s, n [, sep])`, `string.reverse(s)`, `string.sub(s, i [, j])`, `string.unpack(format, s [, from])`, `string.upper(s)`
+- Tables: `table.concat(list [, sep [, i [, j]]])`, `table.create(n [, fields])`, `table.insert(list, [at,] value)`, `table.move(a, from, to, at [, b])`, `table.pack(...)`, `table.remove(list [, at])`, `table.sort(list [, less])`, `table.unpack(list [, i [, j]])`
+- Numbers: `math.abs(x)`, `math.acos(x)`, `math.asin(x)`, `math.atan(y [, x])`, `math.ceil(x)`, `math.cos(x)`, `math.deg(x)`, `math.exp(x)`, `math.floor(x)`, `math.fmod(a, b)`, `math.frexp(x)`, `math.huge`, `math.ldexp(m, e)`, `math.log(x [, base])`, `math.max(x, ...)`, `math.maxinteger`, `math.min(x, ...)`, `math.mininteger`, `math.modf(x)`, `math.pi`, `math.rad(x)`, `math.random([m [, n]])`, `math.randomseed([x [, y]])`, `math.sin(x)`, `math.sqrt(x)`, `math.tan(x)`, `math.tointeger(x)`, `math.type(x)`, `math.ult(a, b)`
+- Input and output: `io.close([file])`, `io.flush()`, `io.input([file])`, `io.lines([path, ...])`, `io.open(path [, mode])`, `io.output([file])`, `io.popen(command [, mode])`, `io.read(...)`, `io.stderr`, `io.stdin`, `io.stdout`, `io.tmpfile()`, `io.type(v)`, `io.write(...)`, `file:close()`, `file:flush()`, `file:lines(...)`, `file:read(...)`, `file:seek([from [, offset]])`, `file:setvbuf(mode [, size])`, `file:write(...)`
+- System: `os.clock()`, `os.date([format [, time]])`, `os.difftime(a, b)`, `os.execute([command])`, `os.exit([code [, close]])`, `os.getenv(name)`, `os.remove(path)`, `os.rename(old, new)`, `os.setlocale([locale [, category]])`, `os.time([t])`, `os.tmpname()`
+- UTF-8: `utf8.char(...)`, `utf8.charpattern`, `utf8.codepoint(s [, i [, j [, lax]]])`, `utf8.codes(s [, lax])`, `utf8.len(s [, i [, j [, lax]]])`, `utf8.offset(s, n [, i])`
+- Coroutines: `coroutine.close([co])`, `coroutine.create(f)`, `coroutine.isyieldable([co])`, `coroutine.resume(co, ...)`, `coroutine.running()`, `coroutine.status(co)`, `coroutine.wrap(f)`, `coroutine.yield(...)`
+- Modules: `package.config`, `package.cpath`, `package.loaded`, `package.loadlib(path, name)`, `package.path`, `package.preload`, `package.searchers`, `package.searchpath(name, path [, sep [, rep]])`
+- Debugging: `debug.debug()`, `debug.gethook([co])`, `debug.getinfo([co,] f [, what])`, `debug.getlocal([co,] level, n)`, `debug.getmetatable(v)`, `debug.getregistry()`, `debug.getupvalue(f, n)`, `debug.getuservalue(u [, n])`, `debug.sethook([co,] hook, mask [, count])`, `debug.setlocal([co,] level, n, value)`, `debug.setmetatable(v, mt)`, `debug.setupvalue(f, n, value)`, `debug.setuservalue(u, value [, n])`, `debug.traceback([co,] [message [, level]])`, `debug.upvalueid(f, n)`, `debug.upvaluejoin(f1, n1, f2, n2)`

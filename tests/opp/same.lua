@@ -47,7 +47,8 @@ print(load(string.dump(function() return 7 // 2 end), "b", "b")())
 -- Modules: once each, with two results the first time.
 package.path = "./?.lua"
 print(select("#", require("module")), select(2, require("module")), require("module") == require("module"), package.loaded.module.loads())
-print(pcall(require, "only"))
+-- The message goes on with the files, and O++ tries more.
+print(select(2, pcall(require, "none")):match("[^\n]*"))
 package.path = "./?.opp;" .. package.path
 print(select(2, require("only")), require("only").name, dofile("module.lua").loads(), assert(loadfile("only.opp"))("x").name)
 -- Long enough to be compiled.

@@ -1,0 +1,862 @@
+/// `opp --check`, `--fmt` and `--test`. They are programs in O++, `TOOLS` and `TESTS`. The first one runs in a state of its own and
+/// asks for what only the interpreter can do; see `ask` there.
+namespace opp.cli
+
+/// A tool that was asked for with the options in `argv`; gives the exit code.
+priv fn tool(argv: Vec<str>) -> u8 needs { opp.Sys, opp.native.Sys } {
+    let vm = opp.Vm.new()
+    let code: i64 = 2
+    let ok = try {
+        vm.use_opp()?
+        let env = true
+        let args = vm.new_table()
+        for i in 1..argv.len() {
+            if argv[i] == "-E" { env = false }
+            let s = vm.str(argv[i])
+            vm.t.fresh += vm.t.v[args.bits].set_int(i.to_i64(), s)
+        }
+        // For the modules that --check looks for.
+        if env { vm.use_env() }
+        let text = std.bytes.Bytes.new()
+        text.push_str(TOOLS)
+        let f = vm.load(move text, "=[tools]", true, false, true)?
+        let step = vm.call(f, [args])?[0]
+        let _ = vm.pin(step)
+        let r = call(mut vm, step, [])?
+        while vm.to_text(r[0]) != "exit" {
+            let what = vm.to_text(r[0])
+            let reply = if what == "look" { look(mut vm, r) } else if what == "list" { list(mut vm, vm.to_text(r[1])) } else { run_tests(mut vm, r) }
+            r = call(mut vm, step, reply)?
+        }
+        code = r[1].as_int()
+        true
+    } catch { opp.Throw { .. } => false }
+    if !ok { let _ = report(mut vm, "opp") }
+    vm.flush_all()
+    vm.close()
+    code.to_u8()
+}
+
+/// The source `r[1]`, in O++ if `r[2]`: why it is refused, or nil, and the notes of `Vm.look` in a list.
+priv fn look(mut vm: opp.Vm, r: Vec<opp.Value>) -> Vec<opp.Value> needs { opp.Sys } {
+    let src = std.bytes.Bytes.new()
+    src.push_bytes(vm.bytes(r[1]))
+    let msg = std.bytes.Bytes.new()
+    let notes: Vec<u32> = []
+    let ok = vm.look(mut src, "=?", if r[2].falsy() { opp.LUA55 } else { opp.OPP }, mut msg, mut notes)
+    let why = if ok { opp.VNIL } else { vm.str(msg) }
+    let h = vm.pin(why)
+    let list = vm.new_table()
+    for i in 0..notes.len() { vm.t.fresh += vm.t.v[list.bits].set_int(i.to_i64() + 1, opp.Value.int(notes[i].to_i64())) }
+    vm.unpin(h)
+    [why, list]
+}
+
+/// The names in a folder, with a slash after those of folders; or nil.
+priv fn list(mut vm: opp.Vm, dir: str) -> Vec<opp.Value> needs { opp.Sys } {
+    let entries = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => return [opp.VNIL] }
+    let t = vm.new_table()
+    let h = vm.pin(t)
+    let n: i64 = 0
+    for e in entries {
+        n += 1
+        let name = vm.str(if e.kind is .Dir { "${e.name}/" } else { e.name })
+        vm.t.fresh += vm.t.v[t.bits].set_int(n, name)
+    }
+    vm.unpin(h)
+    [t]
+}
+
+/// Runs the tests in file `r[1]` with the options `r[2]`, in a new state: the results as `TESTS` packs them, what went wrong outside of
+/// them, and whether Ctrl-C was pressed.
+priv fn run_tests(mut vm: opp.Vm, r: Vec<opp.Value>) -> Vec<opp.Value> needs { opp.Sys, opp.native.Sys } {
+    let path = vm.to_text(r[1])
+    let options = r[2].bits
+    let time = vm.field(options, "time")
+    let seconds = if time.tag == opp.INT { time.as_int().to_f64() } else { time.as_float() }
+    let only = vm.field(options, "only")
+    let own = opp.Vm.new()
+    own.limit_memory(vm.field(options, "memory").as_int().to_u64() << 20)
+    own.jit.off = !vm.field(options, "joff").falsy()
+    own.lib.home = folder(path)
+    let done = opp.VNIL
+    let why = ""
+    let ok = try {
+        if !vm.field(options, "opp").falsy() || std.text.ends_with(path, ".opp") { own.use_opp()? }
+        if vm.field(options, "no_env").falsy() { own.use_env() }
+        let arg = own.new_table()
+        own.set_global("arg", arg)
+        let name = own.str(path)
+        own.t.fresh += own.t.v[arg.bits].set_int(0, name)
+        let src = own.read_chunk(path, false)?
+        // In O++ whatever the file is.
+        let text = std.bytes.Bytes.new()
+        text.push_str(TESTS)
+        let mode = own.mode
+        own.mode = opp.OPP
+        let t = own.load(move text, "=[test]", true, false, true)?
+        own.mode = mode
+        let wanted = if only.tag == opp.STR { let s = own.str(vm.bytes(only)); s } else { opp.VNIL }
+        done = own.call(t, [wanted, opp.Value.bool(!vm.field(options, "json").falsy()), name])?[0]
+        let _ = own.pin(done)
+        let f = own.load(move src, "@$path", true, true, true)?
+        let _ = opp.native.Sys.deadline(mut own.jc, opp.JC_STOP.to_u32(), opp.JC_LIMITS.to_u32(), (seconds * 1000.0).to_u32())
+        let _ = call(mut own, f, [])?
+        true
+    } catch { opp.Throw { .. } => false }
+    let late = opp.native.Sys.deadline(mut own.jc, opp.JC_STOP.to_u32(), opp.JC_LIMITS.to_u32(), 0) != 0
+    own.jc[opp.JC_STOP] = 0
+    let stopped = false
+    if !ok {
+        why = if own.err.tag == opp.STR { own.to_text(own.err) } else { "an error that is no text" }
+        if std.text.starts_with(why, "interrupted!") { if late { why = "stopped, as it took longer than ${vm.to_text(vm.show(time) catch { opp.Throw { .. } => time })} seconds" } else { stopped = true } }
+    } else if late { ok = false; why = "it took too long" }
+    let packed = std.bytes.Bytes.new()
+    if !done.is_nil() {
+        own.limit_memory(0)
+        let _ = try { let v = own.call(done, [])?; packed.push_bytes(own.bytes(v[0])); true } catch { opp.Throw { .. } => false }
+    }
+    own.flush_all()
+    own.close()
+    let first = vm.str(packed)
+    let h = vm.pin(first)
+    let second = if ok { opp.VNIL } else { vm.str(why) }
+    vm.unpin(h)
+    [first, second, opp.Value.bool(stopped)]
+}
+
+priv const TOOLS: str = r##"local args = ...
+local windows = package.config:sub(1, 1) == "\\"
+-- What the interpreter does for this program, which waits meanwhile.
+local function ask(...) return coroutine.yield(...) end
+
+local function folder(path)
+  local dir = path:match(windows and "^(.*)[/\\]" or "^(.*)/")
+  return dir == "" and "/" or dir ?? "."
+end
+local function join(dir, name)
+  return dir == "." and name or dir:ends_with("/") and dir .. name or dir .. "/" .. name
+end
+local function complain(text) io.stderr:write("opp: ", text, "\n") end
+local function usage(text)
+  complain(text)
+  io.stderr:write([[
+usage: opp --check [--json] [--strict] [--globals a,b] [--opp] [file or folder]...
+       opp --test [--json] [--only name] [--time seconds] [-m megabytes] [-joff] [-E] [--opp] [file or folder]...
+       opp --fmt [--check] file or folder...
+]])
+  return 2
+end
+
+-- Files and folders.
+
+local function read(path)
+  local file, why = io.open(path, "rb")
+  if not file then return nil, why end
+  local text, why = file:read("a")
+  file:close()
+  if not text then return nil, path .. ": " .. why end
+  return text
+end
+
+-- All files in `dir` and its folders that `wanted` takes, in order. Links to folders could lead round in circles.
+local function walk(dir, wanted, out)
+  local names = ask("list", dir)
+  if not names then return out end
+  table.sort(names)
+  for _, name in ipairs(names) do
+    if name:starts_with(".") then continue end
+    if name:ends_with("/") then walk(join(dir, name:sub(1, -2)), wanted, out)
+    elseif wanted(name) then out[#out + 1] = join(dir, name) end
+  end
+  return out
+end
+
+-- The files for the paths that were given, each once, and the folder that modules are looked for in; or nil and what is wrong.
+local function collect(paths, wanted)
+  local files, seen = {}, {}
+  local function add(path, home)
+    if seen[path] then return end
+    seen[path] = true
+    files[#files + 1] = { path = path, home = home }
+  end
+  for _, given in ipairs(paths) do
+    local path = #given > 1 and given:gsub(windows and "[/\\]+$" or "/+$", "") or given
+    if path == "" then path = "/" end
+    if ask("list", path) then
+      for _, name in ipairs(walk(path, wanted, {})) do add(name, path) end
+    else
+      local file, why = io.open(path, "rb")
+      if not file then return nil, why end
+      file:close()
+      add(path, folder(path))
+    end
+  end
+  return files
+end
+
+-- Source text.
+
+-- A byte order mark and a first line with `#`, which are not Lua, and the rest.
+local function cut(text)
+  local at = text:starts_with("\xef\xbb\xbf") and 4 or 1
+  if text:sub(at, at) == "#" then at = text:find("\n", at, true) ?? #text + 1 end
+  return text:sub(1, at - 1), text:sub(at)
+end
+
+local READ, WRITE, GLOBAL_READ, GLOBAL_WRITE, LOCAL, GLOBAL, REFUSED = 1000, 1001, 1002, 1003, 1004, 1005, 1006
+local EOS, NAME, STRING = 288, 291, 292
+local words = {
+  ["and"] = 256, ["do"] = 258, ["else"] = 259, ["elseif"] = 260, ["end"] = 261, ["for"] = 263, ["function"] = 264, ["if"] = 266, ["in"] = 267,
+  ["not"] = 270, ["or"] = 271, ["repeat"] = 272, ["return"] = 273, ["then"] = 274, ["until"] = 276, ["while"] = 277,
+}
+
+-- The tokens of `text` and, apart from them, the names that are used. With the mistake that it is refused for.
+local function look(text, opp)
+  local why, raw = ask("look", text, opp)
+  local tokens, names, place = {}, {}, nil
+  for i = 1, #raw, 4 do
+    local item = { kind = raw[i], from = raw[i + 1] + 1, to = raw[i + 2], more = raw[i + 3] }
+    -- Declarations are known by their place in the list.
+    if item.kind == REFUSED then place = item
+    elseif item.kind >= READ then item.id = i // 4 names[#names + 1] = item
+    else
+      item.text = text:sub(item.from, item.to)
+      tokens[#tokens + 1] = item
+    end
+  end
+  return tokens, names, why, place
+end
+
+-- The comments between two tokens: calls `f(from, to)` for each.
+local function comments(text, from, to, f)
+  while true do
+    from = text:find("--", from, true)
+    if not from or from > to then return end
+    local level = text:match("^%[(=*)%[", from + 2)
+    local last
+    if level then _, last = text:find("]" .. level .. "]", from + 4 + #level, true)
+    else last = (text:find("[\r\n]", from) ?? #text + 1) - 1 end
+    f(from, last)
+    from = last + 1
+  end
+end
+
+-- JSON.
+
+local escapes = { ['"'] = '\\"', ["\\"] = "\\\\", ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t" }
+local function json(v)
+  if type(v) == "table" then
+    local out = {}
+    if v.list then
+      for i, x in ipairs(v.list) do out[i] = json(x) end
+      return "[" .. table.concat(out, ",\n  ") .. "]"
+    end
+    -- In the order that they were put in.
+    for i = 1, #v, 2 do if v[i + 1] ~= nil then out[#out + 1] = json(v[i]) .. ": " .. json(v[i + 1]) end end
+    return "{" .. table.concat(out, ", ") .. "}"
+  elseif type(v) ~= "string" then return tostring(v) end
+  while true do
+    local ok, at = utf8.len(v)
+    if ok then break end
+    v = v:sub(1, at - 1) .. "\u{FFFD}" .. v:sub(at + 1)
+  end
+  return '"' .. v:gsub('[%c"\\]', c -> escapes[c] ?? ("\\u%04x"):format(c:byte())) .. '"'
+end
+
+-- opp --check
+
+-- The line and column of byte `at`, in characters. `starts` has where the lines of `text` begin.
+local function line_starts(text)
+  local starts = { 1 }
+  for at in text:gmatch("\r?\n()") do starts[#starts + 1] = at end
+  return starts
+end
+local function position(file, at)
+  local starts = file.starts
+  local low, high = 1, #starts
+  while low < high do
+    local mid = (low + high + 1) // 2
+    if starts[mid] <= at then low = mid else high = mid - 1 end
+  end
+  local before = file.text:sub(starts[low], at - 1)
+  return low, (utf8.len(before) ?? #before) + 1
+end
+
+local known = {}
+for name in pairs(_G) do known[name] = true end
+known.arg = true
+
+local function check(files, options)
+  local all_opp = options.opp
+  for _, file in ipairs(files) do all_opp = all_opp or file.path:ends_with(".opp") end
+  local problems, by_path = {}, {}
+  -- Globals that some file sets or declares, and those set outside of functions.
+  local set, set_outside = {}, {}
+  for _, name in ipairs(options.globals) do known[name] = true end
+  for _, file in ipairs(files) do by_path[file.path] = file end
+  -- The files by all names that `require` could have for them, as it isn't known where a program looks: src/a/b.lua is src.a.b, a.b and b.
+  local by_name = {}
+  for _, file in ipairs(files) do
+    local name = file.path:gsub("%.%w+$", ""):gsub("/init$", "")
+    while name do
+      by_name[name] = true
+      name = name:match("/(.*)")
+    end
+  end
+
+  local function report(file, severity, code, from, to, message)
+    local line, column = position(file, from)
+    local last_line, last_column = position(file, math.max(from, to + 1))
+    local quiet = file.quiet[line]
+    if quiet and quiet[code] then return end
+    problems[#problems + 1] = {
+      file = file.path, line = line, column = column, last_line = last_line, last_column = last_column,
+      severity = severity, code = code, message = message,
+    }
+  end
+
+  -- The file that `require(name)` finds, as the interpreter would; true if there is no file to look at, or if it is only
+  -- known that there is one.
+  local function find(name, file)
+    if package.loaded[name] or package.preload[name] then return true end
+    local path = package.searchpath(name, package.path)
+    if path then return path end
+    local part = name:gsub("%.", "/")
+    -- The program may be in any folder above.
+    local home = file.home
+    while true do
+      for _, ending in ipairs(all_opp and { ".lua", "/init.lua", ".opp", "/init.opp" } or { ".lua", "/init.lua" }) do
+        local path = join(home, part .. ending)
+        local f = io.open(path, "rb")
+        if f then f:close() return path end
+      end
+      if not home:find("[^./]") then break end
+      home = home:match("^(.+)/[^/]*$") ?? "."
+    end
+    return (by_name[part] or package.searchpath(name, package.cpath)) and true
+  end
+
+  local i = 1
+  while files[i] do
+    local file = files[i]
+    i += 1
+    local text, why = read(file.path)
+    if not text then return nil, why end
+    file.text, file.starts, file.quiet, file.needs = text, line_starts(text), {}, {}
+    if text:starts_with("\x1b") then report(file, "error", "syntax", 1, 1, "this is bytecode, not source text") continue end
+    local first, rest = cut(text)
+    local base = #first
+    local is_test = file.path:match("_test%.%w+$")
+    local tokens, names, why, place = look(rest, all_opp)
+    file.names, file.known = {}, { test = is_test }
+
+    -- Comments for the checker, which are not code.
+    local before = 1
+    for _, t in ipairs(tokens) do
+      comments(rest, before, t.from - 1, |from, to| -> do
+        local what = rest:sub(from, to):match("^%-%-%s*check:%s*(.-)%s*$")
+        local line = position(file, from + base)
+        for name in (what?.:match("^globals%s+(.*)") ?? ""):gmatch("[%w_]+") do file.known[name] = true end
+        for code in (what?.:match("^ignore%s+(.*)") ?? ""):gmatch("[%w_-]+") do
+          file.quiet[line] = file.quiet[line] ?? {}
+          file.quiet[line][code] = true
+        end
+      end)
+      before = t.to + 1
+    end
+
+    if why then
+      local line, message = why:match("^%?:(%d+): (.*)$")
+      line = tonumber(line)
+      local from, to = place.from + base, place.to + base
+      if position(file, from) ~= line then
+        -- It is about what came before.
+        from = file.starts[line] ?? #text + 1
+        to = from
+        for _, t in ipairs(tokens) do if position(file, t.from + base) == line then from, to = t.from + base, t.to + base end end
+      end
+      report(file, "error", "syntax", from, math.max(from, to), message)
+      -- What comes after the mistake is not known.
+      file.names = nil
+    end
+
+    local uses, tested = {}, {}
+    for _, n in ipairs(names) do
+      n.text = rest:sub(n.from, n.to)
+      n.base = base
+      if n.kind == LOCAL then uses[n.id] = uses[n.id] ?? 0
+      elseif n.kind == READ then uses[n.more] = 1
+      elseif n.kind == GLOBAL_WRITE or n.kind == GLOBAL then
+        set[n.text] = true
+        if n.kind == GLOBAL or n.more == 0 then set_outside[n.text] = true end
+      end
+    end
+    if file.names then
+      -- Backwards: `local ok, value = f()` needs the first one for the second.
+      local needed = false
+      for k = #names, 1, -1 do
+        local n = names[k]
+        if n.kind ~= LOCAL then continue end
+        if uses[n.id] > 0 then needed = true end
+        local skip = needed
+        if n.more == 0 then needed = false end
+        if not skip and not n.text:starts_with("_") then
+          report(file, "warning", "unused-local", n.from + base, n.to + base, "the local variable '" .. n.text .. "' is never read")
+        end
+      end
+    end
+    file.names = file.names and names
+
+    -- What only the tokens show: `_G.name = x`, globals that the program tests, as they may be missing, and modules.
+    for k, t in ipairs(tokens) do
+      local last, next_ = tokens[k - 1], tokens[k + 1]
+      if t.kind ~= NAME then continue end
+      if t.text == "_G" and next_?.text == "." and tokens[k + 3]?.text == "=" then
+        set[tokens[k + 2].text] = true
+        set_outside[tokens[k + 2].text] = true
+      end
+      local after = next_?.kind
+      if after == words["or"] or after == words["and"] or after == words["then"] or next_?.text == "==" or next_?.text == "~=" or next_?.text == "??" or next_?.text == "?."
+        or last?.kind == words["not"] or last?.kind == words["or"] then tested[t.text] = true end
+      if t.text == "require" and last?.text ~= "." and last?.text ~= ":" then
+        local arg = next_
+        if next_?.text == "(" then arg = tokens[k + 2] if tokens[k + 3]?.text ~= ")" then arg = nil end end
+        if arg?.kind == STRING then
+          local name = load("return " .. arg.text)()
+          local path = find(name, file)
+          if not path then
+            report(file, "warning", "no-module", arg.from + base, arg.to + base, "the module '" .. name .. "' is not found")
+          elseif path ~= true then
+            -- As `./x` and `x` are one file.
+            local short = path:gsub("^%./", "")
+            local at = by_path[path] and path or short
+            if not by_path[at] and (file.home == "." and not short:starts_with("/") and not short:starts_with("..") or at:starts_with(join(file.home, ""))) then
+              by_path[at] = { path = at, home = file.home }
+              files[#files + 1] = by_path[at]
+            end
+            if t.more == 0 and by_path[at] then file.needs[#file.needs + 1] = { to = by_path[at], name = name, from = arg.from + base, last = arg.to + base } end
+          end
+        end
+      end
+    end
+    file.tested = tested
+  end
+
+  for _, file in ipairs(files) do
+    local seen = {}
+    for _, n in ipairs(file.names ?? {}) do
+      if n.kind ~= GLOBAL_READ and n.kind ~= GLOBAL_WRITE or known[n.text] or file.known[n.text] then continue end
+      local old = seen[n.text]
+      if old then old[2] += 1 continue end
+      if n.kind == GLOBAL_READ and not set[n.text] and not file.tested[n.text] then
+        seen[n.text] = { n, 1, "unknown-global" }
+      elseif n.kind == GLOBAL_WRITE and not set_outside[n.text] then
+        seen[n.text] = { n, 1, "new-global" }
+      end
+    end
+    for name, found in pairs(seen) do
+      local n, count, code = table.unpack(found)
+      local message = code == "new-global" and "a function sets the global '" .. name .. "'; is a 'local' missing?" or "nothing sets the global '" .. name .. "'"
+      report(file, "warning", code, n.from + n.base, n.to + n.base, message .. (count > 1 and " (used " .. count .. " times)" or ""))
+    end
+  end
+
+  -- Each round of modules once: from the file where the search meets it.
+  local state = {}
+  local function visit(file, way)
+    state[file] = "open"
+    way[#way + 1] = file
+    for _, need in ipairs(file.needs) do
+      if state[need.to] == "open" then
+        local at = table.find(way, need.to)
+        local round = table.map(table.move(way, at, #way, 1, {}), f -> f.path)
+        round[#round + 1] = need.to.path
+        report(file, "warning", "module-cycle", need.from, need.last, "these modules need each other while they load: " .. table.concat(round, " -> "))
+      elseif not state[need.to] then visit(need.to, way) end
+    end
+    way[#way] = nil
+    state[file] = "done"
+  end
+  for _, file in ipairs(files) do if not state[file] then visit(file, {}) end end
+
+  table.sort(problems, |a, b| -> do
+    for _, k in ipairs { "file", "line", "column", "code", "message" } do if a[k] ~= b[k] then return a[k] < b[k] end end
+    return false
+  end)
+  return problems
+end
+
+local function check_command(paths, options)
+  local files, why = collect(#paths > 0 and paths or { "." }, name -> name:ends_with(".opp") or name:ends_with(".lua"))
+  local problems
+  if files then problems, why = check(files, options) end
+  if not problems then complain(why) return 2 end
+  local errors = #table.filter(problems, p -> p.severity == "error")
+  local bad = errors > 0 or options.strict and #problems > 0
+  if options.json then
+    print(json {
+      "ok", not bad, "files", #files,
+      "problems", { list = table.map(problems, p -> {
+        "file", p.file, "line", p.line, "column", p.column, "end_line", p.last_line, "end_column", p.last_column,
+        "severity", p.severity, "code", p.code, "message", p.message,
+      }) },
+    })
+  else
+    for _, p in ipairs(problems) do print(("%s:%d:%d: %s: %s [%s]"):format(p.file, p.line, p.column, p.severity, p.message, p.code)) end
+    if #files == 0 then complain("no .opp or .lua files there") end
+  end
+  return bad and 1 or 0
+end
+
+-- opp --fmt
+
+-- After these an operand has to come, so a `-` is a sign and a `|` begins a function.
+local opens_operand = { [words["and"]] = true, [words["or"]] = true, [words["not"]] = true, [words["return"]] = true, [words["if"]] = true, [words["elseif"]] = true,
+  [words["while"]] = true, [words["until"]] = true, [words["in"]] = true, [words["then"]] = true, [words["do"]] = true, [words["else"]] = true, [words["repeat"]] = true }
+for c in ("( [ { , ; = + - * / % ^ # & | ~ < > == ~= <= >= // .. << >> -> ?? += -= *= /= //= %= ^= ..="):gmatch("%S+") do opens_operand[c] = true end
+-- A line goes on if it ends with one of these, or if the next one begins with one.
+local goes_on, goes_back = { [words["in"]] = true }, {}
+for c in ("= + - * / % ^ & | ~ < > == ~= <= >= // .. << >> -> ?? += -= *= /= //= %= ^= ..= . : ?."):gmatch("%S+") do goes_on[c] = true goes_back[c] = true end
+for _, w in ipairs { "and", "or", "not" } do goes_on[words[w]] = true goes_back[words[w]] = w ~= "not" end
+for c in (", #"):gmatch("%S+") do goes_on[c] = true end
+goes_on[words["return"]] = true
+goes_back["{"] = true
+
+local function is(set, t) return set[t.kind] or t.kind ~= STRING and t.kind ~= NAME and set[t.text] end
+local function wants_operand(t) return not t or t.role ~= "close" and (is(opens_operand, t) or t.role == "open") end
+
+-- What `<`, `|`, `-`, `~`, `*` and `::` are, which depends on where they are.
+local function find_roles(tokens)
+  local label = false
+  for i, t in ipairs(tokens) do
+    local last, s = tokens[i - 1], t.kind ~= STRING and t.text
+    if t.role then continue end
+    if s == "::" then label = not label t.role = label and "open" or "close"
+    elseif (s == "-" or s == "~") and wants_operand(last) or s == "#" then t.role = "sign"
+    elseif s == "|" and wants_operand(last) then
+      t.role = "open"
+      local k = i + 1
+      while tokens[k] and tokens[k].text ~= "|" do k += 1 end
+      if tokens[k] then tokens[k].role = "close" end
+    elseif s == "<" and (tokens[i + 1].text == "const" or tokens[i + 1].text == "close") and tokens[i + 2].text == ">" then
+      t.role, tokens[i + 2].role = "open", "close"
+    elseif s == "*" and (last?.text == "global" or last?.role == "close") then t.role = "close" end
+  end
+end
+
+-- Whether there is a space between two tokens in a line; nil to keep what is there.
+local function has_space(a, b)
+  local x, y = a.kind ~= STRING and a.text or "", b.kind ~= STRING and b.text or ""
+  if y == "," or y == ";" or y == ")" or y == "]" then return false end
+  if x == "(" then return false end
+  if x == "[" then return b.text:starts_with("[") end
+  if x == "{" then return y ~= "}" end
+  if y == "}" then return true end
+  if x == "." or x == ":" or x == "?." or y == "." or y == ":" or y == "?." then return false end
+  if a.role == "sign" then return b.text:starts_with(x) end
+  if a.role == "open" or b.role == "close" and y ~= "*" then return false end
+  if x == "..." and b.kind == NAME then return false end
+  local value = a.kind == NAME or a.kind == STRING or x == ")" or x == "]" or x == "}"
+  if y == "(" then return not (value or a.kind == words["function"] or a.kind == words["end"]) end
+  if y == "[" then return not value end
+  if value and (y == "{" or b.kind == STRING) then return nil end
+  return true
+end
+
+local function format(text)
+  local first, rest = cut(text)
+  local tokens, _, why = look(rest, true)
+  if why then return nil, why:gsub("^%?:", "") end
+  find_roles(tokens)
+  local eol = rest:match("\r?\n") ?? "\n"
+  local out = { first }
+  -- What is open: how far the line is indented where it began, the bracket, and whether its condition is not over.
+  local stack = {}
+  local indent, last, last_end, off = 0, nil, 0, false
+  local started = #first == 0
+
+  -- The indentation of a line that begins with token `t`, or with a comment before it.
+  local function indentation(t, comment)
+    local top = stack[#stack]
+    local s = t.kind ~= STRING and t.text
+    if top and not comment then
+      if s == "}" or s == ")" or s == "]" or t.kind == words["end"] or t.kind == words["until"] or t.kind == words["else"] or t.kind == words["elseif"] then return top.indent end
+      if top.head and (t.kind == words["then"] or t.kind == words["do"]) then return top.indent end
+    end
+    local base = top and top.indent + 1 or 0
+    if t.kind == EOS or not last or top and (top.bracket == "(" or top.bracket == "[") then return base end
+    if comment and (t.kind == words["end"] or t.kind == words["until"] or t.kind == words["else"] or t.kind == words["elseif"] or s == "}") then return base end
+    if top and top.bracket == "{" and (last.text == "{" or last.text == "," or last.text == ";") then return base end
+    if last.role ~= "close" and is(goes_on, last) or t.role ~= "open" and is(goes_back, t) then return base + 1 end
+    return base
+  end
+
+  local function follow(t)
+    local k, s, top = t.kind, t.kind ~= STRING and t.text, stack[#stack]
+    if s == "(" or s == "[" or s == "{" then stack[#stack + 1] = { indent = indent, bracket = s }
+    elseif s == ")" or s == "]" or s == "}" or k == words["end"] or k == words["until"] then stack[#stack] = nil
+    elseif k == words["if"] or k == words["while"] or k == words["for"] then stack[#stack + 1] = { indent = indent, head = true }
+    elseif k == words["elseif"] then top.head = true
+    elseif k == words["then"] then top.head = false
+    elseif k == words["do"] then if top?.head then top.head = false else stack[#stack + 1] = { indent = indent } end
+    elseif k == words["function"] or k == words["repeat"] then stack[#stack + 1] = { indent = indent } end
+  end
+
+  -- Writes what is between the last word and this one, and then the word.
+  local function put(from, to, t, comment)
+    local gap = rest:sub(last_end + 1, from - 1)
+    local word = rest:sub(from, to)
+    if comment and not off then word = word:gsub("[ \t\v\f]+$", "") end
+    local own_line = gap:find("[\r\n]") or last_end == 0
+    if own_line then indent = indentation(t, comment) end
+    if off then
+      out[#out + 1] = gap
+      if own_line then indent = #(gap:match("[^\r\n]*$")) // 2 end
+    elseif own_line then
+      local _, lines = gap:gsub("\n", "")
+      if lines == 0 then _, lines = gap:gsub("\r", "") end
+      if last_end > 0 or not started and lines > 0 then out[#out + 1] = eol:rep(math.clamp(lines, 1, last_end > 0 and 2 or 1)) end
+      if t.kind ~= EOS or comment then out[#out + 1] = ("  "):rep(indent) end
+    elseif comment == "before" then out[#out + 1] = (" "):rep(last?.text == "(" and last_end == last.to and #gap == 0 and 0 or math.max(#gap, 1))
+    elseif comment == nil and last and last_end == last.to then
+      local space = has_space(last, t)
+      if space == nil then space = #gap > 0 end
+      if space then out[#out + 1] = " " end
+    elseif #gap > 0 then out[#out + 1] = " " end
+    out[#out + 1] = word
+    last_end = to
+    if comment and own_line then
+      if word:match("^%-%-%s*fmt:%s*off%s*$") then off = true elseif word:match("^%-%-%s*fmt:%s*on%s*$") then off = false end
+    end
+  end
+
+  for _, t in ipairs(tokens) do
+    comments(rest, last_end + 1, t.from - 1, |from, to| -> put(from, to, t, "before"))
+    if t.kind == EOS then
+      if off then out[#out + 1] = rest:sub(last_end + 1) elseif last_end > 0 or #first > 0 then out[#out + 1] = eol end
+      break
+    end
+    put(t.from, t.to, t)
+    follow(t)
+    last = t
+  end
+  local result = table.concat(out)
+
+  -- With the same words and comments in the same order it is the same program.
+  local function words_of(text)
+    local _, rest = cut(text)
+    local tokens, _, why = look(rest, true)
+    local list, before = { why }, 1
+    for _, t in ipairs(tokens) do
+      comments(rest, before, t.from - 1, |from, to| -> do list[#list + 1] = rest:sub(from, to):gsub("[ \t\v\f]+$", "") end)
+      list[#list + 1] = t.text
+      before = t.to + 1
+    end
+    return table.concat(list, "\0")
+  end
+  if words_of(text) ~= words_of(result) then return nil, "it can't be formatted without changing what it does; please report this" end
+  return result
+end
+
+local function fmt_command(paths, options)
+  if #paths == 0 then return usage("--fmt needs a file or folder") end
+  local files, why = collect(paths, name -> name:ends_with(".opp") or name:ends_with(".lua"))
+  if not files then complain(why) return 2 end
+  local failed, changed = false, false
+  for _, file in ipairs(files) do
+    local text, why = read(file.path)
+    local result
+    if text then
+      if text:starts_with("\x1b") then why = "this is bytecode, not source text" else result, why = format(text) end
+      if not result then why = file.path .. ":" .. (why:match("^%d+:") and "" or " ") .. why end
+    end
+    if not result then complain(why) failed = true continue end
+    if result == text then continue end
+    changed = true
+    print(file.path)
+    if options.check then continue end
+    local f, why = io.open(file.path, "wb")
+    local ok = f
+    if f then ok, why = f:write(result) local closed, why2 = f:close() if ok and not closed then ok, why = nil, why2 end end
+    if not ok then complain(file.path .. ": " .. tostring(why)) failed = true end
+  end
+  return failed and 2 or options.check and changed and 1 or 0
+end
+
+-- opp --test
+
+local function quoted(s) return '"' .. s:gsub('[\\"$`]', "\\%0") .. '"' end
+
+local function test_command(paths, options)
+  local files, why = collect(#paths > 0 and paths or { "." }, name -> name:ends_with("_test.opp") or name:ends_with("_test.lua"))
+  if not files then complain(why) return 2 end
+  local passed, failed, list = 0, 0, {}
+  for _, file in ipairs(files) do
+    io.stdout:flush()
+    local packed, why, stopped = ask("run", file.path, options)
+    local at, good, bad = 1, 0, {}
+    while at <= #packed do
+      local name, place, ok, message
+      name, place, ok, message, at = string.unpack("<s4s4Bs4", packed, at)
+      if ok == 1 then good += 1 else bad[#bad + 1] = { name, place, message } end
+      list[#list + 1] = { "file", file.path, "test", name, "place", place, "ok", ok == 1, "message", ok == 0 and message or nil }
+    end
+    if why then
+      bad[#bad + 1] = { nil, file.path, why }
+      list[#list + 1] = { "file", file.path, "ok", false, "message", why }
+    end
+    passed += good
+    failed += #bad
+    if not options.json and good + #bad > 0 then
+      print(("%s: %d passed, %d failed"):format(file.path, good, #bad))
+      for _, b in ipairs(bad) do
+        local name, place, message = b[1], b[2], b[3]
+        print(name and "  FAILED " .. name .. " (" .. place .. ")" or "  FAILED outside of its tests")
+        print("    " .. message:gsub("\n", "\n    "))
+        if name then print("    again: opp --test " .. quoted(file.path) .. " --only " .. quoted(name)) end
+      end
+    end
+    if stopped then complain("interrupted") return 1 end
+  end
+  local none = passed + failed == 0
+  if options.json then print(json { "ok", failed == 0 and not none, "passed", passed, "failed", failed, "tests", { list = list } })
+  elseif none then complain(options.only and "no test is called " .. quoted(options.only) or "no tests found in *_test.opp or *_test.lua files")
+  elseif #files > 1 then print(("%d passed, %d failed"):format(passed, failed)) end
+  return (failed > 0 or none) and 1 or 0
+end
+
+-- The command line.
+
+local function main()
+  local command, paths = nil, {}
+  local options = { globals = {}, time = 60, memory = 1000 }
+  local i = 1
+  local function value(what)
+    i += 1
+    if not args[i] then return nil, usage("'" .. what .. "' needs a value") end
+    return args[i]
+  end
+  while args[i] do
+    local a = args[i]
+    if a == "--check" and command == "--fmt" then options.check = true
+    elseif a == "--check" or a == "--test" or a == "--fmt" then
+      if command then return usage("'" .. a .. "' cannot be combined with '" .. command .. "'") end
+      command = a
+    elseif a == "--opp" then options.opp = true
+    elseif a == "--json" then options.json = true
+    elseif a == "--strict" then options.strict = true
+    elseif a == "-joff" then options.joff = true
+    elseif a == "-E" then options.no_env = true
+    elseif a == "--only" then
+      local v, code = value(a)
+      if not v then return code end
+      options.only = v
+    elseif a == "--globals" then
+      local v, code = value(a)
+      if not v then return code end
+      for name in v:gmatch("[^,%s]+") do options.globals[#options.globals + 1] = name end
+    elseif a == "--time" or a == "-m" then
+      local v, code = value(a)
+      if not v then return code end
+      local n = tonumber(v)
+      if not n or n <= 0 or n > 1000000 then return usage("'" .. a .. "' needs a number above 0") end
+      if a == "-m" then options.memory = math.ceil(n) else options.time = n end
+    elseif a == "--" then
+      for k = i + 1, #args do paths[#paths + 1] = args[k] end
+      break
+    elseif a:starts_with("-") then return usage("'" .. a .. "' is no option of " .. (command ?? "this command"))
+    else paths[#paths + 1] = a end
+    i += 1
+  end
+  local takes = { ["--check"] = "json strict opp", ["--test"] = "json only joff no_env opp", ["--fmt"] = "check opp" }
+  for _, o in ipairs { "json", "strict", "only", "joff", "no_env", "check" } do
+    if options[o] and not takes[command]:find(o, 1, true) then return usage("one of these options is not for " .. command) end
+  end
+  if command == "--check" then return check_command(paths, options) end
+  if command == "--test" then return test_command(paths, options) end
+  return fmt_command(paths, options)
+end
+
+return coroutine.wrap(|| -> do
+  local code = main()
+  io.stdout:flush()
+  return "exit", code
+end)
+"##
+
+priv const TESTS: str = r##"-- What programs have under `opp --test`.
+local only, quiet, file = ...
+local results = {}
+-- The test that runs, and where it is.
+local running, place
+if quiet then
+  -- Standard output is for the results.
+  io.output(io.stderr)
+  io.stdout = io.stderr
+  print = |...| -> io.stderr:write(table.concat(table.map(table.pack(...), v -> tostring(v)), "\t"), "\n")
+end
+os.exit = || -> error("os.exit was called", 2)
+
+local function show(v)
+  if type(v) ~= "string" then return tostring(v) end
+  return '"' .. v:gsub('[%c"\\]', c -> ({ ["\n"] = "\\n", ["\t"] = "\\t", ["\r"] = "\\r", ['"'] = '\\"', ["\\"] = "\\\\" })[c] ?? ("\\%d"):format(c:byte())) .. '"'
+end
+
+-- Where two values differ: the way to it, and what is there in each; nil if nowhere. `seen` has the pairs of tables that are being compared.
+local function differ(a, b, way, seen)
+  if a == b or a ~= a and b ~= b then return nil end
+  if type(a) ~= "table" or type(b) ~= "table" then return way, a, b end
+  if seen[a]?.[b] then return nil end
+  seen[a] = seen[a] ?? {}
+  seen[a][b] = true
+  -- In an order that is the same each time.
+  local keys = {}
+  for k in pairs(a) do keys[#keys + 1] = k end
+  for k in pairs(b) do if rawget(a, k) == nil then keys[#keys + 1] = k end end
+  local rank = k -> math.type(k) and 1 or type(k) == "string" and 2 or 3
+  table.sort(keys, |x, y| -> do
+    local p, q = rank(x), rank(y)
+    if p ~= q then return p < q end
+    if p < 3 then return x < y end
+    return tostring(x) < tostring(y)
+  end)
+  for _, k in ipairs(keys) do
+    local name = type(k) == "string" and k:match("^[%a_][%w_]*$") and "." .. k or "[" .. show(k) .. "]"
+    local at, x, y = differ(rawget(a, k), rawget(b, k), way .. name, seen)
+    if at then return at, x, y end
+  end
+  return nil
+end
+
+test = setmetatable({
+  equal = function(got, want)
+    local way, x, y = differ(got, want, "", {})
+    if way then error((way == "" and "" or "at " .. way .. ": ") .. "expected " .. show(y) .. ", got " .. show(x), 2) end
+  end,
+  fails = function(f, text)
+    local ok, why = pcall(f)
+    if why == "interrupted!" then error(why, 0) end
+    if ok then error("expected an error" .. (text and " with " .. show(text) or ""), 2) end
+    if text and not tostring(why):find(text, 1, true) then error("expected an error with " .. show(text) .. ", got: " .. tostring(why), 2) end
+    return why
+  end,
+}, {
+  __call = function(_, name, f)
+    if type(name) ~= "string" or type(f) ~= "function" then error("test needs a name and a function", 2) end
+    if only and only ~= name then return end
+    local at = debug.getinfo(2, "Sl")
+    running, place = name, at.short_src .. ":" .. at.currentline
+    local ok, why = pcall(f)
+    -- The time is over, or Ctrl-C was pressed.
+    if why == "interrupted!" then error(why, 0) end
+    results[#results + 1] = string.pack("<s4s4Bs4", name, place, ok and 1 or 0, ok and "" or tostring(why))
+    running = nil
+  end,
+})
+
+return || -> do
+  if running then results[#results + 1] = string.pack("<s4s4Bs4", running, place, 0, "this test did not end") end
+  return table.concat(results)
+end
+"##

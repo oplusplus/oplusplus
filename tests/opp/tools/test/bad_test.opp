@@ -1,0 +1,12 @@
+global_of_this_file = 1
+test("numbers", || -> test.equal(1, "1"))
+test("deep", || -> do test.equal({ a = { [2] = { ["x y"] = 1 } } }, { a = { [2] = { ["x y"] = "1\n\"2\"" } } }) end)
+test("no error", || -> do test.fails(|| -> 1, "text") end)
+test("another error", || -> do test.fails(|| -> error("a", 0), "b") end)
+test("no text", || -> do error({}) end)
+test("exit", || -> do os.exit(0) end)
+test("memory", || -> do local s = "x" while true do s ..= s end end)
+test("recursion", || -> do local function f() return 1 + f() end f() end)
+test("fine", print)
+test("quote \" and $", || -> do assert(false, "no") end)
+test(1)

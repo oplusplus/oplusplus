@@ -1,0 +1,2 @@
+local text = require("lib.text")
+return { area = |s| -> s.w * s.h, text = text }

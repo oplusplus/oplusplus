@@ -1,0 +1,8 @@
+6	1+2	3	a	b
+both.lua	lib.deep	lib.deep.inner
+true	1	2	5
+error loading module 'lib.broken' from file 'HOME/lib/broken.opp':
+HOME/lib/broken.opp:2: unexpected symbol near '+'
+HOME/lib/shapes.opp:2: attempt to index a nil value (local 's')
+module 'lib.none' not found:
+preloaded

@@ -7,6 +7,8 @@ pub extern service Sys {
     priv fn watch(@ptr mut state: [u64], stop: u32, limit: u32, on: i32) = "opp_s_watch";
     priv fn sample(@ptr mut state: [u64], stop: u32, limit: u32, ms: u32) -> i32 = "opp_s_sample";
     priv fn halted() -> u32 = "opp_s_halted";
+    /// Raises the error "interrupted!" after `ms` milliseconds, and then each time that the program goes on, until `ms` is 0. Whether it did.
+    fn deadline(@ptr mut state: [u64], stop: u32, limit: u32, ms: u32) -> i32 = "opp_s_deadline";
     priv fn math(f: u64) -> u64 = "opp_s_math";
     /// 0 if the processor is too old, 2 if it has FMA and BMI2, else 1.
     fn cpu() -> i32 = "opp_s_cpu";

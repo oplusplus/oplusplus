@@ -1,0 +1,3 @@
+from_other = 1
+local round = require("lib.round")
+return || -> require("main"), round

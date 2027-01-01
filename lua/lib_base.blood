@@ -756,11 +756,15 @@ pub fn Vm.open_package(mut vm: Vm, p: u64) {
 /// The first readable file for `name`, or the list of files tried.
 priv fn search_path(name0: str, path: str, sep: str, dir: str) -> Result<str, str> needs { Sys } {
     let name = if sep.len() > 0 { name0.replace(sep, dir) } else { "$name0" }
+    let files: Vec<str> = []
+    for one in std.text.split(path, ";") { files.push(one.replace("?", name)) }
+    first_file(files)
+}
+priv fn first_file(files: Vec<str>) -> Result<str, str> needs { Sys } {
     let tried = std.bytes.Bytes.new()
-    for one in std.text.split(path, ";") {
-        let file = one.replace("?", name)
+    for file in files {
         let ok = try { let fd = std.sys.Fs.open(file, .Read)?; std.sys.Fs.close_quiet(move fd); true } catch { std.sys.IoError { .. } => false }
-        if ok { return .Ok(move file) }
+        if ok { return .Ok(file.clone()) }
         tried.push_str(if tried.len() == 0 { "no file '" } else { "\n\tno file '" })
         tried.push_str(file)
         tried.push_byte('\'')
@@ -800,15 +804,30 @@ fn Vm.p_lua_file(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     let mod = vm.text(name.bits.to_u32())
     match search_path(mod, vm.text(path.bits.to_u32()), ".", "/") {
         .Err(e) => vm.ret_str(a, e),
-        .Ok(file) => {
-            let f = try { let src = vm.read_chunk(file, false)?; vm.load(move src, "@$file", true, true, true)? } catch { Throw { .. } => {
-                let why = vm.text(vm.err.bits.to_u32())
-                fail vm.error("error loading module '$mod' from file '$file':\n\t$why")
-            } }
-            vm.put(a.base + 2, f)
-            let where = vm.str(file)
-            vm.ret2(a, f, where)
-        }
+        .Ok(file) => vm.load_module(a, mod, file)?,
+    }
+}
+
+/// The function for module `mod` in `file`, and the file's name.
+priv fn Vm.load_module(mut vm: Vm, a: Args, mod: str, file: str) -> u64 needs { Sys } fails { Throw } {
+    let f = try { let src = vm.read_chunk(file, false)?; vm.load(move src, "@$file", true, true, true)? } catch { Throw { .. } => {
+        let why = vm.text(vm.err.bits.to_u32())
+        fail vm.error("error loading module '$mod' from file '$file':\n\t$why")
+    } }
+    vm.put(a.base + 2, f)
+    let where = vm.str(file)
+    vm.ret2(a, f, where)
+}
+
+/// O++'s own searcher: a module in the program's folder, which may have any name, also one that `package.path` can't hold.
+/// `.lua` comes first, as `package.path` finds that already for programs that are started in their folder.
+fn Vm.p_home_file(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
+    let name = vm.need_str(a, 1)?
+    let mod = vm.text(name.bits.to_u32())
+    let to = "${vm.lib.home}/${mod.replace(".", "/")}"
+    match first_file(["$to.lua", "$to/init.lua", "$to.opp", "$to/init.opp"]) {
+        .Err(e) => vm.ret_str(a, e),
+        .Ok(file) => vm.load_module(a, mod, file)?,
     }
 }
 

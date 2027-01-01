@@ -78,6 +78,10 @@ int main(void) {
   assert(opp_luau(U) == 0 && opp_push_function(U, add, (uint64_t)&bias) == 0 && opp_set_global(U, S("add")) == 0);
   assert(opp_eval(U, S("local n: number = add(1, 2) n += 1 return _VERSION, `{n}`, vector.one"), S("=t")) == 3 && text_is(U, 1, "Luau") && text_is(U, 2, "104"));
   assert(opp_eval(U, S("continue = 1 error('no')"), S("=t")) == -1 && opp_close(U) == 0);
+  uint64_t P = opp_open();
+  assert(opp_opp(P) == 0 && opp_eval(P, S("local n n += "), S("=t")) == -1);
+  opp_pop(P, 1);
+  assert(opp_eval(P, S("local f = |a| -> a ?? 'none' return _VERSION, f(), ('a b'):split(' ')[2]"), S("=t")) == 3 && text_is(P, 1, "Lua 5.5") && text_is(P, 2, "none") && text_is(P, 3, "b") && opp_close(P) == 0);
   assert(opp_close(O) == 0 && opp_eval(L, S("return 4 / 2 .. ''"), S("=t")) == 1 && text_is(L, -1, "2.0")); opp_pop(L, 1);
 
   uint64_t M = opp_open(); /* states are independent */

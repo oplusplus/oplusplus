@@ -5,11 +5,11 @@ priv const VERSION: str = "Lua 5.5.1  O++ 0.8, compatible with Lua.org, PUC-Rio"
 /// What `-v` prints in the other modes.
 priv const VERSION_51: str = "Lua 5.1  O++ 0.8, compatible with Lua.org, PUC-Rio"
 priv const VERSION_JIT: str = "LuaJIT 2.1  O++ 0.8, compatible with luajit.org"
-priv const USAGE: str = "Available options are:\n  -e stat   execute string 'stat'\n  -i        enter interactive mode after executing 'script'\n  -l mod    require library 'mod' into global 'mod'\n  -l g=mod  require library 'mod' into global 'g'\n  -m size   let scripts use about 'size' megabytes of memory\n  --res size  reserve about 'size' megabytes of addresses, instead of 240\n  --no-res  reserve none\n  -v        show version information\n  -E        ignore environment variables\n  -joff     only interpret\n  --opp     run programs written for O++; for files that end in .opp it is not needed\n  --lua51   run programs written for Lua 5.1\n  --luau    run programs written for Luau; for files that end in .luau it is not needed\n  --luajit  run programs written for LuaJIT; then there are also:\n  -b ...    save bytecode, see -b alone\n  -j cmd    on, off, flush, or p=options for a profile\n  -O[opt]   accepted, without effect\n  -W        turn warnings on\n  --        stop handling options\n  -         stop handling options and execute stdin"
+priv const USAGE: str = "Available options are:\n  -e stat   execute string 'stat'\n  -i        enter interactive mode after executing 'script'\n  -l mod    require library 'mod' into global 'mod'\n  -l g=mod  require library 'mod' into global 'g'\n  -m size   let scripts use about 'size' megabytes of memory\n  --res size  reserve about 'size' megabytes of addresses, instead of 240\n  --no-res  reserve none\n  -v        show version information\n  -E        ignore environment variables\n  -joff     only interpret\n  --opp     run programs written for O++; for files that end in .opp it is not needed\n  --lua51   run programs written for Lua 5.1\n  --luau    run programs written for Luau; for files that end in .luau it is not needed\n  --luajit  run programs written for LuaJIT; then there are also:\n  -b ...    save bytecode, see -b alone\n  -j cmd    on, off, flush, or p=options for a profile\n  -O[opt]   accepted, without effect\n  -W        turn warnings on\n  --        stop handling options\n  -         stop handling options and execute stdin\nor, for programs in O++ and Lua 5.5:\n  --check [path]...  find mistakes without running them\n  --test [path]...   run the tests in *_test.opp and *_test.lua files\n  --fmt path...      set the spacing"
 
 /// What the arguments ask for; `script` is the script's index, or 0. `asked` is the last option for a language, and `clash` says
 /// that the one at `script` can't go with it. `jit_at` is the index of the first option that only LuaJIT has, or 0.
-priv struct Options { script: u64, bad: bool, i: bool, v: bool, e: bool, no_env: bool, exec: bool, memory: u64, reserve: u64, mode: opp.Mode, asked: str, clash: bool, jit_at: u64 }
+priv struct Options { script: u64, bad: bool, i: bool, v: bool, e: bool, no_env: bool, exec: bool, memory: u64, reserve: u64, mode: opp.Mode, asked: str, clash: bool, jit_at: u64, tool: bool }
 
 /// Chooses O++, which refuses the options of LuaJIT that its name had let through.
 priv fn choose_opp(mut o: Options) {
@@ -18,7 +18,7 @@ priv fn choose_opp(mut o: Options) {
 }
 
 priv fn read_options(argv: Vec<str>) -> Options {
-    let o = Options { script: 0, bad: false, i: false, v: false, e: false, no_env: false, exec: false, memory: 0, reserve: opp.usual_reserve(), mode: opp.LUA55, asked: "", clash: false, jit_at: 0 }
+    let o = Options { script: 0, bad: false, i: false, v: false, e: false, no_env: false, exec: false, memory: 0, reserve: opp.usual_reserve(), mode: opp.LUA55, asked: "", clash: false, jit_at: 0, tool: false }
     // A link with such a name stands in for that program.
     let parts = std.text.split(argv[0], "/")
     o.mode = opp.mode_for(parts[parts.len() - 1])
@@ -42,6 +42,7 @@ priv fn read_options(argv: Vec<str>) -> Options {
                     i += 1
                     continue
                 }
+                if argv[i] == "--check" || argv[i] == "--test" || argv[i] == "--fmt" { o.tool = true; return o }
                 if argv[i] == "--no-res" { o.reserve = 0; i += 1; continue }
                 if argv[i] == "--res" {
                     let size = if i + 1 < argv.len() { std.num.parse_u64(argv[i + 1]) ?? 0 } else { 0 }
@@ -249,11 +250,21 @@ priv fn jit_option(mut vm: opp.Vm, prog: str, kind: u8, rest: str) -> bool needs
 
 priv fn version(mut vm: opp.Vm, mode: opp.Mode) { vm.lib.files[1].wbuf.push_str(if mode.binary { VERSION_JIT } else if mode.old { VERSION_51 } else { VERSION }); vm.lib.files[1].wbuf.push_byte('\n') }
 
+/// The folder of `path`: `.` if it has none.
+priv fn folder(path: str) -> str {
+    let b = std.bytes.of_str(path)
+    let n = b.len()
+    while n > 0 && b[n - 1] != '/' && !(std.os.target() is .Windows && b[n - 1] == '\\') { n -= 1 }
+    if n == 0 { "." } else if n == 1 { "/." } else { std.text.from_utf8_lossy(b[0..n - 1]) }
+}
+
 /// Everything between making the state and closing it.
 priv fn session(mut vm: opp.Vm, argv: Vec<str>, o: Options) -> bool needs { opp.Sys } {
     let prog = argv[0]
     if o.v { version(mut vm, o.mode) }
     if !(try { vm.use_mode(o.mode)?; true } catch { opp.Throw { .. } => false }) { return report(mut vm, prog) }
+    let stdin = o.script > 0 && argv[o.script] == "-" && argv[o.script - 1] != "--"
+    if o.script > 0 && !stdin { vm.lib.home = folder(argv[o.script]) }
     if !o.no_env { vm.use_env() }
     let arg = vm.new_table()
     if !o.mode.luau { vm.set_global("arg", arg) }
@@ -296,7 +307,6 @@ priv fn session(mut vm: opp.Vm, argv: Vec<str>, o: Options) -> bool needs { opp.
         i += 1
     }
     if o.script > 0 {
-        let stdin = argv[o.script] == "-" && argv[o.script - 1] != "--"
         if !run_file(mut vm, prog, argv[o.script], stdin, true, !o.no_env, argv[o.script + 1..argv.len()]) { return false }
     }
     if o.i { repl(mut vm); return true }
@@ -314,6 +324,7 @@ pub fn main() -> u8 needs { std.sys.Host } {
         for a in std.os.args() { argv.push(a.clone()) }
         let o = read_options(argv)
         let prog = argv[0]
+        if o.tool { opp.native.Sys.exit(tool(argv).to_i32()); return 0 }
         if o.bad {
             let a = argv[o.script]
             let need = std.text.starts_with(a, "-e") || std.text.starts_with(a, "-l") || a == "-m" || a == "--res"
