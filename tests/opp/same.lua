@@ -37,9 +37,9 @@ print(pcall(error, { code = 1 }) == false, select("#", pcall(error)), pcall(stri
 print(pcall(function() local t = nil return t.x end))
 print(select(2, pcall(function() return 1 < "2" end)))
 print(debug.getinfo(1, "l").currentline, debug.getinfo(1, "S").what)
--- Text that the program loads, with the same rules: none of these are Lua 5.5.
+-- Text that the program loads, with the same rules: none of these are Lua 5.5, nor O++ so far.
 for _, text in ipairs {
-  "return 1 ?? 2", "x?.y = 1", "x += 1", "return x -> x", "for i = 1, 2 do continue end", "return `a`", "local x: number = 1", "const x = 1", "return 0b1",
+  "x += 1", "for i = 1, 2 do continue end", "return `a`", "local x: number = 1", "const x = 1", "return 0b1",
   "goto inside local a ::inside:: print(a)", "global a b = 1", "local c <const> = 1 c = 2",
 } do print(load(text, "=text")) end
 print(load("local global = 1 global = global + 1 return global, 1 // 1")())

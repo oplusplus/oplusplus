@@ -15,7 +15,7 @@ pub struct Mode {
     pub luau: bool
     /// Whole numbers wrap around at 2^63 all the same, for the library's own code.
     pub wraps: bool
-    /// O++: the rules of Lua 5.5, so far without any difference.
+    /// O++: the rules of Lua 5.5, with `a ?? b`, `a?.b` and `x -> x + 1`.
     pub opp: bool
 }
 pub const LUA55: Mode = Mode { old: false, binary: false, luau: false, wraps: false, opp: false }
@@ -38,6 +38,8 @@ pub fn Mode.id_size(m: Mode) -> u64 { if m.luau { 256 } else { 60 } }
 pub fn Mode.narrow(m: Mode) -> bool { m.old && !m.wraps }
 /// Whether there is what `binary` says.
 pub fn Mode.jit(m: Mode) -> bool { m.binary && !m.wraps }
+/// Whether there are `??`, `?.` and `->`.
+pub fn Mode.short(m: Mode) -> bool { m.opp || m.jit() }
 /// The number that `text` is, or nil.
 pub fn Mode.number(m: Mode, text: [u8]) -> Value {
     if m.luau {

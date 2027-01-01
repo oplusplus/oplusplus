@@ -1,5 +1,5 @@
 #!/bin/bash
-# opp.sh OPP...: files that end in .opp, and --opp, run as Lua 5.5 does, whatever else asks for another language.
+# opp.sh OPP...: files that end in .opp, and --opp, run Lua 5.5 as it is, whatever else asks for another language. And what only O++ has.
 # That they have a mode of their own can't be seen from here: `blood test cli` looks at it.
 all=(); for b; do all+=("$(realpath "$b")"); done; cd "$(dirname "$0")/opp"; dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT; bad=0
 unset LUA_INIT LUA_INIT_5_5 LUA_PATH LUA_PATH_5_5 LUA_CPATH LUA_CPATH_5_5
@@ -11,7 +11,7 @@ for b in "${all[@]}"; do
   for n in luajit luau lua5.1; do ln -s "$b" $n; done
   # The same text as .lua, as .opp and with --opp. The script's name is all that may differ.
   cp same.lua same.opp
-  printf 'local t = nil\nlocal function f() return t.x end\nf()\n' > error.lua; printf 'local x = 1\nlocal y = x ?? 2\n' > syntax.lua; echo 'error({})' > object.lua; echo 'os.exit(7)' > exit.lua
+  printf 'local t = nil\nlocal function f() return t.x end\nf()\n' > error.lua; printf 'local x = 1\nlocal y = x + + 2\n' > syntax.lua; echo 'error({})' > object.lua; echo 'os.exit(7)' > exit.lua
   echo 'goto a local x ::a:: print(x)' > jump.lua; : > empty.lua; printf '#!/usr/bin/env lua\n\nerror("here")' > line.lua
   for t in error syntax object exit jump empty line; do cp $t.lua $t.opp; done
   for t in same error syntax object exit jump empty line; do for o in "" -joff; do
@@ -41,6 +41,11 @@ for b in "${all[@]}"; do
   is $'Hello, O++!\n= 0' "$b" --opp -e 'print("Hello, O++!")'
   is $'-e\tv.opp\tx\n= 0' "$b" -e 'print(arg[-2], arg[0], arg[1]) os.exit()' v.opp x
   is $'3\tnil\n= 0' "$b" --opp -e 'print(7 // 2, jit)'
+  # O++'s own syntax, which Lua 5.5 refuses.
+  for o in "" -joff; do is "$(cat expressions.txt; echo '= 0')" "$b" $o expressions.opp; done
+  for t in 'x = nil ?? 1' 'x = y?.z' 'y?.z = 1' 'x = y -> y' 'x = || -> 1' 'x = |y| -> y'; do
+    is '= 0' "$b" --opp -e "$t"; for m in "" --lua51 --luau; do "$b" $m -e "$t" 2>/dev/null && fail "$b $m takes $t"; done
+  done
   # Two languages are refused before anything runs.
   for c in "--opp --lua51" "--opp --luajit" "--opp --luau" "--lua51 --opp" "--luajit --opp" "--luau --opp"; do
     got=$(LUA_INIT='print("ran")' timeout 60 "$b" $c -e 'print("ran")' v.opp 2>&1); [ $? = 1 ] && [[ $got = *"'${c#* }' cannot be combined with '${c% *}'"* && $got != *ran$'\n'* ]] || fail "$c: $got"
@@ -49,4 +54,4 @@ for b in "${all[@]}"; do
   for c in "$b --opp -jon v.lua" "./luajit -jon v.opp" "./luajit -j flush v.opp"; do got=$($c 2>&1); [ $? = 1 ] && [[ $got = *"unrecognized option '-j"* ]] || fail "$c: $got"; done
   cd "$OLDPWD"
 done
-[ $bad = 0 ] && echo "O++ is as Lua 5.5"; exit $bad
+[ $bad = 0 ] && echo "O++ is Lua 5.5 and its own syntax"; exit $bad
