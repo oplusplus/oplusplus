@@ -34,12 +34,12 @@ scoop install oplusplus/oplusplus
 Linux has packages, too, which also install the C library:
 
 ```sh
-sudo apt install ./oplusplus_0.7.1_amd64.deb          # Debian, Ubuntu
-sudo dnf install ./oplusplus-0.7.1-1.x86_64.rpm       # Fedora, AlmaLinux
+sudo apt install ./oplusplus_0.8_amd64.deb          # Debian, Ubuntu
+sudo dnf install ./oplusplus-0.8-1.x86_64.rpm       # Fedora, AlmaLinux
 opp script.lua
 ```
 
-The other downloads are archives to unpack: `opp-0.7.1-…`. Windows, Mac and ARM64 versions are new, and [differ in a few ways](https://oplusplus.org/docs/dev/platforms/).
+The other downloads are archives to unpack: `opp-0.8-…`. Windows, Mac and ARM64 versions are new, and [differ in a few ways](https://oplusplus.org/docs/dev/platforms/).
 
 ## Build
 
@@ -171,20 +171,20 @@ There are 61 benchmarks that others wrote: 29 that LuaJIT's author collected for
 
 | Typical speed (median) | vs PUC Lua | vs LuaJIT | vs Luau with its compiler, 57 of them |
 |:--|--:|--:|--:|
-| x86-64, all 61 | **4.6×** | **0.99×**: ahead in 22, level in 12, behind in 27 | **1.74×**: ahead in 50, level in 2, behind in 5 |
-| x86-64, LuaJIT's 29 | **4.7×** | **1.00×**: ahead in 10, level in 6, behind in 13 | **2.06×**: ahead in 22, level in 1, behind in 2 |
-| x86-64, Luau's 32 | **4.1×** | **0.98×**: ahead in 12, level in 6, behind in 14 | **1.58×**: ahead in 28, level in 1, behind in 3 |
-| ARM64, all 61 | **3.5×** | **0.90×**: ahead in 19, level in 7, behind in 35 | **1.82×**: ahead in 50, level in 2, behind in 5 |
+| x86-64, all 61 | **4.7×** | **1.00×**: ahead in 22, level in 14, behind in 25 | **1.77×**: ahead in 50, level in 2, behind in 5 |
+| x86-64, LuaJIT's 29 | **4.7×** | **1.00×**: ahead in 10, level in 7, behind in 12 | **2.14×**: ahead in 22, level in 1, behind in 2 |
+| x86-64, Luau's 32 | **4.1×** | **0.99×**: ahead in 12, level in 7, behind in 13 | **1.59×**: ahead in 28, level in 1, behind in 3 |
+| ARM64, all 61 | **3.5×** | **0.91×**: ahead in 19, level in 5, behind in 37 | **1.81×**: ahead in 50, level in 2, behind in 5 |
 
 O++ is faster than PUC Lua in all 61 on x86-64, and in all 61 on ARM64. Large numbers often come from loops where work disappears: O++ and LuaJIT do once what stays the same in every round, and don't create objects that nothing needs. Larger programs gain less.
 
-[`bench/programs`](bench/programs) has 20 larger programs: 12 that work with well-known Lua libraries, and 8 ordinary ones. There O++ is typically 2.1× as fast as PUC Lua and 1.27× as fast as LuaJIT on x86-64: ahead in 17, level in 0, behind in 3. But we've looked for what slowed many of them down. On 15 other libraries, timed on 27 December 2026 before we had looked at any of them, with the code shortly before release 0.4.1, O++ was typically **1.09×** as fast as LuaJIT: from 2.93× (lua-bert) down to 0.52× (lua-graph). Expect something like that from your own programs. [`bench/programs.sh`](bench/programs.sh) measures their elapsed time.
+[`bench/programs`](bench/programs) has 20 larger programs: 12 that work with well-known Lua libraries, and 8 ordinary ones. There O++ is typically 2.1× as fast as PUC Lua and 1.32× as fast as LuaJIT on x86-64: ahead in 17, level in 0, behind in 3. But we've looked for what slowed many of them down. On 15 other libraries, timed on 27 December 2026 before we had looked at any of them, with the code shortly before release 0.4.1, O++ was typically **1.09×** as fast as LuaJIT: from 2.93× (lua-bert) down to 0.52× (lua-graph). Expect something like that from your own programs. [`bench/programs.sh`](bench/programs.sh) measures their elapsed time.
 
-![Bar chart of O++ speed on x86-64 compared with PUC Lua on 61 benchmarks: from 51.9× for array3d down to 1.42× for meteor.](assets/speed-dark.svg)
+![Bar chart of O++ speed on x86-64 compared with PUC Lua on 61 benchmarks: from 51.0× for array3d down to 1.42× for meteor.](assets/speed-dark.svg)
 
-![Bar chart of O++ speed on x86-64 compared with LuaJIT on the same benchmarks: from 3.31× for fixpoint-fact down to 0.74× for raytrace.](assets/speed-luajit-dark.svg)
+![Bar chart of O++ speed on x86-64 compared with LuaJIT on the same benchmarks: from 3.30× for fixpoint-fact down to 0.76× for basic.](assets/speed-luajit-dark.svg)
 
-The x86-64 values are the CPU cycles used by PUC Lua 5.5.1 (`-O2`) or LuaJIT 2.1 divided by those used by O++, the median of 5 runs (3 for PUC Lua) on an Intel Core i7-13620H. The ARM64 ones compare elapsed time, the median of 5 runs on one of GitHub's Linux machines (ARM Neoverse N2). On those with their other processor, a Neoverse V3, O++ was typically at 0.92× of LuaJIT, measured shortly before release 0.6. This is release 0.7.1. Next to LuaJIT, O++ runs in LuaJIT mode. Luau 0.751 (`-O2 --codegen`, its own compiler) and O++ in Luau mode run the same files, the median of 5 runs, measured in the same way; three benchmarks that read their input and one that prints times are left out there. Small files in [`bench/compat`](bench/compat) add what the benchmarks need and an engine lacks, such as the `bit` library for Lua 5.5.
+The x86-64 values are the CPU cycles used by PUC Lua 5.5.1 (`-O2`) or LuaJIT 2.1 divided by those used by O++, the median of 5 runs (3 for PUC Lua) on an Intel Core i7-13620H. The ARM64 ones compare elapsed time, the median of 5 runs (3 for PUC Lua) on one of GitHub's Linux machines (ARM Neoverse N2). On those with their other processor, a Neoverse V3, O++ was typically at 0.92× of LuaJIT, measured shortly before release 0.6. This is release 0.8. Next to LuaJIT, O++ runs in LuaJIT mode. Luau 0.751 (`-O2 --codegen`, its own compiler) and O++ in Luau mode run the same files, the median of 5 runs, measured in the same way; three benchmarks that read their input and one that prints times are left out there. Small files in [`bench/compat`](bench/compat) add what the benchmarks need and an engine lacks, such as the `bit` library for Lua 5.5.
 
 [`bench/luajit.sh`](bench/luajit.sh) and [`bench/luau.sh`](bench/luau.sh) download the benchmarks and measure wall time. [`bench/vs-luau.py`](bench/vs-luau.py) compares with Luau. [`bench/run.sh`](bench/run.sh) does so for O++'s own small ones, which are not counted here. `bench/chart.py` draws the charts from this table.
 
@@ -193,67 +193,67 @@ The x86-64 values are the CPU cycles used by PUC Lua 5.5.1 (`-O2`) or LuaJIT 2.1
 
 | Benchmark | From | x86-64 vs PUC Lua | x86-64 vs LuaJIT | x86-64 vs Luau | ARM64 vs PUC Lua | ARM64 vs LuaJIT | ARM64 vs Luau |
 |:--|:--|--:|--:|--:|--:|--:|--:|
-| array3d | LuaJIT | 51.9× | 1.59× | 21.6× | 30.8× | 0.92× | 15.7× |
-| mandelbrot-bit | LuaJIT | 31.3× | 0.96× | 16.4× | 27.7× | 0.91× | 17.1× |
-| spectral-norm | LuaJIT | 31.3× | 1.01× | 2.31× | 19.4× | 0.97× | 2.80× |
-| nbody | LuaJIT | 27.2× | 1.75× | 4.99× | 14.2× | 1.58× | 4.90× |
-| spectral-norm | Luau | 26.9× | 0.98× | 2.18× | 16.1× | 1.06× | 2.48× |
-| recursive-fib | LuaJIT | 14.7× | 1.03× | 8.74× | 10.3× | 1.25× | 7.60× |
-| scimark-fft | LuaJIT | 14.5× | 0.90× | 2.07× | 8.27× | 0.70× | 2.55× |
-| matrixmult | Luau | 13.8× | 1.03× | 5.73× | 8.50× | 0.78× | 6.83× |
-| n-body | Luau | 12.1× | 0.88× | 2.37× | 6.94× | 0.72× | 2.32× |
-| scimark-lu | LuaJIT | 11.6× | 0.91× | 3.39× | 8.65× | 0.67× | 4.54× |
-| scimark-sor | LuaJIT | 11.6× | 0.96× | 3.84× | 9.61× | 1.27× | 5.58× |
-| ray | LuaJIT | 11.3× | 0.83× | 2.90× | 7.61× | 0.99× | 3.13× |
-| mandel | Luau | 9.68× | 0.99× | 2.60× | 6.77× | 0.74× | 2.59× |
-| mandelbrot | LuaJIT | 9.67× | 1.01× | 1.53× | 6.92× | 0.98× | 1.54× |
-| scimark | Luau | 8.83× | 0.90× | 2.53× | 6.39× | 0.66× | 3.24× |
-| fixpoint-fact | Luau | 7.53× | 3.31× | 1.45× | 5.52× | 2.47× | 1.25× |
-| life | Luau | 7.41× | 0.94× | 2.00× | 5.56× | 0.68× | 3.51× |
-| nsieve-bit-fp | LuaJIT | 6.56× | 1.06× | 1.41× | 4.89× | 0.98× | 1.19× |
-| trig | Luau | 6.53× | 0.90× | 0.83× | 3.98× | 0.80× | 0.59× |
-| recursive-ack | LuaJIT | 6.37× | 0.83× | 1.90× | 4.48× | 0.59× | 1.65× |
-| fannkuch | Luau | 6.18× | 0.90× | 1.43× | 5.74× | 0.69× | 1.43× |
-| partialsums | LuaJIT | 6.03× | 0.86× | 0.92× | 3.98× | 0.76× | 0.85× |
-| 3d-raytrace | Luau | 5.75× | 0.83× | 1.60× | 3.69× | 0.65× | 1.82× |
-| 3d-morph | Luau | 5.66× | 1.17× | 1.48× | 4.57× | 0.90× | 1.46× |
-| math-partial-sums | Luau | 5.54× | 0.98× | 1.00× | 4.13× | 0.93× | 0.99× |
-| basic | Luau | 5.03× | 0.78× | 2.80× | 3.59× | 0.80× | 2.28× |
-| 3d-cube | Luau | 5.01× | 1.46× | 1.65× | 3.47× | 1.61× | 1.77× |
-| queen | Luau | 5.00× | 1.02× | 1.90× | 4.27× | 0.79× | 2.26× |
-| euler14-bit | LuaJIT | 4.87× | 1.19× | 17.2× | 3.01× | 0.83× | 12.5× |
-| chameneos | LuaJIT | 4.67× | 0.95× | 1.81× | 2.95× | 0.78× | 1.49× |
-| nsieve-bit | LuaJIT | 4.64× | 1.03× | 0.66× | 2.69× | 0.68× | 0.50× |
-| scimark-sparse | LuaJIT | 4.60× | 1.08× | 1.86× | 3.16× | 1.06× | 2.30× |
-| tictactoe | Luau | 4.31× | 1.25× | 1.26× | 5.12× | 0.99× | 1.33× |
-| fannkuch | LuaJIT | 4.14× | 1.00× | 1.55× | 4.22× | 0.78× | 1.86× |
-| md5 | LuaJIT | 3.94× | 0.93× | 0.97× | 2.70× | 0.82× | 1.09× |
-| coroutine-ring | LuaJIT | 3.92× | 1.14× | 1.73× | 2.83× | 0.86× | 1.53× |
-| richards | Luau | 3.87× | 0.91× | 3.34× | 3.49× | 0.90× | 3.52× |
-| controlflow-recursive | Luau | 3.84× | 1.05× | 2.19× | 2.76× | 1.03× | 1.80× |
-| fannkuch-redux | Luau | 3.77× | 0.93× | 1.56× | 3.52× | 0.67× | 1.82× |
-| binary-trees | Luau | 3.57× | 1.34× | 1.74× | 3.81× | 1.32× | 1.96× |
-| raytrace | Luau | 3.47× | 0.74× | 1.17× | 2.78× | 0.98× | 1.31× |
-| cdx | Luau | 3.44× | 1.00× | 1.21× | 3.16× | 0.90× | 1.24× |
-| k-nucleotide | LuaJIT | 3.40× | 0.95× | – | 3.07× | 0.77× | – |
-| sum-file | LuaJIT | 3.26× | 1.32× | – | 2.45× | 1.10× | – |
-| binary-trees | LuaJIT | 3.20× | 1.12× | 1.79× | 3.48× | 1.08× | 2.03× |
-| heapsort | Luau | 3.19× | 0.96× | 1.64× | 3.30× | 1.04× | 1.85× |
-| sieve | Luau | 3.19× | 0.87× | 1.06× | 2.80× | 0.88× | 1.10× |
-| pidigits-nogmp | LuaJIT | 3.13× | 0.96× | 3.56× | 3.01× | 0.88× | 3.08× |
-| http | Luau | 3.13× | 1.08× | 1.51× | 2.60× | 0.85× | 1.39× |
-| nsieve | LuaJIT | 3.07× | 0.97× | 2.87× | 3.04× | 0.81× | 3.29× |
-| regex | Luau | 3.00× | 1.44× | 1.30× | 2.20× | 1.09× | 1.35× |
-| luau_interp | Luau | 2.97× | 2.05× | 1.39× | 2.24× | 2.15× | 1.20× |
-| ack | Luau | 2.67× | 0.81× | 1.69× | 2.34× | 0.69× | 1.28× |
-| typeset | Luau | 2.46× | 1.14× | 1.16× | 2.36× | 1.28× | 1.61× |
-| fasta | LuaJIT | 2.34× | 0.94× | 2.06× | 2.33× | 0.85× | 1.99× |
-| air | Luau | 2.12× | 1.38× | 1.97× | 1.86× | 1.11× | 1.65× |
-| series | LuaJIT | 1.99× | 0.90× | – | 1.85× | 0.78× | – |
-| qt | Luau | 1.92× | 0.94× | 0.79× | 1.72× | 1.54× | 0.86× |
-| revcomp | LuaJIT | 1.91× | 1.13× | – | 1.88× | 1.09× | – |
-| compiler-physics | Luau | 1.83× | 1.40× | 0.94× | 1.76× | 1.20× | 0.80× |
-| meteor | LuaJIT | 1.42× | 1.36× | 1.19× | 1.01× | 1.25× | 0.99× |
+| array3d | LuaJIT | 51.0× | 1.59× | 21.7× | 29.8× | 0.96× | 16.0× |
+| spectral-norm | LuaJIT | 31.5× | 1.01× | 2.31× | 19.3× | 0.95× | 2.81× |
+| mandelbrot-bit | LuaJIT | 31.4× | 0.97× | 16.4× | 27.9× | 0.91× | 17.5× |
+| spectral-norm | Luau | 26.9× | 0.98× | 2.20× | 16.0× | 1.03× | 2.52× |
+| nbody | LuaJIT | 25.6× | 1.75× | 5.00× | 13.8× | 1.59× | 4.91× |
+| recursive-fib | LuaJIT | 14.6× | 1.03× | 8.74× | 9.88× | 1.25× | 7.82× |
+| scimark-fft | LuaJIT | 14.6× | 0.91× | 2.14× | 8.27× | 0.69× | 2.55× |
+| matrixmult | Luau | 14.1× | 1.03× | 5.74× | 8.48× | 0.77× | 6.80× |
+| n-body | Luau | 12.2× | 0.88× | 2.37× | 6.67× | 0.74× | 2.32× |
+| scimark-lu | LuaJIT | 11.6× | 0.90× | 3.39× | 8.71× | 0.67× | 4.62× |
+| scimark-sor | LuaJIT | 11.6× | 0.96× | 3.85× | 9.61× | 1.30× | 5.61× |
+| ray | LuaJIT | 11.3× | 0.81× | 2.91× | 7.63× | 0.94× | 3.14× |
+| mandel | Luau | 10.0× | 0.98× | 2.62× | 6.77× | 0.75× | 2.59× |
+| mandelbrot | LuaJIT | 9.71× | 1.01× | 1.53× | 6.89× | 0.98× | 1.55× |
+| scimark | Luau | 8.90× | 0.90× | 2.54× | 6.41× | 0.67× | 3.29× |
+| fixpoint-fact | Luau | 7.50× | 3.30× | 1.46× | 5.48× | 2.45× | 1.24× |
+| life | Luau | 7.42× | 0.94× | 2.00× | 5.56× | 0.68× | 3.51× |
+| nsieve-bit-fp | LuaJIT | 6.60× | 1.06× | 1.42× | 4.87× | 0.99× | 1.18× |
+| trig | Luau | 6.52× | 0.91× | 0.78× | 3.76× | 0.84× | 0.57× |
+| recursive-ack | LuaJIT | 6.38× | 0.82× | 1.88× | 4.48× | 0.59× | 1.66× |
+| fannkuch | Luau | 6.19× | 0.90× | 1.43× | 5.74× | 0.69× | 1.42× |
+| partialsums | LuaJIT | 6.05× | 0.87× | 0.92× | 3.99× | 0.76× | 0.84× |
+| 3d-raytrace | Luau | 5.91× | 0.84× | 1.63× | 3.69× | 0.65× | 1.81× |
+| 3d-morph | Luau | 5.67× | 1.17× | 1.49× | 4.59× | 0.91× | 1.45× |
+| math-partial-sums | Luau | 5.45× | 0.98× | 1.00× | 4.21× | 0.93× | 0.99× |
+| queen | Luau | 5.03× | 1.02× | 1.90× | 4.27× | 0.79× | 2.27× |
+| basic | Luau | 5.01× | 0.76× | 2.81× | 3.50× | 0.82× | 2.28× |
+| 3d-cube | Luau | 4.98× | 1.46× | 1.66× | 3.49× | 1.61× | 1.79× |
+| euler14-bit | LuaJIT | 4.87× | 1.16× | 17.1× | 3.01× | 0.84× | 12.6× |
+| nsieve-bit | LuaJIT | 4.66× | 1.03× | 0.70× | 2.70× | 0.68× | 0.49× |
+| chameneos | LuaJIT | 4.65× | 0.96× | 1.86× | 2.93× | 0.78× | 1.49× |
+| scimark-sparse | LuaJIT | 4.62× | 1.09× | 1.86× | 3.16× | 1.04× | 2.29× |
+| tictactoe | Luau | 4.30× | 1.25× | 1.26× | 5.05× | 0.99× | 1.34× |
+| fannkuch | LuaJIT | 4.14× | 1.00× | 1.55× | 4.23× | 0.78× | 1.86× |
+| coroutine-ring | LuaJIT | 4.02× | 1.15× | 1.74× | 2.84× | 0.85× | 1.53× |
+| md5 | LuaJIT | 3.96× | 0.93× | 0.97× | 2.70× | 0.82× | 1.10× |
+| richards | Luau | 3.91× | 0.91× | 3.35× | 3.57× | 0.91× | 3.52× |
+| controlflow-recursive | Luau | 3.84× | 1.06× | 2.20× | 2.74× | 1.04× | 1.81× |
+| fannkuch-redux | Luau | 3.78× | 0.93× | 1.56× | 3.52× | 0.67× | 1.82× |
+| binary-trees | Luau | 3.56× | 1.33× | 1.73× | 3.83× | 1.33× | 1.97× |
+| raytrace | Luau | 3.55× | 0.77× | 1.18× | 2.51× | 1.00× | 1.30× |
+| sum-file | LuaJIT | 3.54× | 1.40× | – | 2.45× | 1.09× | – |
+| heapsort | Luau | 3.54× | 0.96× | 1.77× | 3.41× | 1.05× | 1.84× |
+| cdx | Luau | 3.45× | 1.01× | 1.22× | 3.12× | 0.86× | 1.23× |
+| k-nucleotide | LuaJIT | 3.42× | 0.95× | – | 3.16× | 0.86× | – |
+| binary-trees | LuaJIT | 3.34× | 1.13× | 1.81× | 3.45× | 1.06× | 2.03× |
+| nsieve | LuaJIT | 3.27× | 0.99× | 2.76× | 3.00× | 0.81× | 3.39× |
+| sieve | Luau | 3.19× | 0.88× | 1.07× | 2.80× | 0.87× | 1.11× |
+| http | Luau | 3.15× | 1.07× | 1.54× | 2.57× | 0.84× | 1.38× |
+| pidigits-nogmp | LuaJIT | 3.13× | 0.96× | 3.57× | 3.02× | 0.89× | 3.09× |
+| regex | Luau | 2.98× | 1.45× | 1.31× | 2.22× | 1.10× | 1.38× |
+| luau_interp | Luau | 2.97× | 2.23× | 1.38× | 2.24× | 2.44× | 1.17× |
+| ack | Luau | 2.69× | 0.81× | 1.68× | 2.34× | 0.70× | 1.28× |
+| typeset | Luau | 2.45× | 1.09× | 1.16× | 2.33× | 1.18× | 1.65× |
+| fasta | LuaJIT | 2.37× | 0.95× | 2.28× | 2.30× | 0.87× | 1.99× |
+| air | Luau | 2.19× | 1.41× | 2.05× | 1.87× | 1.08× | 1.66× |
+| series | LuaJIT | 2.00× | 0.90× | – | 1.85× | 0.78× | – |
+| revcomp | LuaJIT | 1.96× | 1.12× | – | 1.94× | 1.12× | – |
+| qt | Luau | 1.93× | 1.00× | 0.79× | 1.71× | 1.58× | 0.86× |
+| compiler-physics | Luau | 1.88× | 1.33× | 0.95× | 1.81× | 1.31× | 0.80× |
+| meteor | LuaJIT | 1.42× | 1.36× | 1.18× | 1.01× | 1.22× | 1.03× |
 
 </details>
 

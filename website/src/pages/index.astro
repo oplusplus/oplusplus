@@ -19,8 +19,8 @@ const inBrowser = [
   { name: 'Luau', full: 'Luau 0.751 as WebAssembly', min: .3, max: 25 },
 ];
 const processors = [
-  { name: 'x86-64', how: 'CPU cycles', on: 'Median of 3 to 5 runs on an Intel Core i7-13620H', version: '0.7.1', engines, rows },
-  { name: 'ARM64', how: 'Elapsed time', on: 'Median of 5 runs on one of GitHub’s Linux machines (ARM Neoverse N2)', version: '0.7.1', engines, rows },
+  { name: 'x86-64', how: 'CPU cycles', on: 'Median of 3 to 5 runs on an Intel Core i7-13620H', version: '0.8', engines, rows },
+  { name: 'ARM64', how: 'Elapsed time', on: 'Median of 3 to 5 runs on one of GitHub’s Linux machines (ARM Neoverse N2)', version: '0.8', engines, rows },
   { name: 'WebAssembly', how: 'Elapsed time', on: 'Median of 3 runs in Chromium on an Intel Core i7-13620H', version: '0.7', engines: inBrowser, rows: wasm },
 ];
 // In the order of the table's columns.

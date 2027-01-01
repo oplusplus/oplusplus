@@ -28,7 +28,7 @@ Only in O++:
 | `-m size` | lets scripts use about `size` megabytes of memory |
 | `--res size` | reserves about `size` megabytes of addresses, instead of 240 |
 | `--no-res` | reserves none at the start |
-| `--opp` | runs [O++ programs](#o-programs), as files that end in `.opp` do without it. Newer than 0.7.1 |
+| `--opp` | runs [O++ programs](#o-programs), as files that end in `.opp` do without it. From 0.8 on |
 | `--lua51` | runs [programs written for Lua 5.1](/docs/guides/lua-51/) |
 | `--luajit` | runs [programs written for LuaJIT](/docs/guides/lua-51/#what-luajit-mode-adds) |
 | `--luau` | runs [programs written in Luau](/docs/guides/luau/), as files that end in `.luau` do without it |

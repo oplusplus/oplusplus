@@ -12,7 +12,7 @@ opp --opp main.lua   # without the ending
 ```
 
 :::note
-This is a preview, newer than O++ 0.7.1. Details can still change before it is final.
+This is a preview, and it needs O++ 0.8 or newer. Details can still change before it is final.
 :::
 
 ```lua
