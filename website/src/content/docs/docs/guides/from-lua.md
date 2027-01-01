@@ -37,6 +37,12 @@ For older programs there are [Lua 5.1 and LuaJIT modes](/docs/guides/lua-51/). T
 - **Several results:** `table.map` keeps only the first one of each call. `x -> f(x)` passes on all.
 - **Extra arguments:** `table.map(t, tostring)` calls `tostring(value, key)`. Functions that use a second argument need `x -> f(x)`, such as `tonumber`, for which it is the base.
 
+## What it saves
+
+- **Programs** that handle settings, lists and text get clearly shorter. Four small examples went from 120 lines to 88 and print the same. They are in [`tests/opp/examples`](https://github.com/oplusplus/oplusplus/tree/main/tests/opp/examples).
+- **Libraries** hardly change. In 14 of them, with 38,824 lines, a script replaced what it could within a line: 398 places, which made the text 0.3% shorter. 252 were `+=` and the like, 112 short functions, 29 `?.` and 5 `??`.
+- **Their own tests** still passed afterwards but for one mistake of the kind described above: `file and file:read()` had become `file?.:read()`, and `file` could be `false`.
+
 ## How compatible it is
 
 - **Syntax:** every valid Lua 5.5 program has the same meaning. 7,483 Lua files from public projects compile to exactly the same code in both.
