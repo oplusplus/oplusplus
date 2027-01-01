@@ -42,10 +42,11 @@ for b in "${all[@]}"; do
   is $'-e\tv.opp\tx\n= 0' "$b" -e 'print(arg[-2], arg[0], arg[1]) os.exit()' v.opp x
   is $'3\tnil\n= 0' "$b" --opp -e 'print(7 // 2, jit)'
   # O++'s own syntax, which Lua 5.5 refuses.
-  for o in "" -joff; do is "$(cat expressions.txt; echo '= 0')" "$b" $o expressions.opp; done
-  for t in 'x = nil ?? 1' 'x = y?.z' 'y?.z = 1' 'x = y -> y' 'x = || -> 1' 'x = |y| -> y'; do
+  for t in expressions statements; do for o in "" -joff; do is "$(cat $t.txt; echo '= 0')" "$b" $o $t.opp; done; done
+  for t in 'x = nil ?? 1' 'x = y?.z' 'y?.z = 1' 'x = y -> y' 'x = || -> 1' 'x = |y| -> y' 'function f(a = 1) end'; do
     is '= 0' "$b" --opp -e "$t"; for m in "" --lua51 --luau; do "$b" $m -e "$t" 2>/dev/null && fail "$b $m takes $t"; done
   done
+  for t in 'x = 1 x += 1' 'for i = 1, 2 do continue end'; do is '= 0' "$b" --opp -e "$t"; for m in "" --lua51; do "$b" $m -e "$t" 2>/dev/null && fail "$b $m takes $t"; done; done
   # Two languages are refused before anything runs.
   for c in "--opp --lua51" "--opp --luajit" "--opp --luau" "--lua51 --opp" "--luajit --opp" "--luau --opp"; do
     got=$(LUA_INIT='print("ran")' timeout 60 "$b" $c -e 'print("ran")' v.opp 2>&1); [ $? = 1 ] && [[ $got = *"'${c#* }' cannot be combined with '${c% *}'"* && $got != *ran$'\n'* ]] || fail "$c: $got"

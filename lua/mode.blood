@@ -15,7 +15,7 @@ pub struct Mode {
     pub luau: bool
     /// Whole numbers wrap around at 2^63 all the same, for the library's own code.
     pub wraps: bool
-    /// O++: the rules of Lua 5.5, with `a ?? b`, `a?.b` and `x -> x + 1`.
+    /// O++: the rules of Lua 5.5, with more syntax: `a ?? b`, `a?.b`, `x -> x + 1`, `a += 1`, `continue` and `function f(a = 1)`.
     pub opp: bool
 }
 pub const LUA55: Mode = Mode { old: false, binary: false, luau: false, wraps: false, opp: false }

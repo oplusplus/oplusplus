@@ -1,0 +1,155 @@
+local a = 1 a += 2 a *= 3 a -= 1 a /= 2 a %= 3 a ^= 2 return a	=>	true 1.0
+local a = 7 a //= 2 return a, math.type(a)	=>	true 3 integer
+local a = 7.0 a //= 2 return a	=>	true 3.0
+local s = 'a' s ..= 'b' s ..= 1 .. 2 return s	=>	true ab12
+x = 1 x += 1 local r = x x = nil return r	=>	true 2
+local a = 6 a += 1 | 2 return a	=>	true 9
+local a = 2 a *= 1 + 2 return a	=>	true 6
+local a = math.maxinteger a += 1 return a == math.mininteger	=>	true true
+local a<const> = 1 local b = 2 b -=-a return b	=>	true 3
+local b = 5 b -=3 b=-b return b	=>	true -2
+local t = { a = { b = 1 } } t.a.b += 1 t.a['b'] += t.a.b return t.a.b	=>	true 4
+local u = 1 local function f() u += 1 return u end f() return f(), u	=>	true 3 3
+local a a?.b += error('no') local b = { c = 1 } b?.c += 2 return a, b.c	=>	true nil 3
+local function f(...rest) rest[1] += 1 rest.n *= 5 local i = 2 rest[i] ..= 'x' return rest[1], rest.n, rest[2] end return f(4, 5)	=>	true 5 10 5x
+local n, t = 0, { 5, 6 } local function k() n += 1 return n end t[k()] += 10 t[k()] *= 2 return t[1], t[2], n	=>	true 15 12 2
+local log = '' local function l(x, v) log ..= x return v end local t = { 1 } l('t', t)[l('k', 1)] += l('v', 2) return log, t[1]	=>	true tkv 3
+local i, t = 1, { 1, 2 } local function f() i = 2 return 5 end t[i] += f() return t[1], t[2], i	=>	true 6 2 2
+local t = { 1 } local old = t local function f() t = { 100 } return 5 end t[1] += f() return old[1], t[1]	=>	true 6 100
+local t, k = { a = 1, b = 2 }, 'a' local old = t local function f() t, k = {}, 'b' return 5 end t[k] += f() return old.a, old.b, next(t)	=>	true 6 2 nil
+local t = { x = 1 } local old = t local function f() t = { x = 50 } return 5 end local function g() t.x += f() end g() return old.x, t.x	=>	true 6 50
+local i, t = 1, { 1, 2 } t[i] += (function() i = 2 return 5 end)() return t[1], t[2]	=>	true 6 2
+local x = 1 local function f() x = 10 return 1 end x += f() return x	=>	true 11
+local x = 1 local function f() x = 10 return 1 end local function g() x += f() end g() return x	=>	true 2
+local t = { x = 1 } local function f() t.x = 10 return 1 end t.x += f() return t.x	=>	true 2
+local a = 'a' local function f() a = 'b' return 'c' end a ..= f() return a	=>	true ac
+local function f() return 1, 2 end local a = 1 a += f() return a	=>	true 2
+local a = 1 a += 1, 2	=> refused	t:1: unexpected symbol near ','
+local r, i = {}, 1 while i < 4 do local t = { 0, 0, 0, 0 } local function f() i += 1 return 7 end t[i] += f() r[#r + 1] = table.concat(t) end return table.unpack(r)	=>	true 7000 0700 0070
+local log = {} local p = setmetatable({}, { __index = function(_, k) log[#log + 1] = 'get ' .. k return 5 end, __newindex = function(_, k, v) log[#log + 1] = 'set ' .. k .. v end }) p.x += 1 p[1] ..= 2 return table.concat(log, ' ')	=>	true get x set x6 get 1 set 152
+local V V = setmetatable({}, { __add = |a, b| -> 'add', __concat = |a, b| -> 'concat', __idiv = |a, b| -> 'idiv' }) local a, b, c = V, V, V a += 1 b ..= 1 c //= 1 return a, b, c	=>	true add concat idiv
+local t = {} t.x += 1	=>	false t:1: attempt to perform arithmetic on a nil value (field 'x')
+local t = {} t.n.x += 1	=>	false t:1: attempt to index a nil value (field 'n')
+local a = 'x' a += 1	=>	false t:1: attempt to add a 'string' with a 'number'
+local a = {} a ..= 'x'	=>	false t:1: attempt to concatenate a table value (local 'a')
+local a <const> = 1 a += 1	=> refused	t:1: attempt to assign to const variable 'a'
+local a <close> = nil a += 1	=> refused	t:1: attempt to assign to const variable 'a'
+for i = 1, 2 do i += 1 end	=> refused	t:1: attempt to assign to const variable 'i'
+for k in pairs({}) do k ..= 'x' end	=> refused	t:1: attempt to assign to const variable 'k'
+for _, v in ipairs({ 1 }) do v += 1 return v end	=>	true 2
+global print <const> print += 1	=> refused	t:1: attempt to assign to const variable 'print'
+global <const> * print += 1	=> refused	t:1: attempt to assign to const variable 'print'
+local function f(...rest) rest += 1 end	=> refused	t:1: attempt to assign to const variable 'rest'
+local a <const> = {} return function() a += 1 end	=> refused	t:1: attempt to assign to const variable 'a'
+global x x = 1 x += 1 return x	=>	true 2
+global none y += 1	=> refused	t:1: variable 'y' not declared
+local a, b = 1, 2 a, b += 1	=> refused	t:1: '=' expected near '+'
+f() += 1	=> refused	t:1: unexpected symbol near '+'
+(a) += 1	=> refused	t:1: syntax error near '+'
+local a = 1 a + = 1	=> refused	t:1: syntax error near '+'
+local a = 1 a +== 1	=> refused	t:1: unexpected symbol near '='
+local a = 1 return a += 1	=> refused	t:1: unexpected symbol near '='
+local a += 1	=> refused	t:1: unexpected symbol near '+'
+local a = 1 a &= 1	=> refused	t:1: syntax error near '&'
+local a = 1 a |= 1	=> refused	t:1: syntax error near '|'
+local a = 1 a ~= 1	=> refused	t:1: syntax error near '~='
+local a = 1 a <<= 1	=> refused	t:1: syntax error near '<<'
+local a = 1 a >>= 1	=> refused	t:1: syntax error near '>>'
+local a = 1 a ??= 1	=> refused	t:1: syntax error near '??'
+local a, b = 1, 2 return a ~= b, a == b, a <= b, a >= b	=>	true true false true false
+global = 5 global *= 2 local r = global global = nil return r	=>	true 10
+global * return print ~= nil	=>	true true
+global *; return print ~= nil	=>	true true
+local global = 5 global += 1 global *=2 return global	=>	true 12
+local continue = 1 continue += 1 return continue	=>	true 2
+local n = 0 for i = 1, 5 do if i == 2 then continue end n += i end return n	=>	true 13
+local n, i = 0, 0 while i < 200 do i += 1 if i % 3 == 0 then continue end n += i end return n	=>	true 13467
+local i = 0 repeat i += 1 if i < 5 then continue end until i >= 5 return i	=>	true 5
+local s = 0 for _, v in ipairs { 1, 2, 3, 4 } do if v % 2 == 0 then continue; end s += v end return s	=>	true 4
+for i = 1, 3 do continue end return 1	=>	true 1
+local n = 0 for i = 1, 3 do if i == 2 then continue else n += i end end return n	=>	true 4
+local n = 0 for i = 1, 3 do for j = 1, 3 do if j == 2 then continue end if i == 2 then break end n += i * 10 + j end end return n	=>	true 88
+local f = {} for i = 1, 4 do local j = i * 10 if i == 2 then continue end f[#f + 1] = || -> do j += 1 return j end end return f[1](), f[1](), f[2](), f[3](), #f	=>	true 11 12 31 41 3
+local i = 0 repeat local x = i i += 1 if x == 1 then continue end local f = || -> x until x > 3 return i	=>	true 5
+local n = 0 for i = 1, 3 do do local x = i if x == 2 then continue end end n += 1 end return n	=>	true 2
+local log = '' local function c(x) return setmetatable({}, { __close = || -> do log ..= x end }) end for i = 1, 3 do local a <close> = c('a' .. i) if i == 2 then continue end local b <close> = c('b' .. i) end return log	=>	true b1a1a2b3a3
+local log, n = '', 0 local function c(x) return setmetatable({}, { __close = || -> do log ..= x end }) end repeat n += 1 if n < 2 then continue end local b <close> = c('b') log ..= 'body' until (|| -> do log ..= 'until' return n >= 2 end)() return log	=>	true untilbodyuntilb
+local n = 0 repeat n = n + 1; if n < 3 then continue end local b = true until n >= 3 return n	=>	true 3
+local n = 0 while true do n += 1 if n < 5 then continue end break end return n	=>	true 5
+return (function() for i = 1, 3 do if i < 3 then continue end return i end end)()	=>	true 3
+local n = 0 for i = 1, 3 do goto on ::on:: if i == 1 then continue end n += i end return n	=>	true 5
+local n = 0 repeat n = n + 1; if n < 3 then continue end local b = true until b	=> refused	t:1: the condition uses local 'b', which 'continue' at line 1 jumps over
+repeat if x then continue end
+local b = 1
+until (function() return b end)()	=> refused	t:3: the condition uses local 'b', which 'continue' at line 1 jumps over
+repeat local a = 1 if a then continue end until a return 1	=>	true 1
+repeat if x then continue end local function f() end until f()	=> refused	t:1: the condition uses local 'f', which 'continue' at line 1 jumps over
+repeat if x then continue end local b <const> = 1 until b	=> refused	t:1: the condition uses local 'b', which 'continue' at line 1 jumps over
+repeat do continue end local _ENV = {} until x	=> refused	t:1: the condition uses local '_ENV', which 'continue' at line 1 jumps over
+repeat if none then continue end global none until not none return 1	=>	true 1
+repeat if x then continue end local b until (function() repeat if y then continue end until b end)()	=> refused	t:1: the condition uses local 'b', which 'continue' at line 1 jumps over
+local b = 1 repeat if x then continue end do local b end until b return b	=>	true 1
+repeat if x then goto on end local b ::on:: until b	=> refused	t:1: <goto on> at line 1 jumps into the scope of 'b'
+for i = 1, 2 do goto on local a ::on:: print(a) end	=> refused	t:1: <goto on> at line 1 jumps into the scope of 'a'
+continue	=> refused	t:1: no loop to continue
+if x then continue end	=> refused	t:1: no loop to continue
+for i = 1, 2 do local function f() continue end end	=> refused	t:1: no loop to continue
+for i = 1, 2 do local f = || -> do continue end end	=> refused	t:1: no loop to continue
+for i = 1, 2 do continue print(1) end	=> refused	t:1: syntax error near 'print'
+for i = 1, 2 do continue; print(1) end	=> refused	t:1: 'end' expected near 'print'
+for i = 1, 2 do continue;; end	=> refused	t:1: 'end' expected near ';'
+local n = 0 local function continue(x) n += x return || -> do n += 10 end end for i = 1, 2 do continue(1)
+continue (2) () continue { } end	=>	false t:1: attempt to perform arithmetic on a table value (local 'x')
+local n = 0 local function continue(x) n += x return || -> do n += 10 end end for i = 1, 2 do continue
+(3)() end return n	=>	true 26
+local continue = { x = 1 } for i = 1, 2 do continue.x = i continue.x += 1 end return continue.x	=>	true 3
+local continue for i = 1, 2 do continue = i end return continue	=>	true 2
+local t = { continue = 2 } return t.continue	=>	true 2
+goto continue do return 1 end ::continue:: return 2	=>	true 2
+local function f(a, b = 10, c = b * 2) return a, b, c end return f(1), f(1, 2), f(1, nil, 3)	=>	true 1 1 1 10 3
+local function f(a = true) return a end return f(), f(nil), f(false), f(0)	=>	true true true false 0
+local n = 0 local function f(a = (|| -> do n += 1 return n end)()) return a end return f(), f(5), f(), n	=>	true 1 5 2 2
+local function f(t = {}) t[#t + 1] = 1 return #t, t end local _, a = f() local _, b = f() return a ~= b, #b	=>	true true 1
+local T = { k = 3 } function T:m(x, y = x * self.k) return y end return T:m(2), T:m(2, 1)	=>	true 6 1
+local up = 4 local function f(a = up) return a end up = 5 return f()	=>	true 5
+function g(a = print) return a == print end local r = g() g = nil return r	=>	true true
+local f = function(a = 1, b = a + 1, c = b + 1, d = c + 1) return a, b, c, d end return f(nil, 5)	=>	true 1 5 6 7
+local function f(a = 1, ...) return a, select('#', ...), ... end return f(), f(nil, 2, 3)	=>	true 1 1 2 2 3
+local function f(a = 1, ...rest) return a, rest.n, rest[1] end return f(nil, 7, 8)	=>	true 1 2 7
+local function f(a = 1, ...) return a, ... end return f(nil, 2, nil, 4)	=>	true 1 2 nil 4
+local function f(a = (function(...) local x, y = ... return x + y end)(1, 2), ...) return a, ... end return f(nil, 9)	=>	true 3 9
+local function f(a = { 1, 2, 3 }, b = ')', c = |x, y| -> x + y, d = [[,)]]) return #a, b, c(1, 2), d end return f()	=>	true 3 ) 3 ,)
+local function two() return 1, 2 end local function f(a = two(), b) end	=> refused	t:1: parameter 'b' needs a default value, as one before it has one
+local function two() return 1, 2 end local function f(a = two(), b = two(), c = 'c') return a, b, c end return f()	=>	true 1 1 c
+local function f(a = b, b = 2) return a, b end return f()	=>	true nil 2
+local a = 'outer' local function f(a = a) return a end return f()	=>	true nil
+local fs = {} local function f(a, b = || -> a, c = || -> c) a = 5 return b(), c() == c end return f(1)	=>	true 5 true
+local function f(a = 1, b = 2) a += 1 return || -> a + b end return f()()	=>	true 4
+local function f(a, b = a?.x ?? 'none') return b end return f(), f({ x = 1 })	=>	true none 1
+local function f(n, acc = 1) if n == 0 then return acc end return f(n - 1, acc * n) end return f(10), f(3, nil)	=>	true 3628800 6
+local co = coroutine.wrap(function(a = coroutine.yield('wait')) return a end) return co(), co('sent')	=>	true wait sent
+local function f(a = 1, b = 2, ...) end local i = debug.getinfo(f, 'u') return i.nparams, i.isvararg, debug.getlocal(f, 1), debug.getlocal(f, 2), debug.getlocal(f, 3)	=>	true 2 true a b nil
+local function f(a = 1, b = 2) local c = 3 local r = '' for i = 1, 3 do local n, v = debug.getlocal(1, i) r ..= n .. v end return r end return f()	=>	true a1b2c3
+local function f(a,
+  b = a.x.y)
+  return b
+end
+return f({})	=>	false t:2: attempt to index a nil value (field 'x')
+local function f(a = error('bad', 0)) end return f(1), pcall(f)	=>	true nil false bad
+local function f(a = 1, b) end	=> refused	t:1: parameter 'b' needs a default value, as one before it has one
+local function f(a = 1, self) end	=> refused	t:1: parameter 'self' needs a default value, as one before it has one
+local function f(a = 1, b, c = 3) end	=> refused	t:1: parameter 'b' needs a default value, as one before it has one
+local function f(a = ..., ...) end	=> refused	t:1: cannot use '...' outside a vararg function near '...'
+local function f(a = ) end	=> refused	t:1: unexpected symbol near ')'
+local function f(a = 1	=> refused	t:1: ')' expected near <eof>
+local function f(a = (1, 2)) end	=> refused	t:1: ')' expected near ','
+local function f(a == 1) end	=> refused	t:1: ')' expected near '=='
+local function f(... = 1) end	=> refused	t:1: ')' expected near '='
+local function f(a = 1, ..., b = 2) end	=> refused	t:1: ')' expected near ','
+return |a = 1| -> a	=> refused	t:1: ',' expected near '='
+local function f(a += 1) end	=> refused	t:1: ')' expected near '+'
+149995000	150005000	10000.0	300000000	013467910121315161819212224252728
+0	0
+1035150.0
+20000	30000.5
+35000 34991 34992 34993 34994 34995 34996 34997 34998 34999

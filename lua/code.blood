@@ -209,8 +209,8 @@ pub struct Comp {
     /// Below which level of functions a type function can't see variables; the level whose variables are only looked at by a type.
     pub type_level: u64
     pub quiet: u64
-    /// In the condition of `repeat ... until`: the variables that a `continue` jumped over, and the one that was used.
-    pub skipped: (u64, u64)
+    /// In conditions of `repeat ... until`: the variables that a `continue` jumped over, from and to, and its line; and in Luau the one that was used.
+    pub skipped: Vec<(u64, u64, i64)>
     pub missed: u32
     /// A mistake that Luau looks for only after the whole source has been read.
     pub late: str
