@@ -1,0 +1,225 @@
+$ opp --check --globals from_option main.opp
+lib/round.opp:1:16: warning: these modules need each other while they load: lib/shapes.opp -> lib/round.opp -> lib/shapes.opp [module-cycle]
+main.opp:5:22: warning: the module 'lib.nothing' is not found [no-module]
+main.opp:11:1: warning: nothing sets the global 'prnt' (used 2 times) [unknown-global]
+main.opp:13:29: warning: nothing sets the global 'missing' [unknown-global]
+main.opp:22:3: warning: a function sets the global 'result'; is a 'local' missing? (used 3 times) [new-global]
+main.opp:35:7: warning: the local variable 'unused' is never read [unused-local]
+main.opp:37:7: warning: the local variable 'first' is never read [unused-local]
+main.opp:37:14: warning: the local variable 'second' is never read [unused-local]
+main.opp:38:7: warning: the local variable 'changed' is never read [unused-local]
+main.opp:45:10: warning: the local variable 'shadow' is never read [unused-local]
+= 0
+$ opp --check
+broken.opp:2:14: error: unexpected symbol near '*' [syntax]
+lib/shapes.opp:2:23: warning: these modules need each other while they load: lib/round.opp -> lib/shapes.opp -> lib/round.opp [module-cycle]
+main.opp:5:22: warning: the module 'lib.nothing' is not found [no-module]
+main.opp:11:1: warning: nothing sets the global 'prnt' (used 2 times) [unknown-global]
+main.opp:12:33: warning: nothing sets the global 'from_option' [unknown-global]
+main.opp:13:29: warning: nothing sets the global 'missing' [unknown-global]
+main.opp:22:3: warning: a function sets the global 'result'; is a 'local' missing? (used 3 times) [new-global]
+main.opp:35:7: warning: the local variable 'unused' is never read [unused-local]
+main.opp:37:7: warning: the local variable 'first' is never read [unused-local]
+main.opp:37:14: warning: the local variable 'second' is never read [unused-local]
+main.opp:38:7: warning: the local variable 'changed' is never read [unused-local]
+main.opp:45:10: warning: the local variable 'shadow' is never read [unused-local]
+more.opp:2:21: error: <eof> expected near 'end' [syntax]
+open.opp:3:1: error: unfinished long string (starting at line 1) near <eof> [syntax]
+= 1
+$ opp --check --json broken.opp plain.lua
+{"ok": false, "files": 2, "problems": [{"file": "broken.opp", "line": 2, "column": 14, "end_line": 2, "end_column": 15, "severity": "error", "code": "syntax", "message": "unexpected symbol near '*'"}]}
+= 1
+$ opp --check --strict ../check/lib/round.opp
+../check/lib/shapes.opp:2:23: warning: these modules need each other while they load: ../check/lib/round.opp -> ../check/lib/shapes.opp -> ../check/lib/round.opp [module-cycle]
+= 1
+$ opp --check other/old.lua
+other/old.lua:2:3: error: syntax error near '+' [syntax]
+= 1
+$ opp --check --opp other/old.lua
+= 0
+$ opp --check none.opp
+stderr: opp: none.opp: No such file or directory
+= 2
+$ opp --check --bad
+stderr: opp: '--bad' is no option of --check
+usage: opp --check [--json] [--strict] [--globals a,b] [--opp] [file or folder]...
+       opp --test [--json] [--only name] [--time seconds] [-m megabytes] [-joff] [-E] [--opp] [file or folder]...
+       opp --fmt [--check] file or folder...
+= 2
+$ opp --check --only x
+stderr: opp: one of these options is not for --check
+usage: opp --check [--json] [--strict] [--globals a,b] [--opp] [file or folder]...
+       opp --test [--json] [--only name] [--time seconds] [-m megabytes] [-joff] [-E] [--opp] [file or folder]...
+       opp --fmt [--check] file or folder...
+= 2
+$ opp --check --globals
+stderr: opp: '--globals' needs a value
+usage: opp --check [--json] [--strict] [--globals a,b] [--opp] [file or folder]...
+       opp --test [--json] [--only name] [--time seconds] [-m megabytes] [-joff] [-E] [--opp] [file or folder]...
+       opp --fmt [--check] file or folder...
+= 2
+$ opp --check --test
+stderr: opp: '--test' cannot be combined with '--check'
+usage: opp --check [--json] [--strict] [--globals a,b] [--opp] [file or folder]...
+       opp --test [--json] [--only name] [--time seconds] [-m megabytes] [-joff] [-E] [--opp] [file or folder]...
+       opp --fmt [--check] file or folder...
+= 2
+$ opp --fmt --check before.opp
+before.opp
+= 1
+$ opp --fmt .
+again.opp
+before.opp
+crlf.opp
+mark.opp
+stderr: opp: bad.opp:2: unexpected symbol near <eof>
+stderr: opp: kept.opp:2: unexpected symbol near <eof>
+= 2
+#!/usr/bin/env opp
+local x <const>, y = 1, - -2   -- trailing
+local t = { a = 1, ["b"] = 2, [ [[c]]] = 3, f = function(a, b) return a - b, -a end, }
+
+if x == 1
+    and y ~= 2 then
+  print("a", -x, not y, #t)
+elseif y then t[1] = t.a else
+  -- a comment for else
+  foo{ 1, 2 } foo "x"
+end
+for i = 1, 10 do local s = t
+    :m(function()
+      return 1
+    end)
+  continue end
+local g = |a, b| -> a | b
+local h = || -> do
+  y += 1
+end
+--[[ long
+   kept ]]
+local long = [[
+  a
+     b]]
+-- fmt: off
+local m = { 1,0,
+            0,1 }
+-- fmt: on
+local sum = a +
+  b
+  * c
+::top:: goto top
+local function v(a, b = 1, ...rest) return rest[1] .. 'x' .. 1 .. 2 end
+while true do repeat local q = ~1 ~ 2 until (x) end
+foo(function()
+  return 1 end, {
+    1,
+    2 })
+local wide = {
+  a = 1; b = 2,
+  [1] = function()
+  end
+  ,
+}   --[==[ in
+ the middle]==] local after = 1
+if (a or
+  b) and
+    c then end
+a.b, c[1] = c[1], a.b
+return -1
+-- at the end
+$ opp --fmt before.opp crlf.opp mark.opp empty.opp
+= 0
+x = 1RNRNy = 2RN
+abcx = 1
+$ opp --fmt
+stderr: opp: --fmt needs a file or folder
+usage: opp --check [--json] [--strict] [--globals a,b] [--opp] [file or folder]...
+       opp --test [--json] [--only name] [--time seconds] [-m megabytes] [-joff] [-E] [--opp] [file or folder]...
+       opp --fmt [--check] file or folder...
+= 2
+$ opp --fmt --json .
+stderr: opp: one of these options is not for --fmt
+usage: opp --check [--json] [--strict] [--globals a,b] [--opp] [file or folder]...
+       opp --test [--json] [--only name] [--time seconds] [-m megabytes] [-joff] [-E] [--opp] [file or folder]...
+       opp --fmt [--check] file or folder...
+= 2
+$ opp --test test
+
+test/bad_test.opp: 1 passed, 10 failed
+  FAILED numbers (test/bad_test.opp:2)
+    expected "1", got 1
+    again: opp --test "test/bad_test.opp" --only "numbers"
+  FAILED deep (test/bad_test.opp:3)
+    test/bad_test.opp:3: at .a[2]["x y"]: expected "1\n\"2\"", got 1
+    again: opp --test "test/bad_test.opp" --only "deep"
+  FAILED no error (test/bad_test.opp:4)
+    test/bad_test.opp:4: expected an error with "text"
+    again: opp --test "test/bad_test.opp" --only "no error"
+  FAILED another error (test/bad_test.opp:5)
+    test/bad_test.opp:5: expected an error with "b", got: a
+    again: opp --test "test/bad_test.opp" --only "another error"
+  FAILED no text (test/bad_test.opp:6)
+    table: 0x
+    again: opp --test "test/bad_test.opp" --only "no text"
+  FAILED exit (test/bad_test.opp:7)
+    test/bad_test.opp:7: os.exit was called
+    again: opp --test "test/bad_test.opp" --only "exit"
+  FAILED memory (test/bad_test.opp:8)
+    not enough memory
+    again: opp --test "test/bad_test.opp" --only "memory"
+  FAILED recursion (test/bad_test.opp:9)
+    test/bad_test.opp:9: stack overflow
+    again: opp --test "test/bad_test.opp" --only "recursion"
+  FAILED quote " and $ (test/bad_test.opp:11)
+    test/bad_test.opp:11: no
+    again: opp --test "test/bad_test.opp" --only "quote \" and \$"
+  FAILED outside of its tests
+    test/bad_test.opp:12: test needs a name and a function
+
+test/good_test.opp: 2 passed, 0 failed
+test/plain_test.lua: 1 passed, 0 failed
+4 passed, 10 failed
+= 1
+$ opp --test --json test/good_test.opp test/bad_test.opp --only fine
+{"ok": false, "passed": 1, "failed": 1, "tests": [{"file": "test/bad_test.opp", "test": "fine", "place": "test/bad_test.opp:10", "ok": true},
+  {"file": "test/bad_test.opp", "ok": false, "message": "test/bad_test.opp:12: test needs a name and a function"}]}
+
+= 1
+$ opp --test test --only equal tables
+test/bad_test.opp: 0 passed, 1 failed
+  FAILED outside of its tests
+    test/bad_test.opp:12: test needs a name and a function
+test/good_test.opp: 1 passed, 0 failed
+1 passed, 1 failed
+= 1
+$ opp --test test --only none
+test/bad_test.opp: 0 passed, 1 failed
+  FAILED outside of its tests
+    test/bad_test.opp:12: test needs a name and a function
+0 passed, 1 failed
+= 1
+$ opp --test --time 0.3 other
+
+other/hang_test.lua: 1 passed, 2 failed
+  FAILED never ends (other/hang_test.lua:1)
+    this test did not end
+    again: opp --test "other/hang_test.lua" --only "never ends"
+  FAILED outside of its tests
+    stopped, as it took longer than 0.3 seconds
+other/syntax_test.opp: 0 passed, 1 failed
+  FAILED outside of its tests
+    other/syntax_test.opp:1: unexpected symbol near '='
+1 passed, 3 failed
+= 1
+$ opp --test check
+stderr: opp: no tests found in *_test.opp or *_test.lua files
+= 1
+$ opp --test -joff test/plain_test.lua
+test/plain_test.lua: 1 passed, 0 failed
+= 0
+$ opp --test --time x
+stderr: opp: '--time' needs a number above 0
+usage: opp --check [--json] [--strict] [--globals a,b] [--opp] [file or folder]...
+       opp --test [--json] [--only name] [--time seconds] [-m megabytes] [-joff] [-E] [--opp] [file or folder]...
+       opp --fmt [--check] file or folder...
+= 2

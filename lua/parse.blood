@@ -13,13 +13,22 @@ priv fn Func.new(source: u32) -> Func {
 /// so only those are compiled `again`, with `copies` of such variables.
 pub fn compile(mut s: Strs, mut st: Store, mut src: std.bytes.Bytes, source: u32, depth: u32, mode: Mode, mut msg: std.bytes.Bytes) fails { Refused } {
     let again = false
-    try { compile_as(mut s, mut st, mut src, source, depth, mode, false, mut again, mut msg)? } catch { Refused { line } => {
+    let none: Vec<u32> = []
+    try { compile_as(mut s, mut st, mut src, source, depth, mode, false, mut again, mut msg, false, mut none)? } catch { Refused { line } => {
         if !again { fail Refused { line } }
-        compile_as(mut s, mut st, mut src, source, depth, mode, true, mut again, mut msg)?
+        compile_as(mut s, mut st, mut src, source, depth, mode, true, mut again, mut msg, false, mut none)?
     } }
 }
 
-priv fn compile_as(mut s: Strs, mut st: Store, mut src: std.bytes.Bytes, source: u32, depth: u32, mode: Mode, copies: bool, mut again: bool, mut msg: std.bytes.Bytes) fails { Refused } {
+/// What `src` has, as `Comp.notes`, up to where it is refused; whether it isn't. Nothing of it is kept.
+pub fn Vm.look(mut vm: Vm, mut src: std.bytes.Bytes, name: [u8], mode: Mode, mut msg: std.bytes.Bytes, mut notes: Vec<u32>) -> bool {
+    let source = vm.s.intern(name)
+    let st = Store.new()
+    let again = false
+    try { compile_as(mut vm.s, mut st, mut src, source, 0, mode, false, mut again, mut msg, true, mut notes)?; true } catch { Refused { .. } => false }
+}
+
+priv fn compile_as(mut s: Strs, mut st: Store, mut src: std.bytes.Bytes, source: u32, depth: u32, mode: Mode, copies: bool, mut again: bool, mut msg: std.bytes.Bytes, noting: bool, mut notes: Vec<u32>) fails { Refused } {
     let env = s.intern(b"_ENV")
     let brk = s.intern(b"break")
     let glb = s.intern(b"global")
@@ -45,11 +54,13 @@ priv fn compile_as(mut s: Strs, mut st: Store, mut src: std.bytes.Bytes, source:
         // Luau counts the levels of its own, and allows more.
         depth: if mode.luau { 0 } else { depth }
         env, brk, glb, mode, copies, again: false, no_colon: false, nav: -1
-        place: Place { from: 0, to: 0, line: 1, col: 1 }, mark: Place { from: 0, to: 0, line: 1, col: 1 }, braces: [], opens: [], suspect: Open { t: 0, line: 0, col: 0 }
+        place: Place { from: 0, to: 0, line: 1, col: 1 }, mark: Place { from: 0, to: 0, line: 1, col: 1 }, noting, notes: [], spot: Place { from: 0, to: 0, line: 1, col: 1 }, before: 0, last_use: 0, braces: [], opens: [], suspect: Open { t: 0, line: 0, col: 0 }
         exports: [], naming: 0, export_type: false, returned: false, bol: 0, type_level: 0, quiet: NO_LEVEL, skipped: [], missed: 0, late: "", late_line: 0
     }
     let r = try c.main_func()
-    let Comp { s: pool, msg: text2, st: into, again: retry, src: text, .. } = move c
+    if noting && r is .Err(_) { c.note(NOTE_REFUSED, if c.mark.from > c.place.from { c.mark } else { c.place }, 0) }
+    let Comp { s: pool, msg: text2, st: into, again: retry, src: text, notes: seen, .. } = move c
+    notes = move seen
     if retry { src = move text }
     s = move pool
     st = move into
@@ -100,6 +111,7 @@ priv fn Comp.need_match(mut c: Comp, what: i64, who: i64, line: i64) fails { Ref
 priv fn Comp.name(mut c: Comp) -> u32 fails { Refused } {
     c.check(TK_NAME)?
     let id = c.t.v.bits.to_u32()
+    if c.noting { c.spot = c.place }
     c.next()?
     id
 }
@@ -115,7 +127,7 @@ priv fn Comp.own_name(mut c: Comp, name: u32) -> u32 { if c.mode.old && name == 
 
 pub fn Comp.new_var(mut c: Comp, name0: u32, kind: u8) -> i64 {
     let name = c.own_name(name0)
-    c.vars.push(Var { name, kind, reg: 0, info: 0, v: VNIL, set: false, taken: false, named_const: false })
+    c.vars.push(Var { name, kind, reg: 0, info: 0, v: VNIL, set: false, taken: false, named_const: false, note: 0 })
     c.vars.len().to_i64() - 1 - c.f.first_var
 }
 
@@ -289,6 +301,7 @@ priv fn Comp.global_var(mut c: Comp, name: u32) -> Exp fails { Refused } {
 priv fn Comp.single_var(mut c: Comp) -> Exp fails { Refused } { let name = c.name()?; c.named_var(name)? }
 pub fn Comp.named_var(mut c: Comp, name: u32) -> Exp fails { Refused } {
     let var = Exp.new(V_GLOBAL, -1)
+    if c.noting { c.note_use(name) }
     let own = c.own_name(name)
     c.find_name(c.outer.len(), own, mut var, true)?
     if var.k != V_GLOBAL { return var }
@@ -300,7 +313,50 @@ pub fn Comp.named_var(mut c: Comp, name: u32) -> Exp fails { Refused } {
     var
 }
 
+/// The variable that `name` is now, here or in a function around it; none if it is global.
+priv fn Comp.whose(c: Comp, name: u32) -> Option<u64> {
+    let level = c.outer.len() + 1
+    while level > 0 {
+        level -= 1
+        let first = if level == c.outer.len() { c.f.first_var } else { c.outer[level].first_var }
+        let i = first + (if level == c.outer.len() { c.f.nact } else { c.outer[level].nact })
+        while i > first {
+            i -= 1
+            let v = c.vars[i.to_u64()]
+            if v.name == name { return if v.kind >= VAR_GLOBAL { .None } else { .Some(i.to_u64()) } }
+        }
+    }
+    .None
+}
+/// Notes that the last name that was read is used. It counts as read until `note_write`.
+@inline(never)
+priv fn Comp.note_use(mut c: Comp, name: u32) {
+    if c.whose(name) is .Some(i) {
+        if c.vars[i].note == 0 { return }
+        c.last_use = c.notes.len()
+        c.note(NOTE_READ, c.spot, c.vars[i].note)
+    } else if c.whose(c.env) is .None {
+        c.last_use = c.notes.len()
+        c.note(NOTE_GLOBAL_READ, c.spot, c.outer.len().to_u32())
+    }
+}
+/// What is assigned to is just that name, if nothing came after it.
+@inline(never)
+priv fn Comp.note_write(mut c: Comp) {
+    let i = c.last_use
+    if i == 0 || c.notes[i + 2].to_u64() != c.before { return }
+    if c.notes[i] == NOTE_READ || c.notes[i] == NOTE_GLOBAL_READ { c.notes[i] += 1 }
+}
+/// The last new variable is one that a `local` statement declares, after `n` others.
+@inline(never)
+priv fn Comp.note_local(mut c: Comp, n: i64) {
+    let i = c.vars.len() - 1
+    c.vars[i].note = (c.notes.len() / 4).to_u32()
+    c.note(NOTE_LOCAL, c.spot, n.to_u32())
+}
+
 pub fn Comp.check_writable(mut c: Comp, e: Exp) fails { Refused } {
+    if c.noting { c.note_write() }
     let name: u32 = match e.k {
         V_CONST => c.vars[e.info.to_u64()].name,
         V_LOCAL | V_VARARG_VAR => {
@@ -609,6 +665,7 @@ priv fn Comp.copy_var(mut c: Comp, name: u32) fails { Refused } {
 /// How many parameters may come after the default value that begins here, at most, and whether `...` is the last one. Only looks ahead.
 priv fn Comp.params_left(mut c: Comp) -> (i64, bool) fails { Refused } {
     let before = (c.pos, c.line, c.last_line, c.t, c.ahead)
+    let (place, mark, noted) = (c.place, c.mark, c.notes.len())
     let n: i64 = 0
     let depth: i64 = 0
     // The last tokens before the closing parenthesis.
@@ -629,6 +686,9 @@ priv fn Comp.params_left(mut c: Comp) -> (i64, bool) fails { Refused } {
     c.last_line = before.2
     c.t = before.3
     c.ahead = before.4
+    c.place = place
+    c.mark = mark
+    c.notes.truncate(noted)
     (n, y == 44 && z == TK_DOTS || x == 44 && y == TK_DOTS && z == TK_NAME)
 }
 
@@ -1045,6 +1105,12 @@ pub fn Comp.compound(mut c: Comp, v0: Exp, first_line: i64) -> bool fails { Refu
     } else if c.mode.opp {
         if !v.is_var() || op > B_CONCAT || op >= BAND && op <= SHR || c.cur() != 61 { return false }
         c.pos += 1
+        if c.noting {
+            // Both characters are one token then.
+            let i = c.notes.len() - 4
+            while c.notes[i] >= NOTE_READ { i -= 4 }
+            c.notes[i + 2] += 1
+        }
     } else if !c.mode.jit() || !v.is_var() { return false }
     else if op == B_NE { if !c.t.v.is_nil() { return false }; op = BXOR }
     else if op == POW || op > B_CONCAT && op != B_SAR || c.cur() != 61 { return false }
@@ -1293,9 +1359,11 @@ priv fn Comp.local_stat(mut c: Comp, konst: bool) fails { Refused } {
     let default_kind = c.attribute(if konst { VAR_CONST } else { VAR_REG })?
     loop {
         let name = c.fresh()?
+        let spot = c.spot
         kind = c.attribute(default_kind)?
         let _ = c.new_var(name, kind)
         c.vars[c.vars.len() - 1].named_const = konst
+        if c.noting && kind != VAR_CLOSE { c.spot = spot; c.note_local(n) }
         if kind == VAR_CLOSE {
             if tbc != -1 { fail c.semantic("multiple to-be-closed variables in local list") }
             tbc = c.f.nact + n
@@ -1337,6 +1405,7 @@ priv fn Comp.global_stat(mut c: Comp, line: i64) fails { Refused } {
     c.next()?
     if c.accept(TK_FUNCTION)? {
         let name = c.name()?
+        if c.noting { c.note(NOTE_GLOBAL, c.spot, 0) }
         let _ = c.new_var(name, VAR_GLOBAL)
         c.f.nact += 1
         let var = c.global_var(name)?
@@ -1355,6 +1424,7 @@ priv fn Comp.global_stat(mut c: Comp, line: i64) fails { Refused } {
     let names: Vec<u32> = []
     loop {
         let name = c.name()?
+        if c.noting { c.note(NOTE_GLOBAL, c.spot, 0) }
         let kind = c.global_attribute(default_kind)?
         let _ = c.new_var(name, kind)
         names.push(name)
@@ -1439,6 +1509,7 @@ priv fn Comp.local_or_const(mut c: Comp, konst: bool) fails { Refused } {
     let id = c.fresh()?
     let _ = c.new_var(id, if konst { VAR_CONST } else { VAR_REG })
     c.vars[c.vars.len() - 1].named_const = konst
+    if c.noting { c.note_local(0) }
     c.activate(1)?
     let _ = c.body(false, c.line)?
     c.f.p.locs[at].from = c.pc().to_u32()

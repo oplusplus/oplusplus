@@ -25,6 +25,12 @@ local function names(users, fallback = "anonymous")
   end
   return table.map(result, name -> name:trim())
 end
+
+print(table.concat(names({ { profile = { name = " Ann " } }, { hidden = true }, {} }), ", "))
+```
+
+```text
+Ann, anonymous
 ```
 
 Coming from Lua? See [moving from Lua](/docs/guides/from-lua/).
@@ -34,7 +40,12 @@ Coming from Lua? See [moving from Lua](/docs/guides/from-lua/).
 `a ?? b` is `a`, or `b` if `a` is nil. Unlike `or`, it keeps `false`. `b` only runs if it is needed.
 
 ```lua
-local color = options.color ?? true   -- false stays false
+local options = { color = false }
+print(options.color ?? true, options.size ?? 12)
+```
+
+```text
+false	12
 ```
 
 It binds as `or` does, from left to right: `1 + n ?? 5` is `(1 + n) ?? 5`, and `false ?? 1 or 2` is `(false ?? 1) or 2`.
@@ -51,6 +62,15 @@ If what is before `?.` is nil, the whole chain after it is nil, and nothing in i
 | `a:m?.(x)` | calls a method, if `a` has it |
 | `a?.b = c` | does nothing if `a` is nil, and `c` doesn't run |
 
+```lua
+local user = { tags = { "new" } }
+print(user.address?.city, user.tags?.[1], user.greet?.("hi"))
+```
+
+```text
+nil	new	nil
+```
+
 `a?.b.c` is nil if `a` is nil, but an error if only `a.b` is. `a?.b?.c` allows both. `false` isn't nil, so `false?.b` is an error.
 
 ## Short functions: `->`
@@ -63,6 +83,16 @@ If what is before `?.` is nil, the whole chain after it is nil, and nothing in i
 | <code>&#124;a, ...&#124; -> f(...)</code> | with more arguments. `...rest` works too |
 | `x -> do ... end` | with statements |
 
+```lua
+local words = { "pear", "fig", "apple" }
+table.sort(words, |a, b| -> #a < #b)
+print(table.concat(words, " "))
+```
+
+```text
+fig pear apple
+```
+
 - `x -> f(x)` returns all results of `f`, `x -> (f(x))` only the first.
 - A function with `do` returns nothing unless it has a `return`.
 
@@ -71,9 +101,14 @@ If what is before `?.` is nil, the whole chain after it is nil, and nothing in i
 `+=`, `-=`, `*=`, `/=`, `//=`, `%=`, `^=` and `..=`.
 
 ```lua
-count += 1
-text ..= "\n"
-list[next()] += f()   -- next() runs once
+local calls, list = 0, { 10, 20 }
+local function place() calls += 1 return calls end
+list[place()] += 5      -- place() runs once
+print(list[1], calls)
+```
+
+```text
+15	1
 ```
 
 - They are statements with one variable on the left, and no values.
@@ -86,10 +121,14 @@ list[next()] += f()   -- next() runs once
 `continue` goes on with the next round of the innermost `while`, `for` or `repeat` loop. It has to be the last statement of its block, as `break` in old versions of Lua.
 
 ```lua
-for _, line in ipairs(lines) do
+for _, line in ipairs({ "# a comment", "x = 1" }) do
   if line:starts_with("#") then continue end
-  run(line)
+  print(line)
 end
+```
+
+```text
+x = 1
 ```
 
 - Variables with `<close>` are closed, as at the end of a round.
@@ -99,7 +138,14 @@ end
 ## Default values for parameters
 
 ```lua
-local function connect(host, port = 80, path = "/")
+local function address(host, port = 80, path = "/")
+  return host .. ":" .. port .. path
+end
+print(address("a"), address("a", nil, "/b"))
+```
+
+```text
+a:80/	a:80/b
 ```
 
 - The default is for arguments that are left out or nil. `false` stays `false`.
@@ -110,7 +156,7 @@ local function connect(host, port = 80, path = "/")
 
 ## Library
 
-All of these return something new and leave their arguments alone.
+[All functions, with examples](/docs/guides/library/). All of these return something new and leave their arguments alone.
 
 | Tables | |
 |---|---|
@@ -154,4 +200,8 @@ All of these return something new and leave their arguments alone.
 - `require("./shapes")`, relative to the file that asks, doesn't exist, and `.luau` files can't be loaded.
 - For programs that look: this is a fifth function in `package.searchers`. `package.path` is unchanged.
 
-In version 0.8, programs needed `package.path = "./?.opp;" .. package.path` at their start. That still works.
+This needs a version newer than 0.8. In 0.8, programs need `package.path = "./?.opp;" .. package.path` at their start, which still works.
+
+## Tools
+
+`opp` also [finds mistakes, runs tests and tidies the spacing](/docs/guides/tools/) of O++ and Lua files.

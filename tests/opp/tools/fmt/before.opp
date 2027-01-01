@@ -1,0 +1,58 @@
+#!/usr/bin/env opp
+
+
+local   x<const>,y = 1,- -2   -- trailing   
+local t={a=1,["b"]=2 ,[ [[c]] ]=3,f=function ( a,b ) return a-b,-a end,}
+
+
+
+if x==1
+  and y~=2 then
+print ( "a",-x , not y,#t )
+      elseif y then t [1]= t . a else
+  -- a comment for else
+      foo{1,2}  foo "x"
+end
+for i=1,10 do local s=t
+    :m(function()
+  return 1
+  end)
+    continue end
+local g=|a,b|->a|b
+local h = || -> do
+y+=1
+end
+--[[ long
+   kept ]]
+local long = [[
+  a
+     b]]
+-- fmt: off
+local m = { 1,0,
+            0,1 }
+-- fmt: on
+local sum = a+
+b
+ *c
+::top:: goto   top
+local function v(a,b=1,...rest) return rest [1]..'x'.. 1 ..2 end
+while true do repeat local q = ~1 ~ 2 until (x) end
+foo(function()
+return 1 end, {
+1,
+2 })
+local wide={
+a=1 ;   b=2 ,
+  [1]=function()
+  end
+  ,
+}   --[==[ in
+ the middle]==]   local after=1
+if (a or
+b) and
+c then end
+a.b,c[1]=c[1],a . b
+return-1
+-- at the end   
+
+

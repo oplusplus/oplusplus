@@ -1,0 +1,15 @@
+local list = { 1, { x = "a" } }
+test("equal tables", || -> do
+  test.equal(list, { 1, { x = "a" } })
+  test.equal(0 / 0, 0 / 0)
+  local a, b = {}, {}
+  a.me, b.me = a, b
+  test.equal(a, b)
+end)
+test("errors", || -> do
+  local why = test.fails(|| -> error({ code = 5 }))
+  test.equal(why.code, 5)
+  test.fails(|| -> nil + 1, "arithmetic")
+  test.fails(|| -> test.equal(1, 2), "expected 2, got 1")
+  test.fails(|| -> test.fails(print), "expected an error")
+end)

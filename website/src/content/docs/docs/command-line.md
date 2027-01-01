@@ -48,6 +48,18 @@ opp main.opp
 
 [What O++ adds to Lua](/docs/guides/opp/) has a page of its own, and so has [moving from Lua](/docs/guides/from-lua/).
 
+## Tools
+
+These take files and folders instead of a script. [More about them](/docs/guides/tools/).
+
+| Option | What it does |
+|---|---|
+| `--check` | finds mistakes without running the program |
+| `--test` | runs the tests in `*_test.opp` and `*_test.lua` files |
+| `--fmt` | sets the spacing |
+
+They need a version newer than 0.8, and have to come before the script's name: `opp check` runs a file called `check`.
+
 ## LuaJIT's options
 
 With `--luajit`, these work as in LuaJIT.

@@ -193,10 +193,53 @@ int32_t opp_s_sample(uint64_t *state, uint32_t stop, uint32_t limit, uint32_t ms
   return setitimer(ITIMER_PROF, &t, NULL) == 0;
 #endif
 }
+/* For `opp --test`: halts the state after `ms` milliseconds, as Ctrl-C does, and then each time that it goes on after the error,
+   until `ms` is 0. Whether it had to. */
+static uint64_t *volatile timed;
+static volatile unsigned late;
+#ifdef _WIN32
+static VOID CALLBACK on_time(PVOID p, BOOLEAN fired) {
+  (void)p, (void)fired;
+#else
+static void on_time(int s) {
+  (void)s;
+#endif
+  uint64_t *w = timed;
+  if (w) late = struck = 1, halt(w);
+}
+int32_t opp_s_deadline(uint64_t *state, uint32_t stop, uint32_t limit, uint32_t ms) {
+  int32_t was = (int32_t)late;
+  flag = stop;
+  limits = limit;
+  timed = ms ? state : NULL;
+  late = 0;
+#ifdef _WIN32
+  static HANDLE timer;
+  if (timer) DeleteTimerQueueTimer(NULL, timer, INVALID_HANDLE_VALUE);
+  timer = NULL;
+  if (ms) CreateTimerQueueTimer(&timer, NULL, on_time, NULL, ms, 0, 0);
+#else
+  struct itimerval t;
+  memset(&t, 0, sizeof t);
+  if (ms) {
+    t.it_value.tv_sec = ms / 1000;
+    t.it_value.tv_usec = ms % 1000 * 1000;
+    struct sigaction a;
+    memset(&a, 0, sizeof a);
+    a.sa_handler = on_time;
+    a.sa_flags = SA_RESTART;
+    sigaction(SIGALRM, &a, NULL);
+  }
+  setitimer(ITIMER_REAL, &t, NULL);
+#endif
+  if (!ms && was) struck = 0;
+  return was;
+}
 /* Why the state was halted: how many samples are due, plus 2^31 for Ctrl-C. */
 uint32_t opp_s_halted(void) {
   unsigned n = ticks, c = struck;
   ticks = struck = 0;
+  if (late && timed) struck = 1, halt(timed);
   return (n & 0x7fffffff) | (c ? 0x80000000u : 0);
 }
 

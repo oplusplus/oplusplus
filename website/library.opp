@@ -1,0 +1,329 @@
+-- Every function of O++'s library. This makes the page src/content/docs/docs/guides/library.md and the end of public/llms.txt.
+--   opp website/library.opp         runs the examples, looks for functions that are missing here, and whether both files are up to date
+--   opp website/library.opp make    writes both files
+-- Lua's own: how to call it | what it gives ("-" for nothing) | what it does.
+local lua = {
+  { "Basic functions", "", [==[
+_G | a table | the table with all global variables
+_VERSION | "Lua 5.5" | the version of Lua that programs can count on
+assert(v [, message]) | its arguments | an error with `message` if `v` is nil or false
+collectgarbage([option [, ...]]) | depends on `option` | controls the garbage collector. `"count"` gives the memory in use in KB
+dofile([path]) | what the file returns | runs a file
+error(message [, level]) | doesn't return | raises an error. `level` 2 blames the caller, 0 adds no place
+getmetatable(v) | a table or nil | the metatable of `v`, or its field `__metatable`
+ipairs(t) | values for a `for` loop | goes over `t[1]`, `t[2]` and so on, up to the first nil
+load(chunk [, name [, mode [, env]]]) | a function, or nil and a message | compiles a string, or the pieces that a function gives
+loadfile([path [, mode [, env]]]) | a function, or nil and a message | compiles a file without running it
+next(t [, key]) | a key and its value, or nil | the entry after `key`. `next(t) == nil` means that `t` is empty
+pairs(t) | values for a `for` loop | goes over all entries, in no particular order, or as the metamethod `__pairs` says
+pcall(f, ...) | true and the results, or false and the error | calls `f(...)` and catches errors
+print(...) | - | writes its arguments with tabs between them and a line end
+rawequal(a, b) | true or false | `a == b` without metamethods
+rawget(t, key) | the value or nil | `t[key]` without metamethods
+rawlen(v) | a whole number | `#v` without metamethods
+rawset(t, key, value) | `t` | `t[key] = value` without metamethods
+require(name) | what the module returned, and where it was found | loads a module once. O++ also finds `.opp` files
+select(n, ...) | the arguments from number `n` on | with `"#"`, how many there are
+setmetatable(t, mt) | `t` | sets or, with nil, removes the metatable
+tonumber(v [, base]) | a number or nil | turns a string into a number
+tostring(v) | a string | turns any value into text
+type(v) | a string | `"nil"`, `"boolean"`, `"number"`, `"string"`, `"table"`, `"function"`, `"thread"` or `"userdata"`
+warn(message, ...) | - | writes a warning to standard error, if warnings are on
+xpcall(f, handler, ...) | as `pcall` | calls `f(...)`; `handler` gets the error first and can add a traceback
+]==] },
+  { "Strings", "string", [==[
+string.byte(s [, i [, j]]) | whole numbers | the bytes from `i` to `j`. Only the first byte without them
+string.char(...) | a string | the string with these bytes
+string.dump(f [, strip]) | a string | a Lua function as bytecode, which `load` takes
+string.find(s, pattern [, from [, plain]]) | start, end and captures, or nil | looks for a pattern, or with `plain` for the text itself
+string.format(format, ...) | a string | fills in `%d`, `%s`, `%5.2f`, `%q` and so on
+string.gmatch(s, pattern [, from]) | a function for a `for` loop | goes over all matches
+string.gsub(s, pattern, new [, n]) | the new string and the number of matches | replaces matches by a string, a table's entries or a function's results
+string.len(s) | a whole number | its length in bytes, as `#s`
+string.lower(s) | a string | with small letters, ASCII only
+string.match(s, pattern [, from]) | the captures or the match, or nil | looks for a pattern
+string.pack(format, ...) | a string | values as bytes
+string.packsize(format) | a whole number | the length of what `string.pack` gives
+string.rep(s, n [, sep]) | a string | `s` `n` times, with `sep` between
+string.reverse(s) | a string | the bytes backwards
+string.sub(s, i [, j]) | a string | the bytes from `i` to `j`. Negative numbers count from the end
+string.unpack(format, s [, from]) | the values, and where it stopped | reads what `string.pack` wrote
+string.upper(s) | a string | with capital letters, ASCII only
+]==] },
+  { "Tables", "table", [==[
+table.concat(list [, sep [, i [, j]]]) | a string | joins strings and numbers, with `sep` between
+table.create(n [, fields]) | a table | an empty table with room for `n` list elements
+table.insert(list, [at,] value) | - | adds a value at the end or at `at`
+table.move(a, from, to, at [, b]) | `b`, or `a` without it | copies `a[from]` to `a[to]` to `at` and the places after it
+table.pack(...) | a table | a list of the arguments, with their number in `n`
+table.remove(list [, at]) | the value | takes out the last element or the one at `at`
+table.sort(list [, less]) | - | sorts the list itself by `<` or by `less(a, b)`
+table.unpack(list [, i [, j]]) | the values | the elements as separate values
+]==] },
+  { "Numbers", "math", [==[
+math.abs(x) | a number | without its sign
+math.acos(x) | a float | the arc cosine, in radians
+math.asin(x) | a float | the arc sine, in radians
+math.atan(y [, x]) | a float | the arc tangent of `y / x`, in radians, in the right quadrant
+math.ceil(x) | a number | the next whole number that is not below `x`
+math.cos(x) | a float | the cosine of an angle in radians
+math.deg(x) | a float | radians as degrees
+math.exp(x) | a float | `e ^ x`
+math.floor(x) | a number | the next whole number that is not above `x`
+math.fmod(a, b) | a number | the rest of a division that rounds towards 0
+math.frexp(x) | `m` and `e` | `x = m * 2 ^ e`, with `m` from 0.5 to 1
+math.huge | infinity | larger than any other number
+math.ldexp(m, e) | a float | `m * 2 ^ e`
+math.log(x [, base]) | a float | the logarithm, natural without `base`
+math.max(x, ...) | a number | the largest argument
+math.maxinteger | 2^63 - 1 | the largest integer
+math.min(x, ...) | a number | the smallest argument
+math.mininteger | -2^63 | the smallest integer
+math.modf(x) | two numbers | the whole part and the fraction
+math.pi | 3.14159... | the number pi
+math.rad(x) | a float | degrees as radians
+math.random([m [, n]]) | a number | a float from 0 up to 1, or an integer from 1 to `m` or `m` to `n`
+math.randomseed([x [, y]]) | the two seeds | starts `math.random` anew
+math.sin(x) | a float | the sine of an angle in radians
+math.sqrt(x) | a float | the square root
+math.tan(x) | a float | the tangent of an angle in radians
+math.tointeger(x) | an integer or nil | the same number as an integer, if there is one
+math.type(x) | `"integer"`, `"float"` or nil | what kind of number it is
+math.ult(a, b) | true or false | `a < b` for integers without a sign
+]==] },
+  { "Input and output", "io", [==[
+io.close([file]) | as `file:close` | closes a file, or the standard output
+io.flush() | the file | writes what is still waiting for the standard output
+io.input([file]) | a file | the standard input, or sets it
+io.lines([path, ...]) | values for a `for` loop | goes over the lines of a file, and closes it at the end
+io.open(path [, mode]) | a file, or nil, a message and a number | opens a file. Modes: `"r"`, `"w"`, `"a"`, `"r+"`, `"w+"`, `"a+"`, and `b` at the end for bytes
+io.output([file]) | a file | the standard output, or sets it
+io.popen(command [, mode]) | a file, or nil and a message | starts a program and reads what it writes, or writes to it
+io.read(...) | what was read, or nil at the end | reads from the standard input, as `file:read`
+io.stderr | a file | for messages about errors
+io.stdin | a file | what the program gets
+io.stdout | a file | what the program writes
+io.tmpfile() | a file | a file that is gone when the program ends
+io.type(v) | `"file"`, `"closed file"` or nil | whether `v` is a file
+io.write(...) | the file | writes strings and numbers to the standard output
+file:close() | true, or nil and a message | closes it. For `io.popen` also how the program ended
+file:flush() | the file | writes what is still waiting
+file:lines(...) | a function for a `for` loop | goes over the lines, without closing the file
+file:read(...) | what was read, or nil at the end | `"l"` is a line (also without an argument), `"L"` one with its end, `"a"` all the rest, `"n"` a number, and a number that many bytes
+file:seek([from [, offset]]) | the new position | moves from `"set"`, `"cur"` or `"end"`
+file:setvbuf(mode [, size]) | true | how it is buffered: `"no"`, `"full"` or `"line"`
+file:write(...) | the file, or nil and a message | writes strings and numbers
+]==] },
+  { "System", "os", [==[
+os.clock() | a float | the processor time used, in seconds
+os.date([format [, time]]) | a string or table | a time as text, or as a table with `"*t"`
+os.difftime(a, b) | a float | the seconds from `b` to `a`
+os.execute([command]) | true or nil, `"exit"` or `"signal"`, and a number | runs a command in the system's shell
+os.exit([code [, close]]) | doesn't return | ends the program
+os.getenv(name) | a string or nil | a variable of the environment
+os.remove(path) | true, or nil and a message | deletes a file
+os.rename(old, new) | true, or nil and a message | renames or moves a file
+os.setlocale([locale [, category]]) | a string or nil | sets or gives the system's language rules
+os.time([t]) | a whole number | the seconds since 1970, now or for a table with `year`, `month`, `day`
+os.tmpname() | a string | a name for a temporary file
+]==] },
+  { "UTF-8", "utf8", [==[
+utf8.char(...) | a string | the characters with these numbers
+utf8.charpattern | a string | a pattern for one character
+utf8.codepoint(s [, i [, j [, lax]]]) | whole numbers | the numbers of the characters from byte `i` to `j`
+utf8.codes(s [, lax]) | values for a `for` loop | goes over the characters: the byte where each begins, and its number
+utf8.len(s [, i [, j [, lax]]]) | a whole number, or nil and a position | how many characters there are
+utf8.offset(s, n [, i]) | two whole numbers or nil | the bytes where character `n` begins and ends
+]==] },
+  { "Coroutines", "coroutine", [==[
+coroutine.close([co]) | true, or false and the error | ends a coroutine that waits, and closes its variables
+coroutine.create(f) | a coroutine | one that will run `f`
+coroutine.isyieldable([co]) | true or false | whether it can wait here
+coroutine.resume(co, ...) | true and the values, or false and the error | goes on with it
+coroutine.running() | a coroutine, and whether it is the main one | the one that runs
+coroutine.status(co) | a string | `"running"`, `"suspended"`, `"normal"` or `"dead"`
+coroutine.wrap(f) | a function | one that goes on with the coroutine at each call
+coroutine.yield(...) | what `resume` passes | waits, and gives values to the one who called `resume`
+]==] },
+  { "Modules", "package", [==[
+package.config | a string | the characters that paths are made of
+package.cpath | a string | where `require` looks for C libraries
+package.loaded | a table | the modules that are loaded, by name
+package.loadlib(path, name) | a function, or nil and a message | a function of a C library
+package.path | a string | where `require` looks for Lua files
+package.preload | a table | functions that load a module, by name
+package.searchers | a list | the functions that `require` looks with
+package.searchpath(name, path [, sep [, rep]]) | a path, or nil and a message | looks for a file as `require` does
+]==] },
+  { "Debugging", "debug", [==[
+debug.debug() | - | reads commands and runs them, until `cont`
+debug.gethook([co]) | the hook, its mask and count | the hook that is set
+debug.getinfo([co,] f [, what]) | a table or nil | about a function or a level of the stack: name, file, line
+debug.getlocal([co,] level, n) | its name and value, or nil | a local variable
+debug.getmetatable(v) | a table or nil | the metatable, without asking `__metatable`
+debug.getregistry() | a table | the table for C libraries
+debug.getupvalue(f, n) | its name and value, or nil | a variable from outside that `f` uses
+debug.getuservalue(u [, n]) | the value, and whether it has one | a value that belongs to a userdata
+debug.sethook([co,] hook, mask [, count]) | - | calls `hook` at calls, returns, lines or every `count` instructions
+debug.setlocal([co,] level, n, value) | its name or nil | changes a local variable
+debug.setmetatable(v, mt) | `v` | sets the metatable of any value
+debug.setupvalue(f, n, value) | its name or nil | changes a variable from outside
+debug.setuservalue(u, value [, n]) | `u` or nil | changes a value that belongs to a userdata
+debug.traceback([co,] [message [, level]]) | a string | the calls that led here
+debug.upvalueid(f, n) | a userdata or nil | tells whether two functions share a variable
+debug.upvaluejoin(f1, n1, f2, n2) | - | makes `f1` use the variable of `f2`
+]==] },
+}
+
+-- O++'s own: how to call it, what it gives, what it does, an example and what that prints.
+local own = {
+  { "table.map(t, f, ...)", "a table", "the same keys with `f(value, key, ...)` as values. Where that is nil, the key is missing",
+    'local prices = table.map({ 1, 2, 3 }, x -> x * 10)\nprint(table.concat(prices, " "))', "10 20 30" },
+  { "table.filter(list, f, ...)", "a list", "the values for which `f(value, index, ...)` is true",
+    'local even = table.filter({ 1, 2, 3, 4 }, x -> x % 2 == 0)\nprint(table.concat(even, " "))', "2 4" },
+  { "table.reduce(list, f [, init])", "a value", "`f(result, value, index)` from value to value. Without `init` the first value is the start, and an empty list is an error",
+    'print(table.reduce({ 1, 2, 3 }, |sum, x| -> sum + x, 0))', "6" },
+  { "table.find(list, value [, from])", "a whole number or nil", "the index of the first equal value",
+    'print(table.find({ "a", "b", "c" }, "b"), table.find({ "a" }, "z"))', "2\tnil" },
+  { "table.keys(t)", "a list", "the keys, in no particular order",
+    'local names = table.keys({ b = 1, a = 2 })\ntable.sort(names)\nprint(table.concat(names, " "))', "a b" },
+  { "table.values(t)", "a list", "the values, in no particular order",
+    'local ages = table.values({ ann = 31, bob = 27 })\ntable.sort(ages)\nprint(table.concat(ages, " "))', "27 31" },
+  { "table.merge(a, b, ...)", "a table", "one table with the keys of all. Later ones win",
+    'local options = table.merge({ port = 80, host = "a" }, { port = 8080 })\nprint(options.port, options.host)', "8080\ta" },
+  { "string.split(s [, sep [, limit]])", "a list", 'the parts between `sep`, which is plain text and `","` if left out. At most `limit` parts; the last one has the rest. With `""`, a list of bytes',
+    'print(table.concat(("a,b,,c"):split(), "|"))\nprint(table.concat(("k=v=w"):split("=", 2), "|"))', "a|b||c\nk|v=w" },
+  { "string.trim(s [, chars])", "a string", "`s` without the spaces, tabs and line ends at its ends, or without the characters in `chars`",
+    'print("[" .. ("  hello \\n"):trim() .. "]", ("--x--"):trim("-"))', "[hello]\tx" },
+  { "string.starts_with(s, prefix)", "true or false", "whether `s` begins with this plain text",
+    'print(("main.opp"):starts_with("main"))', "true" },
+  { "string.ends_with(s, suffix)", "true or false", "whether `s` ends with this plain text",
+    'print(("main.opp"):ends_with(".lua"))', "false" },
+  { "math.clamp(x, min, max)", "a number", "`x`, or the limit that it is beyond",
+    'print(math.clamp(12, 0, 10), math.clamp(5, 0, 10))', "10\t5" },
+  { "math.round(x)", "a number", "the nearest whole number. From the middle it goes away from 0. Too large ones stay floats",
+    'print(math.round(2.5), math.round(-2.5), math.round(2.4))', "3\t-3\t2" },
+  { "math.sign(x)", "1, -1 or 0", "the sign of a number",
+    'print(math.sign(-3), math.sign(0), math.sign(7))', "-1\t0\t1" },
+  { "math.lerp(a, b, t)", "a number", "the value between `a` (`t` = 0) and `b` (`t` = 1). Beyond those, it goes on in the same direction",
+    'print(math.lerp(0, 10, 0.25))', "2.5" },
+}
+
+local bad = false
+local function fail(...) bad = true print("FAIL", ...) end
+
+-- All names in `lua` and `own`, and what the library has.
+local listed = {}
+local function name_of(call) return call:match("^[%w_.:]+") end
+for _, section in ipairs(lua) do
+  section.list = {}
+  for call, gives, does in section[3]:gmatch("([^\n]-) | ([^\n]-) | ([^\n]+)") do
+    section.list[#section.list + 1] = { name = name_of(call), call = call, gives = gives == "-" and "nothing" or gives, does = does }
+    listed[name_of(call)] = true
+  end
+end
+for _, f in ipairs(own) do
+  if listed[name_of(f[1])] then fail("listed twice", f[1]) end
+  listed[name_of(f[1])] = true
+end
+local there = {}
+for name, value in pairs(_G) do
+  if name == "arg" then continue end
+  if type(value) ~= "table" or name == "_G" then there[name] = true continue end
+  for key in pairs(value) do there[name .. "." .. key] = true end
+end
+for name in pairs(getmetatable(io.stdout).__index) do there["file:" .. name] = true end
+for name in pairs(there) do if not listed[name] then fail(name .. " is missing in website/library.opp") end end
+for name in pairs(listed) do if not there[name] then fail(name .. " doesn't exist") end end
+
+-- What an example prints, or its error.
+local function run(code)
+  local out = {}
+  local env = setmetatable({
+    print = |...list| -> do
+      for i = 1, list.n do list[i] = tostring(list[i]) end
+      out[#out + 1] = table.concat(list, "\t")
+    end,
+  }, { __index = _G })
+  local f, why = load(code, "=example", "t", env)
+  if not f then return why end
+  local ok, err = pcall(f)
+  return ok and table.concat(out, "\n") or err
+end
+for _, f in ipairs(own) do
+  local got = run(f[4])
+  if got ~= f[5] then fail(f[1] .. " prints " .. got) end
+end
+
+local page, short = {}, {}
+local function add(...) page[#page + 1] = table.concat({ ... }) end
+local function cell(s) return (s:gsub("|", "\\|")) end
+add [==[
+---
+title: Library
+description: Every function that O++ programs can use, with its parameters and results.
+sidebar: { order: 1.5 }
+---
+
+<!-- Made by website/library.opp; change that one. -->
+
+O++ has all of Lua 5.5's library and 15 functions more. Square brackets mean that an argument can be left out.
+
+:::note
+O++'s own functions need O++ 0.8 or newer, and [O++ programs](/docs/guides/opp/): files that end in `.opp`, or `opp --opp`.
+:::
+
+## O++'s own
+
+They return something new and leave their arguments alone. Wrong arguments are an error. [More about them](/docs/guides/opp/#library).
+]==]
+for _, f in ipairs(own) do
+  add("### `", f[1], "`\n")
+  add("Gives ", f[2], ": ", f[3], ".\n")
+  add("```lua\n", f[4], "\n```\n\n```text\n", f[5], "\n```\n")
+  short[#short + 1] = "- `" .. f[1] .. "` -> " .. f[2] .. ": " .. f[3]
+end
+add("The functions in `string` also work as methods: `s:trim()` is `string.trim(s)`.\n")
+short[#short + 1] = "\n### Lua 5.5's own\n"
+for _, section in ipairs(lua) do
+  add("## ", section[1], "\n\nFrom Lua 5.5. Each name links to the Lua manual.\n\n| Call | Gives | What it does |\n|---|---|---|")
+  for _, f in ipairs(section.list) do
+    add("| [`", cell(f.call), "`](https://www.lua.org/manual/5.5/manual.html#pdf-", f.name, ") | ", cell(f.gives), " | ", cell(f.does), " |")
+  end
+  add("")
+  short[#short + 1] = "- " .. section[1] .. ": " .. table.concat(table.map(section.list, f -> "`" .. f.call .. "`"), ", ")
+end
+
+local here = arg[0]:match("^(.*)[/\\]") ?? "."
+local function read(path)
+  local f = assert(io.open(here .. path, "rb"))
+  local text = f:read("a")
+  f:close()
+  return text
+end
+local function result(path, text)
+  if arg[1] == "make" then
+    local f = assert(io.open(here .. path, "wb"))
+    f:write(text)
+    f:close()
+  elseif read(path) ~= text then fail(path .. " is not up to date: run `opp website/library.opp make`") end
+end
+result("/src/content/docs/docs/guides/library.md", table.concat(page, "\n"))
+-- The start of llms.txt is written by hand; its examples run too.
+local mark = "## Library\n"
+local start = read("/public/llms.txt"):match("^(.-)\n" .. mark)
+if not start then error("llms.txt has no '## Library'") end
+result("/public/llms.txt", start .. "\n" .. mark .. "\n### O++'s own\n\n" .. table.concat(short, "\n") .. "\n")
+
+-- An example in the pages is checked if a block with the output follows it.
+local checked = 0
+for _, path in ipairs({ "/public/llms.txt", "/src/content/docs/docs/guides/opp.md", "/src/content/docs/docs/guides/tools.md", "/src/content/docs/docs/guides/library.md" }) do
+  for code, out in read(path):gmatch("```lua\n([^`]-)\n```\n\n```text\n([^`]-)\n```") do
+    checked += 1
+    local got = run(code)
+    if got ~= out then fail(path .. ": an example prints\n" .. got .. "\ninstead of\n" .. out) end
+  end
+end
+if checked < #own + 5 then fail("only " .. checked .. " examples were found") end
+if bad then os.exit(1) end
+print("the library's pages are up to date, and " .. checked .. " examples work")

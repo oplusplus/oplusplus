@@ -809,6 +809,11 @@ Started 2026-12-28. The interpreter, C modules, the FFI and callbacks work on AR
 - `t[k] += f()` copies `t` and `k` first (`own_copy`), as `f` may assign to them. LuaJIT mode doesn't.
 - `OPP_PRELUDE` has the library, itself in O++. Run `tests/ready.sh make` after changes. Functions with `...` get no code for their loops, so what does the work has none. Their errors are meant for the caller's caller, and `Vm.push_where`
   leaves out their own lines.
+- Modules: `Vm.add_home_searcher` puts a fifth function into `package.searchers`. `vm.lib.home` is the program's folder.
+- Tools: `cli/tools.blood` has `--check`, `--fmt` and `--test` as a program in O++ (`TOOLS`, and `TESTS` for what test files see). It runs in a state of its own and asks `tool` for what it can't do itself. `Vm.look` compiles
+  a text and notes its tokens and names (`Comp.noting`): whoever adds syntax to the parser has to note the names that it uses, and say in `TOOLS` what spaces it gets. `tests/tools.sh OPP show > tests/opp/tools.txt` after a change, and read the difference.
+  The formatter compares the words before it writes; "please report this" in a run over `out/corpus` is a mistake in it. An interruption goes through `pcall`, so a test that hangs ends its file.
+- `website/library.opp` has every function of the library: `opp website/library.opp make` writes the page and the end of `llms.txt`, and without `make` it checks them, and all examples in the guides that have a block with their output.
 - `tests/opp.sh` tests it, `tests/fuzz/opp.py` writes random programs in O++ and the same in Lua 5.5, and `tests/opp/examples` has pairs of programs.
 - `a and b or c` must not become `a and b ?? c`: that is `false` if `a` is.
 - With `--opp` in front of a script, `arg[-1]` is the option. Programs that start themselves again by that fail. To run real projects in O++, make a build in which `LUA55` has `opp: true`.

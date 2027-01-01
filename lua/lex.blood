@@ -77,6 +77,18 @@ pub struct Token { pub t: i64, pub v: Value }
 @derive(Copy)
 pub struct Place { pub from: u64, pub to: u64, pub line: i64, pub col: i64 }
 
+/// What `Comp.notes` has besides tokens, which are noted by their number with the level of functions that they are in. All have a
+/// kind, where it begins and ends, and one more number. A local variable that is read or written comes with the index of its
+/// declaration, a global one with the level of functions.
+pub const NOTE_READ: u32 = 1000
+pub const NOTE_WRITE: u32 = 1001
+pub const NOTE_GLOBAL_READ: u32 = 1002
+pub const NOTE_GLOBAL_WRITE: u32 = 1003
+pub const NOTE_LOCAL: u32 = 1004
+pub const NOTE_GLOBAL: u32 = 1005
+/// Where the source is refused.
+pub const NOTE_REFUSED: u32 = 1006
+
 pub const EOZ: i64 = -1
 
 @inline(always)
@@ -183,12 +195,19 @@ pub fn Comp.next(mut c: Comp) fails { Refused } {
         c.ahead.t = TK_EOS
     } else {
         c.t = c.scan()?
+        if c.noting { c.mark.to = c.pos }
     }
+    if c.noting { c.note_token() }
     c.place = c.mark
 }
+@inline(never)
+priv fn Comp.note_token(mut c: Comp) { c.before = c.place.to; c.note(c.t.t.to_u32(), c.mark, c.outer.len().to_u32()) }
+@inline(never)
+pub fn Comp.note(mut c: Comp, kind: u32, at: Place, more: u32) { c.notes.push(kind); c.notes.push(at.from.to_u32()); c.notes.push(at.to.to_u32()); c.notes.push(more) }
 
 pub fn Comp.look_ahead(mut c: Comp) -> i64 fails { Refused } {
     c.ahead = c.scan()?
+    if c.noting { c.mark.to = c.pos }
     c.ahead.t
 }
 
@@ -200,6 +219,7 @@ priv fn Comp.scan(mut c: Comp) -> Token fails { Refused } {
     c.buf.clear()
     if c.mode.luau { return c.scan_luau() }
     loop {
+        c.mark.from = c.pos
         let ch = c.cur()
         if ch == EOZ { return Token { t: TK_EOS, v: VNIL } }
         match ch.to_u8() {

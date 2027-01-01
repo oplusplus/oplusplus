@@ -96,9 +96,17 @@ local function names(users, fallback = "anonymous")
 end
 ```
 
-The documentation has [the whole language](https://oplusplus.org/docs/guides/opp/) and [what to know when moving from Lua](https://oplusplus.org/docs/guides/from-lua/).
+The documentation has [the whole language](https://oplusplus.org/docs/guides/opp/), [the library](https://oplusplus.org/docs/guides/library/) and [what to know when moving from Lua](https://oplusplus.org/docs/guides/from-lua/).
 
 `require` also finds `.opp` files in the program's folder. In Blood this mode is `vm.use_opp()`, in C `opp_opp(L)`, and the playground has it too.
+
+Three tools for O++ and Lua 5.5 files are part of `opp` ([more about them](https://oplusplus.org/docs/guides/tools/)):
+
+```sh
+opp --check             # finds mistakes without running the program, also as JSON
+opp --test              # runs the tests in files that end in _test.opp
+opp --fmt .             # sets the spacing
+```
 
 ## Run Lua 5.1, LuaJIT and Luau programs
 

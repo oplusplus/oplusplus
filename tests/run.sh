@@ -20,6 +20,8 @@ if has fixed; then
 cp -r "$src/testes" "$W/src"; (cd "$W/src" && sed -i -f "$root/tests/deviations.sed" *.lua)
 one() { # each test gets its own copy, as they write files. The build may have an option: opp:--opp
   b=$root/out/${1%%:*}; o=${1#${1%%:*}}; name=$2; log=$W/$1.$2; cp -r "$W/src" "$log"; cd "$log"
+  # O++ also says which files in the program's folder it looked for.
+  [ "$o" != :--opp ] || sed -i 's/^  assert(msg == expected)$/  assert(msg:sub(1, #expected) == expected)/' attrib.lua
   case $name in main) set -- main.lua;; all) set -- -e _U=true all.lua;; *) set -- -e "_port=true _soft=true _nomsg=true" "$name.lua";; esac
   timeout 120 "$b" ${o#:} "$@" </dev/null >"$log.log" 2>&1 && echo "pass $name" || { echo "FAIL $name with $b ${o#:}"; tail -5 "$log.log"; }
 }
@@ -36,6 +38,7 @@ tests/ready.sh | cmp - lua/ready.blood && echo "the compiled library code is up 
 ln -s "$root/out/opp" "$W/luau"
 for b in "../../out/opp" "../../out/opp -joff" "../../out/opp-eager --luau" "$W/luau"; do for t in tests/luau/*.luau; do t=$(basename $t .luau); (cd tests/luau; { timeout 60 $b $t.luau 2>&1 || echo "exit code $?"; } | cmp - $t.txt) && echo "$t is as in Luau" || { echo "FAIL $t.luau with $b"; bad=1; }; done; done
 tests/opp.sh out/opp out/opp-eager || bad=1
+tests/tools.sh out/opp out/opp-eager || bad=1
 # What LuaJIT 2.1 prints for bit.lua is in bit.txt.
 for b in out/opp out/opp-eager; do timeout 60 $b --lua51 tests/bit.lua 2>&1 | cmp - tests/bit.txt && echo "bit is as in LuaJIT" || { echo "FAIL bit.lua with $b"; bad=1; }; done
 # What LuaJIT 2.1 prints for each is in a .txt file. On ARM64 Linux C's `char` has no sign.
