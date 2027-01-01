@@ -1,0 +1,93 @@
+return all(table.map({ 1, 2, 3 }, x -> x * 2), table.map({ a = 1, b = 2 }, |v, k| -> k .. v), table.map({}, x -> x))	=>	true {2 4 6} {a="a1" b="b2"} {}
+return all(table.map({ 1, 2, 3, 4 }, x -> x % 2 == 0 and x or nil))	=>	true {2=2 4=4}
+return all(table.map({ 1, x = false }, v -> v == false), table.map({ 1, 2 }, |v, k, a, b| -> (a or 0) + b, nil, 5), table.map({ 1 }, || -> do return 1, 2 end))	=>	true {false x=true} {5 5} {1}
+local t = setmetatable({ 1, 2 }, { x = 1 }) local r = table.map(t, x -> x) return r ~= t, getmetatable(r), #t	=>	true true nil 2
+return all(table.map(setmetatable({}, { __pairs = || -> (next, { p = 1 }) }), x -> x))	=> refused	t:1: ')' expected near ','
+return all(table.map(setmetatable({}, { __pairs = function() return next, { p = 1 } end }), x -> x))	=>	true {p=1}
+local t = {} t[3] = 'c' t[7] = 'g' return all(table.map(t, string.upper))	=>	true {3="C" 7="G"}
+return all(table.map({ 2 }, setmetatable({}, { __call = |_, x| -> x + 1 })))	=>	true {3}
+return all(table.filter({ 1, 2, 3, 4 }, x -> x % 2 == 0), table.filter({ 5, 6, 7 }, |_, i| -> i ~= 2), table.filter({ 1, 2, nil, 4 }, || -> true), table.filter({ a = 1 }, || -> true))	=>	true {2 4} {5 7} {1 2} {}
+return all(table.filter({ false, 1, false }, x -> not x), table.filter({ 1, 5, 9 }, |x, _, low, high| -> x > low and x < high, 2, 8))	=>	true {false false} {5}
+return table.reduce({ 1, 2, 3 }, |a, x| -> a + x), table.reduce({ 1, 2, 3 }, |a, x, i| -> a + x * i, 10), table.reduce({}, |a, x| -> a + x, 0), table.reduce({ 7 }, error)	=>	true 6 24 0 7
+return table.reduce({ 1, 2 }, |a, x| -> (a ?? 'nil') .. x, nil), table.reduce({}, error, nil), table.reduce({ 'a', 'b' }, |a, x, i| -> a .. x .. i), table.reduce({ 1 }, |a| -> a, false)	=>	true nil12 nil ab2 false
+return table.reduce({}, |a, x| -> a + x)	=>	false bad argument #1 to 'reduce' (an empty list needs an initial value)
+return table.reduce({ a = 1 }, |a, x| -> a + x)	=>	false bad argument #1 to 'reduce' (an empty list needs an initial value)
+return table.find({ 'a', 'b', 'a' }, 'a'), table.find({ 'a', 'b', 'a' }, 'a', 2), table.find({ 1, 2 }, 3), table.find({ 1, nil, 3 }, 3), table.find({ x = 1 }, 1), table.find({ 1, 2 }, 2.0), table.find({ 1 }, nil), table.find({ 0/0 }, 0/0), table.find({ 1, 2 }, 2, 9), table.find({ 1, 2 }, 2, '2')	=>	true 1 3 nil nil nil 2 nil nil nil 2
+local m = { __eq = || -> true } return table.find({ setmetatable({}, m) }, setmetatable({}, m)), table.find({ {} }, {}), table.find({ false }, false)	=>	true 1 nil 1
+local k = table.keys({ a = 1, b = 2, 5 }) table.sort(k, |a, b| -> tostring(a) < tostring(b)) local v = table.values({ a = 1, b = false, 5 }) table.sort(v, |a, b| -> tostring(a) < tostring(b)) return all(k, v, table.keys({}), table.values({}), table.values({ 3, 2, 1 }))	=>	true {1 "a" "b"} {1 5 false} {} {} {3 2 1}
+return all(table.merge({ 1, 2, 3, a = 1 }, { 9, b = 2 }, { a = 5 }), table.merge({}), table.merge({ x = false }, { y = 1 }))	=>	true {9 2 3 a=5 b=2} {} {x=false y=1}
+local inner = {} local a = setmetatable({ inner }, {}) local r = table.merge(a) return r[1] == inner, r ~= a, getmetatable(r)	=>	true true true nil
+return string.len(all(table.pack(string.byte(('x'):rep(50), 1, -1))))	=>	true 206
+return all(string.split('a,b,c'), string.split('a b', ' '), string.split(',a,,b,'), string.split('', ','), string.split('abc', ''), string.split('', ''), string.split('a--b', '--'), string.split('---', '--'), string.split('a.b', '.'), string.split('a%sb', '%s'), string.split('abc', 'abcd'))	=>	true {"a" "b" "c"} {"a" "b"} {"" "a" "" "b" ""} {""} {"a" "b" "c"} {} {"a" "b"} {"" "-"} {"a" "b"} {"a" "b"} {"abc"}
+return all(string.split('a,b,c,d', ',', 2), string.split('a,b', ',', 1), string.split('a,b', ',', 2), string.split('a,b', ',', 9), string.split('abc', '', 2), string.split('abc', '', 1), string.split('abc', '', 3), string.split('a,b', nil, 1))	=>	true {"a" "b,c,d"} {"a,b"} {"a" "b"} {"a" "b"} {"a" "bc"} {"abc"} {"a" "b" "c"} {"a,b"}
+return all(('x\0y\0z'):split('\0')), all(string.split(1203, 0), string.split('a1b', 1), string.split('é,ü'), string.split('a,b,c', ',', '2'), string.split('a,b,c', ',', 2.0))	=>	true {"x" "y" "z"} {"12" "3"} {"a" "b"} {"é" "ü"} {"a" "b,c"} {"a" "b,c"}
+return all((' \t\r\n\v\fa b \n'):trim(), (''):trim(), ('   '):trim(), ('a'):trim(), ('xxaxbxx'):trim('x'), ('[a]'):trim('[]'), ('%a.'):trim('.%'), (' a '):trim(''), ('\0a\0'):trim('\0'), ('\u{a0}a'):trim() == '\u{a0}a', string.trim(12))	=>	true "a b" "" "" "a" "axb" "a" "a" " a " "a" true "12"
+return ('abc'):starts_with('ab'), ('abc'):starts_with('b'), ('abc'):starts_with(''), ('abc'):starts_with('abcd'), ('a.c'):starts_with('a%'), (''):starts_with(''), string.starts_with(123, 12)	=>	true true false true false false true true
+return ('abc'):ends_with('bc'), ('abc'):ends_with('b'), ('abc'):ends_with(''), ('abc'):ends_with('xabc'), ('abc'):ends_with('abc'), (''):ends_with(''), string.ends_with(123, 23)	=>	true true false true false true true true
+return all(math.clamp(5, 1, 3), math.clamp(0, 1, 3), math.clamp(2, 1, 3), math.clamp(2.0, 1, 3), math.clamp(5, 1, 3.0), math.clamp(1, 1, 1), math.clamp('5', 1, 3), math.clamp(-math.huge, -1, 1), math.clamp(math.mininteger, math.mininteger, 0))	=>	true 3 1 2 2f 3f 1 3 -1 -9223372036854775808
+local n = math.clamp(0/0, 1, 2) return n ~= n	=>	true true
+return math.clamp(1, 3, 2)	=>	false bad argument #3 to 'clamp' (max must be greater than or equal to min)
+return math.clamp(1, 0/0, 2)	=>	false bad argument #3 to 'clamp' (max must be greater than or equal to min)
+return all(math.round(2.5), math.round(-2.5), math.round(2.4), math.round(-2.4), math.round(0.49999999999999994), math.round(-0.3), math.round(7), math.round(math.maxinteger), math.round(4503599627370497.5), math.round(2^53), math.round(2^62), math.round(2^63), math.round(-2^63), math.round(1e300), math.round(math.huge), math.round(-math.huge), math.round('1.5'), math.round(-0.0))	=>	true 3 -3 2 -2 0 0 7 9223372036854775807 4503599627370498 9007199254740992 4611686018427387904 9.2233720368547758e+18f -9223372036854775808 1.0000000000000001e+300f inff -inff 2 0
+local n = math.round(0/0) return n ~= n	=>	true true
+return all(math.sign(5), math.sign(-0.1), math.sign(0), math.sign(-0.0), math.sign(0/0), math.sign(math.huge), math.sign(-math.huge), math.sign(math.mininteger), math.sign('-3'))	=>	true 1 -1 0 0 0 1 -1 -1 -1
+return all(math.lerp(0, 10, 0.5), math.lerp(1, 3, 0), math.lerp(1, 3, 1), math.lerp(1, 3.5, 1.0), math.lerp(10, 20, 2), math.lerp(10, 20, -1), math.lerp(3, 3, 0.3), math.lerp(1, 2, 0.25), math.lerp('1', '3', '0.5'))	=>	true 5f 1 3 3.5f 30f 0f 3f 1.25f 2f
+local a, b = math.mininteger, math.maxinteger return all(math.lerp(a, b, 0.5), math.lerp(b, a, 0.5), math.lerp(a, b, 0), math.lerp(a, b, 1), math.lerp(-1e308, 1e308, 0.5), math.lerp(1e308, -1e308, 0.25), math.lerp(b - 1, b, 0.5), math.lerp(-3, 4, 0.5))	=>	true -0.5f -0.5f -9223372036854775808 9223372036854775807 0f 5.0000000000000001e+307f 9.2233720368547758e+18f 0.5f
+return all(math.lerp(0, math.huge, 0.5), math.lerp(1, 2, math.huge), math.lerp(math.huge, 1, 0), math.lerp(0, 1, -math.huge))	=>	true inff inff inff -inff
+local n = math.lerp(-1, 1, 0/0) return n ~= n	=>	true true
+table.map()	=>	false t:1: bad argument #1 to 'map' (table expected, got nil)
+table.map('x', print)	=>	false t:1: bad argument #1 to 'map' (table expected, got string)
+table.map({})	=>	false t:1: bad argument #2 to 'map' (function expected, got nil)
+table.map({}, 5)	=>	false t:1: bad argument #2 to 'map' (function expected, got number)
+table.filter(1, print)	=>	false t:1: bad argument #1 to 'filter' (table expected, got number)
+table.filter({}, {})	=>	false t:1: bad argument #2 to 'filter' (function expected, got table)
+table.reduce(nil, print)	=>	false t:1: bad argument #1 to 'reduce' (table expected, got nil)
+table.reduce({ 1 })	=>	false t:1: bad argument #2 to 'reduce' (function expected, got nil)
+table.find()	=>	false t:1: bad argument #1 to 'find' (table expected, got nil)
+table.find({}, 1, 0)	=>	false t:1: bad argument #3 to 'find' (index out of range)
+table.find({}, 1, 1.5)	=>	false t:1: bad argument #3 to 'find' (number has no integer representation)
+table.find({}, 1, 'x')	=>	false t:1: bad argument #3 to 'find' (number expected, got string)
+table.keys(1)	=>	false t:1: bad argument #1 to 'keys' (table expected, got number)
+table.values()	=>	false t:1: bad argument #1 to 'values' (table expected, got nil)
+table.merge()	=>	false t:1: bad argument #1 to 'merge' (table expected, got no value)
+table.merge({}, 1)	=>	false t:1: bad argument #2 to 'merge' (table expected, got number)
+table.merge({}, nil, {})	=>	false t:1: bad argument #2 to 'merge' (table expected, got nil)
+table.keys(io.stdout)	=>	false t:1: bad argument #1 to 'keys' (table expected, got FILE*)
+string.split()	=>	false t:1: bad argument #1 to 'split' (string expected, got nil)
+string.split({})	=>	false t:1: bad argument #1 to 'split' (string expected, got table)
+string.split('a', {})	=>	false t:1: bad argument #2 to 'split' (string expected, got table)
+string.split('a', ',', 0)	=>	false t:1: bad argument #3 to 'split' (limit must be at least 1)
+string.split('a', ',', -1)	=>	false t:1: bad argument #3 to 'split' (limit must be at least 1)
+string.split('a', ',', 1.5)	=>	false t:1: bad argument #3 to 'split' (number has no integer representation)
+string.split('a', ',', {})	=>	false t:1: bad argument #3 to 'split' (number expected, got table)
+string.trim()	=>	false t:1: bad argument #1 to 'trim' (string expected, got nil)
+string.trim('a', {})	=>	false t:1: bad argument #2 to 'trim' (string expected, got table)
+string.starts_with('a')	=>	false t:1: bad argument #2 to 'starts_with' (string expected, got nil)
+string.starts_with(nil, 'a')	=>	false t:1: bad argument #1 to 'starts_with' (string expected, got nil)
+string.ends_with('a')	=>	false t:1: bad argument #2 to 'ends_with' (string expected, got nil)
+string.ends_with({}, 'a')	=>	false t:1: bad argument #1 to 'ends_with' (string expected, got table)
+math.clamp()	=>	false t:1: bad argument #1 to 'clamp' (number expected, got nil)
+math.clamp(1)	=>	false t:1: bad argument #2 to 'clamp' (number expected, got nil)
+math.clamp(1, 2)	=>	false t:1: bad argument #3 to 'clamp' (number expected, got nil)
+math.clamp(1, 'x', 2)	=>	false t:1: bad argument #2 to 'clamp' (number expected, got string)
+math.round()	=>	false t:1: bad argument #1 to 'round' (number expected, got nil)
+math.round('x')	=>	false t:1: bad argument #1 to 'round' (number expected, got string)
+math.sign({})	=>	false t:1: bad argument #1 to 'sign' (number expected, got table)
+math.lerp(1, 2)	=>	false t:1: bad argument #3 to 'lerp' (number expected, got nil)
+math.lerp(1)	=>	false t:1: bad argument #2 to 'lerp' (number expected, got nil)
+math.lerp()	=>	false t:1: bad argument #1 to 'lerp' (number expected, got nil)
+local t = {}
+
+table.map(nil, print)	=>	false t:3: bad argument #1 to 'map' (table expected, got nil)
+return table.map({ 1 }, function(x) return x.y.z end)	=>	false t:1: attempt to index a number value (local 'x')
+return table.map({ 1 }, || -> error('mine', 0))	=>	false mine
+return table.map({ 1 }, || -> error('by the caller', 2))	=>	false by the caller
+return table.map({ '10' }, tonumber)	=>	false bad argument #2 to 'f' (base out of range)
+return table.filter({ {} }, string.rep)	=>	false bad argument #1 to 'f' (string expected, got table)
+return select(2, pcall(table.filter, { 1 }, || -> error({ code = 5 }))).code	=>	true 5
+local function f() return table.keys(1) end f()	=>	false t:1: bad argument #1 to 'keys' (table expected, got number)
+C	[C]
+1	2	{50 60}
+a	b	2
+41032920
+3739830.0

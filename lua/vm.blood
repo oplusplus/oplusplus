@@ -664,6 +664,8 @@ pub fn Vm.as_told(vm: Vm, msg: [u8]) -> [u8] {
 /// Appends `source:line: ` for a Lua frame.
 pub fn Vm.push_where(mut vm: Vm, f: Frame) {
     let p = vm.clos[f.cl].proto.to_u64()
+    // As for a function in C.
+    if vm.mode.opp && vm.of_library(p.to_u32()) { return }
     if vm.protos[p].source == 0 || vm.protos[p].nlines == 0 {
         if vm.protos[p].source == 0 { vm.buf.push_str("?:?: ") } else {
             push_chunk_id(mut vm.buf, vm.s.view(vm.protos[p].source.to_u64()), vm.mode.id_size())

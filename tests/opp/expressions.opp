@@ -1,22 +1,5 @@
 -- `??`, `?.` and short functions. What it has to print is in expressions.txt.
-local function show(...)
-  local t = table.pack(...)
-  for i = 1, t.n do t[i] = tostring(t[i]) end
-  return table.concat(t, " ")
-end
-local function run(...)
-  for _, s in ipairs { ... } do
-    local f, e = load(s, "=t")
-    if f then
-      local got = show(pcall(f))
-      print(s, "=>", got)
-      -- And from bytecode.
-      local again = show(pcall(assert(load(string.dump(f), "=t", "b"))))
-      if again ~= got then print("FROM BYTECODE", again) end
-    else print(s, "=> refused", e) end
-  end
-end
-
+local run = require("run")
 -- `??`
 run("local a return a ?? 5, false ?? 1, nil ?? nil ?? 3, nil ?? false ?? 3, 0 ?? 1, '' ?? 1", "local n = 0 local function f() n = n + 1 return n end return 1 ?? f(), nil ?? f(), f() ?? f(), n", "local function f() return 1, 2 end return f() ?? 3",
   "local function f() end return f() ?? 3, (f() ?? f())", "local function f() return 1, 2 end return nil ?? f()", "return nil ?? 1 + 1, (nil ?? 2) * 3, 1 ?? 2 + {}", "return 1 + nil ?? 5", "return 1 or nil ?? 2, nil or false ?? 2, nil ?? false or 2, false ?? 1 or 2, false ?? (1 or 2)",
@@ -40,7 +23,7 @@ run("local f = |x| -> x + 1 return f(2)", "local f = x -> x * 2 return f(4)", "l
   "local f = x ->\n  x +\n  nil\nreturn pcall(f, 1)", "local f = || -> do goto out end ::out::", "local log = {} local c = setmetatable({}, { __close = || -> do log[#log + 1] = 'closed' end }) do local x <close> = c end return log[1]", "return coroutine.wrap(x -> coroutine.yield(x + 1) * 2)(1)",
   "x -> x", "|x| -> x", "return |x, | -> x", "return |..., x| -> x", "return |x| x + 1", "return |x x + 1", "return |1| -> 1", "return x ->", "return x -> do return x", "return (x, y) -> x", "return x - > x")
 -- What only LuaJIT mode has.
-run("return 1 || 2", "return 1 && 2", "return !1", "return 1 != 2", "return 1 ? 2 : 3", "return 1 ~>> 2", "return 0b1", "local a = 1 a += 1", "return 1_000")
+run("return 1 || 2", "return 1 && 2", "return !1", "return 1 != 2", "return 1 ? 2 : 3", "return 1 ~>> 2", "return 0b1", "return 1_000")
 -- Long enough to be compiled, where what is nil changes on the way.
 local list = { n = 1, r = { n = 2, r = { n = 3 } } }
 local sum = 0

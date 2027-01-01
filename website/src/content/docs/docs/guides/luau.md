@@ -1,7 +1,7 @@
 ---
 title: Luau programs
 description: How to run programs written in Luau, the Lua of Roblox, and what differs.
-sidebar: { order: 5 }
+sidebar: { order: 7 }
 ---
 
 [Luau](https://luau.org) is the Lua that Roblox made for its games. O++ runs programs written for Luau 0.751, outside of Roblox:

@@ -108,7 +108,6 @@ return 1 != 2	=> refused	t:1: <eof> expected near '!'
 return 1 ? 2 : 3	=> refused	t:1: <eof> expected near '?'
 return 1 ~>> 2	=> refused	t:1: unexpected symbol near '>>'
 return 0b1	=> refused	t:1: malformed number near '0b1'
-local a = 1 a += 1	=> refused	t:1: syntax error near '+'
 return 1_000	=> refused	t:1: malformed number near '1_'
 66792667	16000
 100020000	10	20000	19999.5

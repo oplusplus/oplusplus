@@ -82,16 +82,23 @@ opp main.opp
 opp --opp main.lua      # the same without another name, also for -e and standard input
 ```
 
-So far it adds `a ?? b` (`b` if `a` is nil), `a?.b` (nil if `a` is nil) and short functions:
+This is a preview: details can still change. It adds `a ?? b` (`b` if `a` is nil), `a?.b` (nil if `a` is nil), short functions, `+=` and the like, `continue`, default values for parameters, and 15 functions such as `table.map`, `string.split` and `math.clamp`:
 
 ```lua
-local name = user?.profile?.name ?? "anonymous"
-table.sort(users, |a, b| -> a.age < b.age)
+local function names(users, fallback = "anonymous")
+  local result, count = {}, 0
+  for _, user in ipairs(users) do
+    if user.hidden then continue end
+    count += 1
+    result[count] = user.profile?.name ?? fallback
+  end
+  return table.map(result, name -> name:trim())
+end
 ```
 
-[What they do exactly](https://oplusplus.org/docs/command-line/#o-programs) is in the documentation.
+The documentation has [the whole language](https://oplusplus.org/docs/guides/opp/) and [what to know when moving from Lua](https://oplusplus.org/docs/guides/from-lua/).
 
-Modules are still looked for as `.lua` files. To load `.opp` files too, begin the script with `package.path = "./?.opp;" .. package.path`. The browser and the interfaces for Blood and C don't have this mode yet.
+Modules are still looked for as `.lua` files. To load `.opp` files too, begin the script with `package.path = "./?.opp;" .. package.path`. The playground and the interface for C don't have this mode yet; in Blood it is `vm.use_mode(opp.OPP)`.
 
 ## Run Lua 5.1, LuaJIT and Luau programs
 

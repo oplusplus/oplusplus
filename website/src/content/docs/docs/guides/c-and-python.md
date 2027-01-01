@@ -1,7 +1,7 @@
 ---
 title: Use from C, Python and others
 description: Load O++ as a shared library, run Lua and exchange values with it.
-sidebar: { order: 2 }
+sidebar: { order: 4 }
 ---
 
 Any language that can call C functions can use `libopp.so`. It is in the [download](/docs/install/), or you can [build it](/docs/install/#build-from-source).

@@ -1,0 +1,19 @@
+-- Labels for the rows that are turned on. Counts how often somebody's name is asked for.
+local asked = 0
+local people = setmetatable({}, { __index = |_, k| -> do asked += 1 return k == "a" and { name = "  Ann " } or nil end })
+
+local function labels(rows, fallback = "unknown")
+  local result, count = {}, 0
+  for _, row in ipairs(rows) do
+    if not row.on then continue end
+    count += 1
+    local owner = row.owner
+    if owner ~= nil then owner = people[owner] end
+    result[count] = owner?.name ?? fallback
+  end
+  return table.map(result, name -> name:trim())
+end
+
+local rows = { { on = true, owner = "a" }, { owner = "a" }, { on = true }, { on = true, owner = "b" } }
+print(table.concat(labels(rows), ", "), table.concat(labels(rows, "-"), ", "), asked)
+print((pcall(labels, { { on = true } }, false)))

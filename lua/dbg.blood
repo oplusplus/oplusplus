@@ -162,11 +162,11 @@ pub fn Vm.callee_name(mut vm: Vm, f: Frame) -> Option<Named> {
     .Some(Named { kind: "metamethod", name: vm.s.intern(name.view_range(if vm.mode.binary { 0 } else { 2 }, name.len())) })
 }
 
-/// Whether prototype `p` is of the library code of an older version, where those functions are in C.
+/// Whether prototype `p` is of the library code of an older version, where those functions are in C, or of O++.
 pub fn Vm.of_library(vm: Vm, p: u32) -> bool {
-    if !vm.mode.old { return false }
+    if !vm.mode.old && !vm.mode.opp { return false }
     let name = vm.s.view(vm.protos[p].source.to_u64())
-    std.bytes.eq(name, b"=[lua51]") || std.bytes.eq(name, b"=[luajit]") || std.bytes.eq(name, b"=[ffi]")
+    std.bytes.eq(name, b"=[lua51]") || std.bytes.eq(name, b"=[luajit]") || std.bytes.eq(name, b"=[ffi]") || std.bytes.eq(name, b"=[opp]")
 }
 pub fn Vm.built_in(vm: Vm, f: Frame) -> bool { f.kind == K_LUA && vm.of_library(vm.proto_of(f)) }
 

@@ -602,14 +602,9 @@ priv fn Comp.repeat_luau(mut c: Comp) fails { Refused } {
     c.next()?
     c.stats()?
     c.ends(TK_UNTIL, open)?
-    // The condition can't use the variables that the first `continue` jumped over.
-    let before = (c.skipped, c.missed)
-    let from: i64 = -1
-    let id = c.s.intern(CONTINUE)
-    for i in c.f.blocks[c.f.blocks.len() - 1].first_goto..c.gotos.len() {
-        if from < 0 && c.gotos[i].name == id { c.skipped = ((c.f.first_var + c.gotos[i].nact).to_u64(), c.vars.len()); from = c.gotos[i].line }
-    }
+    let before = c.missed
     c.missed = 0
+    let from = c.skip_vars()
     c.continue_here(false)
     let line = c.place.line
     let exit = c.cond()?
@@ -617,8 +612,8 @@ priv fn Comp.repeat_luau(mut c: Comp) fails { Refused } {
         c.late_line = line
         c.late = "Local ${c.show(c.missed)} used in the repeat..until condition is undefined because continue statement on line $from jumps over it"
     }
-    c.skipped = before.0
-    c.missed = before.1
+    if from >= 0 { let n = c.skipped.len() - 1; c.skipped.truncate(n) }
+    c.missed = before
     exit = c.close_round(exit)
     c.patch(exit, start)
     c.leave_block()?
@@ -1141,10 +1136,16 @@ priv fn Comp.unused_expr(mut c: Comp) -> bool fails { Refused } {
 /// Called for each variable `n` that is found, `level` functions in.
 pub fn Comp.look_at(mut c: Comp, level: u64, n: u32, var: Exp) fails { Refused } {
     if level < c.type_level && n != c.env { fail c.bad(c.last_line, "Type function cannot reference outer local '${c.show(n)}'") }
-    if c.skipped.1 == 0 || c.missed != 0 || n == c.env { return }
+    if c.skipped.len() == 0 || c.missed != 0 || c.mode.luau && n == c.env { return }
+    // Jumping over `global x` does no harm.
+    if var.k == V_GLOBAL && !c.mode.luau { return }
     let first = if level == c.outer.len() { c.f.first_var } else { c.outer[level].first_var }
     let at = (if var.k == V_CONST || var.k == V_GLOBAL { var.info } else { first + var.info }).to_u64()
-    if at >= c.skipped.0 && at < c.skipped.1 { c.missed = n }
+    for (from, to, line) in c.skipped {
+        if at < from || at >= to { continue }
+        if !c.mode.luau { fail c.semantic("the condition uses local '${c.show(n)}', which 'continue' at line $line jumps over") }
+        c.missed = n
+    }
 }
 
 /// What comes after `type`.
