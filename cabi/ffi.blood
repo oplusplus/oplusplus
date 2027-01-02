@@ -193,6 +193,26 @@ pub fn opp_opp(h: u64) -> i32 {
     provide { std.Unsafe } { provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.SystemProcess, Callback, opp.native.Sys } { provide { Calls, opp.native.X64 } { run(h, -5, "", "") } } }
 }
 
+/// Takes the system away from scripts for good: files, commands, modules, `debug` and binary chunks. And limits each `opp_eval`
+/// and `opp_call` that is not made by a callback: to `steps` instructions, `bytes` of memory and `seconds`, or for 0 to what is usual
+/// (10 million, 64 MB, 10), and always to 200 nested calls and 262,144 tables. Scripts can't catch that; the state can be used
+/// again after it. Choose the language before, and add your own functions after.
+@export("opp_sandbox")
+pub fn opp_sandbox(h: u64, steps: u64, bytes: u64, seconds: u32) -> i32 {
+    let d = opp.Limits {}
+    let l = opp.Limits { max_steps: if steps == 0 { d.max_steps } else { steps }, max_mem_bytes: if bytes == 0 { d.max_mem_bytes } else { bytes }, max_seconds: if seconds == 0 { d.max_seconds } else { seconds.to_u64() } }
+    provide { std.Unsafe } { provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.SystemProcess, Callback, opp.native.Sys } { provide { Calls, opp.native.X64 } { close_box(h, l) } } }
+}
+priv fn close_box(h: u64, l: opp.Limits) -> i32 needs { opp.Sys } {
+    let .Some(st) = std.hot.try_box_take<State>(h) else { return -1 }
+    st.vm.sandbox(l)
+    let _ = std.hot.try_box_put<State>(h, move st)
+    0
+}
+/// 1 if the last `opp_eval` or `opp_call` ended at a limit of the sandbox, else 0.
+@export("opp_stopped")
+pub fn opp_stopped(h: u64) -> i32 { on(h, |mut s: State| -> i32 { if s.vm.stopped() { 1 } else { 0 } }) }
+
 /// The number of values on the stack.
 @export("opp_top")
 pub fn opp_top(h: u64) -> i32 { on(h, |mut s: State| -> i32 { (s.vm.gc.pins.len() - s.base).to_i32() }) }

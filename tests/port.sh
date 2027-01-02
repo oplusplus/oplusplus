@@ -34,6 +34,7 @@ for f in tests/numbers.lua tests/loops.lua tests/far.lua; do "out/opp$exe" $f > 
 for t in luajit bit buffer syntax callbacks loops51 nans; do for b in opp opp-eager; do
   "out/$b$exe" --luajit tests/$t.lua 2>&1 | tr -d '\r' > "$W/got"; w=tests/$t.txt; cmp -s $w "$W/got" || { fail "$t.lua in LuaJIT mode with $b"; diff $w "$W/got" | head -20; }; done; done
 tests/tools.sh out/opp$exe out/opp-eager$exe || bad=1
+JOBS=3 tests/sandbox.sh out/opp$exe out/opp-eager$exe || bad=1
 python=$(command -v python || command -v python3)
 # Without room for machine code O++ only interprets, and nothing above would show it.
 cat > "$W/on.lua" <<'L'

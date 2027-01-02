@@ -77,14 +77,16 @@ pub struct Gc {
     pub found: u64
     /// More than this in use is an error, after a full collection: see `Vm.limit_memory`.
     pub max: u64
+    /// Bytes that the embedding program keeps for this state, such as what was printed.
+    pub outside: u64
     pub pins: Vec<Value>
 }
 
 pub fn Gc.new() -> Gc {
-    Gc { mark: 1, gray: [], big: [], again: [], held: [], rounds: 0, last: false, work: 0, seen: 0, kind: 0, at: 0, sum: 0, tabs: 0, was: 0, kept: 0, checking: false, weak: [], ephemerons: [], fin: [], ready: [], stopped: false, closing: false, busy: false, generational: false, params: [20, 50, 68, 200, 200, 9600], live: 0, lasting: 0, found: 0, max: NO_LIMIT, pins: [] }
+    Gc { mark: 1, gray: [], big: [], again: [], held: [], rounds: 0, last: false, work: 0, seen: 0, kind: 0, at: 0, sum: 0, tabs: 0, was: 0, kept: 0, checking: false, weak: [], ephemerons: [], fin: [], ready: [], stopped: false, closing: false, busy: false, generational: false, params: [20, 50, 68, 200, 200, 9600], live: 0, lasting: 0, found: 0, max: NO_LIMIT, outside: 0, pins: [] }
 }
 
-pub fn Vm.memory(vm: Vm) -> u64 { vm.gc.live + vm.s.fresh + vm.t.fresh }
+pub fn Vm.memory(vm: Vm) -> u64 { vm.gc.live + vm.s.fresh + vm.t.fresh + vm.gc.outside }
 
 /// Lets scripts use about `bytes`, or with 0 any amount. Beyond it they get the error "not enough memory", which they
 /// can catch. It counts what `collectgarbage("count")` does, not all that the process takes.
@@ -123,7 +125,7 @@ fn Vm.make_room(mut vm: Vm, n: u64, top: u64) needs { Sys } fails { Throw } {
         vm.collect(top)
     }
     if vm.memory() + n <= vm.gc.max { return }
-    if vm.boxed() { vm.box_stop("more memory than ${vm.gc.max >> 20} MB") }
+    if vm.boxed() { fail vm.over_memory() }
     vm.err = vm.str(b"not enough memory")
     // As in the reference, no message handler sees it.
     vm.handled = true
@@ -827,12 +829,13 @@ fn Vm.trim(mut vm: Vm, kind: u8) {
 
 /// Runs the finalizers that are due, above `x.top`.
 pub fn Vm.finalize(mut vm: Vm) needs { Sys } {
-    if vm.gc.busy { return }
+    // After a limit they wait for the next run.
+    if vm.gc.busy || vm.lib.why != "" { return }
     vm.gc.busy = true
     let hooks = vm.x.hmask
     // Steps count in finalizers too.
     vm.x.hmask = hooks & HOOK_BOX
-    while vm.gc.ready.len() > 0 {
+    while vm.gc.ready.len() > 0 && vm.lib.why == "" {
         let v = vm.gc.ready.pop() ?? VNIL
         if v.tag == TAB { vm.t.v[v.bits].bits &= ~T_FIN } else { vm.uds[v.bits].fin = false }
         let own = vm.is_cdata(v)

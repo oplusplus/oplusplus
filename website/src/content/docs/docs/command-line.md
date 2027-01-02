@@ -101,11 +101,13 @@ For scripts that you haven't written yourself. It works in every language and ne
 | Memory | 64 MB | `-m` |
 | Nested calls | 200 | |
 | Tables at the same time | 262,144 | |
-| Processor time | 10 seconds, or 1 for each million steps if that is more | `--steps` |
+| Time | 10 seconds, or 1 for each million steps if that is more | `--steps` |
 
-At a limit the program ends with a message and exit code 1. Scripts can't catch that. The time limit is for single calls that take very long, such as a pattern with many repetitions. If it ends the program, the last lines that were printed may be missing. On Windows it counts all time that passes.
+At a limit the program ends with a message and exit code 1. Scripts can't catch that. Long work inside one built-in function, such as a pattern with many repetitions, counts as many instructions.
 
 Programs are only interpreted there, as each instruction is counted. So `--sandbox` is slower than usual.
+
+Programs in [Blood](/docs/guides/blood/#sandbox) and [C](/docs/guides/c-and-python/#sandbox) can do the same with the scripts that they run.
 
 This protects you from mistakes and careless scripts. Against someone who attacks O++ itself, also use what your system has, such as a container or a user without rights.
 

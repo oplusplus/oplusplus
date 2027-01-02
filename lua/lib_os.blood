@@ -217,6 +217,7 @@ fn Vm.os_date(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
         if !ok { fail vm.arg_error(1, "invalid conversion specifier '%${std.text.from_utf8_lossy(fmt.view_range(i, fmt.len()))}'") }
         i += n
         push_date(mut out, d, x, utc, t)
+        vm.fits(out.len(), vm.x.top)?
     }
     vm.ret_str(a, out)
 }

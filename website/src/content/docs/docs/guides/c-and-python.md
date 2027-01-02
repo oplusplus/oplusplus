@@ -68,7 +68,22 @@ lib.opp_close(L)
 | `opp_get_global`, `opp_set_global` | read and set a global |
 | `opp_get`, `opp_set`, `opp_next` | read, set and go through a table, without metamethods |
 | `opp_limit_memory` | limits what scripts can use |
+| `opp_sandbox`, `opp_stopped` | [take the system away from scripts and limit them](#sandbox) |
 | `opp_opp` | turns on [O++](/docs/guides/opp/). Call it before any code runs |
 | `opp_lua51`, `opp_luajit`, `opp_luau` | turn on [Lua 5.1, LuaJIT](/docs/guides/lua-51/) or [Luau mode](/docs/guides/luau/) |
 
 [`cabi/ffi.blood`](https://github.com/oplusplus/oplusplus/blob/main/cabi/ffi.blood) describes each one in detail.
+
+## Sandbox
+
+For scripts that you haven't written yourself. This needs a version newer than 0.8.
+
+```c
+opp_sandbox(L, 0, 0, 0);   /* instructions, bytes, seconds: 0 is the default */
+if (opp_eval(L, src, len, name, name_len) < 0 && opp_stopped(L))
+    puts("the script reached a limit");
+```
+
+Scripts lose files, commands, modules and `debug`, and get the [same limits as with `--sandbox`](/docs/command-line/#sandbox). Each `opp_eval` and `opp_call` starts counting again. Scripts can't catch a limit, but your program goes on and can use the interpreter again.
+
+Choose the language before `opp_sandbox`, and add your own functions after it. They can do whatever you let them do. Scripts are only interpreted from then on.

@@ -119,7 +119,11 @@ fn Vm.try_match(mut vm: Vm, s: Value, p: Value, si: u64, pi: u64) -> Option<u64>
     if vm.plans[at].knows(p.bits * 2 + pi + 2, vm.s.view(p.bits), pi) { return vm.found.by(vm.s.view(s.bits), vm.plans[at], si) catch { BadPattern { why } => fail vm.bad_pattern(why) } }
     vm.found.at(vm.s.view(s.bits), vm.s.view(p.bits), si, pi) catch { BadPattern { why } => fail vm.bad_pattern(why) }
 }
-fn Vm.bad_pattern(mut vm: Vm, why: str) -> Throw { vm.error(if vm.mode.luau { why.replace(" in pattern", if std.text.starts_with(why, "missing") { " in pattern" } else { "" }) } else { why }) }
+fn Vm.bad_pattern(mut vm: Vm, why: str) -> Throw {
+    // The matcher has no other way to say so.
+    if vm.found.work > vm.found.most { return vm.over_steps() }
+    vm.error(if vm.mode.luau { why.replace(" in pattern", if std.text.starts_with(why, "missing") { " in pattern" } else { "" }) } else { why })
+}
 /// Whether pattern `p`, from `pi` on, is translated.
 @inline
 pub fn Vm.planned(mut vm: Vm, p: u64, pi: u64) -> bool { vm.plans[p % PLANS].knows(p * 2 + pi + 2, vm.s.view(p), pi) }
@@ -352,7 +356,7 @@ fn Vm.s_gsub(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
 }
 
 /// Appends replacement string `r` with its `%0` to `%9` filled in.
-fn Vm.expand(mut vm: Vm, mut out: std.bytes.Bytes, s: Value, r: Value, si: u64, e: u64) fails { Throw } {
+fn Vm.expand(mut vm: Vm, mut out: std.bytes.Bytes, s: Value, r: Value, si: u64, e: u64) needs { Sys } fails { Throw } {
     let n = vm.s.len(r.bits)
     let i: u64 = 0
     while i < n {
@@ -361,6 +365,7 @@ fn Vm.expand(mut vm: Vm, mut out: std.bytes.Bytes, s: Value, r: Value, si: u64, 
         if c != '%' { out.push_byte(c); continue }
         let d: u8 = if i < n { vm.s.view(r.bits)[i] } else { 0 }
         i += 1
+        vm.text_fits(out.len() + (e - si), vm.x.top)?
         if d == '%' { out.push_byte('%') }
         else if d == '0' { out.push_bytes(vm.s.view(s.bits)[si..e]) }
         else if is_digit(d) {

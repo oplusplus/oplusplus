@@ -1,0 +1,335 @@
+/// Runs Lua 5.1 that nobody has looked at inside a Blood program: no files, commands or other ways to the system, limits that
+/// scripts can't catch, and values that are plain data. Names and defaults are those of Blood's own `pkg/lua`, but what runs
+/// scripts needs `Sys`.
+namespace opp.sandbox
+
+/// What the engine asks for. `Libc` only turns numbers into files, and there are none.
+pub bundle Sys = { std.os.Libc, std.sys.Clock }
+
+/// What stopped a script: `Syntax` is a text that is no Lua, `Host` an error that a host function gave back.
+@derive(Copy, Eq, Show)
+pub enum ErrorKind { Syntax, Runtime, Limit, Host }
+
+pub struct Error { pub kind: ErrorKind, pub message: str }
+
+impl std.Show for Error { fn show(e: Self, mut s: str) { s.push(e.message) } }
+
+/// An error for a host function to give back. Scripts can catch it, but not one of kind `Limit`.
+pub fn Error.host(message: str) -> Error { Error { kind: .Host, message: message.clone() } }
+
+pub struct Entry { pub key: Value, pub value: Value }
+
+/// A copy of a Lua value. Functions, coroutines and the like are only `Function`, and can't be passed in.
+pub enum Value {
+    Nil
+    Bool(bool)
+    Num(f64)
+    Str(Vec<u8>)
+    Table(Vec<Entry>)
+    Function
+}
+
+impl std.Eq for Entry { fn eq(a: Entry, b: Entry) -> bool { a.key == b.key && a.value == b.value } }
+impl std.Eq for Value {
+    fn eq(a: Value, b: Value) -> bool {
+        match a {
+            .Nil => b is .Nil,
+            .Bool(x) => if b is .Bool(y) { x == y } else { false },
+            .Num(x) => if b is .Num(y) { x == y } else { false },
+            .Str(x) => if b is .Str(y) { std.bytes.eq(x, y) } else { false },
+            .Table(xs) => {
+                let .Table(ys) = b else { return false }
+                if xs.len() != ys.len() { return false }
+                for i in 0..xs.len() { if xs[i] != ys[i] { return false } }
+                true
+            },
+            .Function => b is .Function,
+        }
+    }
+}
+
+pub fn Value.from_str(s: str) -> Value { .Str(std.bytes.of_str(s)) }
+pub fn Value.from_i64(n: i64) -> Value { .Num(n.to_f64()) }
+pub fn Value.is_nil(v: Value) -> bool { v is .Nil }
+pub fn Value.as_bool(v: Value) -> Option<bool> { if v is .Bool(b) { .Some(b) } else { .None } }
+pub fn Value.as_num(v: Value) -> Option<f64> { if v is .Num(x) { .Some(x) } else { .None } }
+/// A number without a fraction that fits.
+pub fn Value.as_i64(v: Value) -> Option<i64> {
+    let .Num(x) = v else { return .None }
+    if std.f64.is_finite(x) && std.f64.trunc(x) == x && x >= -9223372036854775808.0 && x < 9223372036854775808.0 { .Some(x.to_i64()) } else { .None }
+}
+pub fn Value.as_bytes_view(v: Value) -> Option<[u8]> { match v { .Str(b) => .Some(b.view_of()), _ => .None } }
+/// A string that is valid UTF-8.
+pub fn Value.to_str(v: Value) -> Option<str> { match v { .Str(b) => (try std.text.from_utf8_slice(b)).ok(), _ => .None } }
+pub fn Value.type_name(v: Value) -> str {
+    match v { .Nil => "nil", .Bool(_) => "boolean", .Num(_) => "number", .Str(_) => "string", .Table(_) => "table", .Function => "function" }
+}
+/// What a table has under a string key.
+pub fn Value.get_view(v: Value, key: str) -> Option<view Value> {
+    match v {
+        .Table(entries) => {
+            for i in 0..entries.len() { if entries[i].key is .Str(k) { if std.bytes.eq(k, key) { return .Some(entries[i].value) } } }
+            .None
+        },
+        _ => .None,
+    }
+}
+
+/// The program's side: functions named with `Vm.register_fn`, and each line that `print` writes.
+pub service Host default Host.Null {
+    fn call(name: str, args: [Value]) -> Vec<Value> fails { Error };
+    fn print(line: str);
+}
+pub layer Host.Null: Host {
+    fn call(name: str, _args: [Value]) -> Vec<Value> fails { Error } { fail Error.host("no host registered for function '$name'") }
+    fn print(_line: str) {}
+}
+
+/// Checked source text, to run as often as needed in any `Vm`.
+pub struct Chunk { priv text: std.bytes.Bytes }
+
+pub struct Vm {
+    priv state: opp.Vm
+    priv limits: opp.Limits
+    /// The last chunk that ran, and its function as a pin.
+    priv last: std.bytes.Bytes
+    priv main: u64
+}
+@derive(Copy)
+pub struct Vm.Options { pub limits: opp.Limits = opp.Limits {} }
+
+/// Tables in tables can be this deep when they are copied.
+priv const DEEPEST: u64 = 100
+priv const NAME: str = "=script"
+/// What the engine asks for is answered by `Host`.
+priv layer Bridge: opp.Host needs { Host } {
+    fn call(mut vm: opp.Vm, id: u32, a: opp.Args) -> i64 {
+        if id == opp.PRINTED { Host.print(vm.lib.lines[vm.lib.lines.len() - 1]); return 0 }
+        try {
+            let name = vm.to_text(vm.own(0))
+            let args: Vec<Value> = []
+            let room = vm.room_left()
+            for i in 1..a.n + 1 { args.push(vm.to_public(vm.arg(a, i), 0, mut room)?) }
+            match try Host.call(name, args) {
+                .Ok(list) => {
+                    if list.len() > 500 { fail vm.error("too many results from '$name'") }
+                    let all = vm.from_list(list)?
+                    for i in 0..all.len() { vm.put(a.base - 1 + i, all[i]) }
+                    all.len().to_i64()
+                },
+                .Err(e) => {
+                    if e.kind is .Limit { fail vm.over(e.message) }
+                    vm.lib.blame = (if e.kind is .Syntax { 1 } else if e.kind is .Runtime { 2 } else { 3 }, e.message.clone())
+                    fail vm.throw_str(e.message)
+                },
+            }
+        } catch { opp.Throw { .. } => -1 }
+    }
+}
+
+/// Memory that copies may still take.
+fn opp.Vm.room_left(vm: opp.Vm) -> u64 { vm.gc.max - std.num.min(vm.memory(), vm.gc.max) }
+
+fn opp.Vm.to_public(mut vm: opp.Vm, v: opp.Value, depth: u64, mut room: u64) -> Value fails { opp.Throw } {
+    let n: u64 = if v.tag == opp.STR { 64 + vm.s.len(v.bits) } else { 64 }
+    vm.spend(n / opp.WORK)?
+    if n > room { fail vm.over_memory() }
+    room -= n
+    if v.is_num() { return .Num(opp.to_float(v)) }
+    match v.tag {
+        opp.NIL | opp.ABSENT => .Nil,
+        opp.FALSE => .Bool(false),
+        opp.TRUE => .Bool(true),
+        opp.STR => { let b: Vec<u8> = []; b.push_bytes(vm.bytes(v)); .Str(move b) },
+        opp.TAB => {
+            if depth >= DEEPEST { fail vm.throw_str("cannot convert a table that is nested too deeply or contains itself") }
+            let out: Vec<Entry> = []
+            let pos: u64 = 0
+            while vm.t.v[v.bits].seek(pos) is .Some(at) {
+                pos = at + 1
+                let k = vm.t.v[v.bits].key_at(at)
+                let x = vm.t.v[v.bits].val_at(at)
+                let key = vm.to_public(k, depth + 1, mut room)?
+                let value = vm.to_public(x, depth + 1, mut room)?
+                out.push(Entry { key: move key, value: move value })
+            }
+            .Table(move out)
+        },
+        _ => .Function,
+    }
+}
+
+/// About what `v` takes as a Lua value.
+priv fn size_of(v: Value) -> u64 {
+    match v {
+        .Str(b) => 64 + b.len(),
+        .Table(list) => { let n: u64 = 128; for i in 0..list.len() { n += 64 + size_of(list[i].key) + size_of(list[i].value) }; n },
+        _ => 16,
+    }
+}
+/// The room for all is made first, as nothing may be collected until the script has them.
+fn opp.Vm.from_list(mut vm: opp.Vm, list: [Value]) -> Vec<opp.Value> fails { opp.Throw } {
+    let n: u64 = 0
+    for i in 0..list.len() { n += size_of(list[i]) }
+    vm.spend(n / opp.WORK)?
+    if n > vm.room_left() { vm.collect(std.num.max(vm.scratch(), vm.x.top)) }
+    if n > vm.room_left() { fail vm.over_memory() }
+    let out: Vec<opp.Value> = []
+    for i in 0..list.len() { out.push(vm.from_public(list[i], 0)?) }
+    out
+}
+fn opp.Vm.from_public(mut vm: opp.Vm, v: Value, depth: u64) -> opp.Value fails { opp.Throw } {
+    match v {
+        .Nil => opp.VNIL,
+        .Bool(b) => opp.Value.bool(b),
+        .Num(x) => opp.Value.foreign(x.to_bits()),
+        .Str(b) => vm.str(b),
+        .Table(list) => {
+            if depth >= DEEPEST { fail vm.throw_str("cannot convert a table that is nested too deeply") }
+            let t = vm.new_table()
+            for i in 0..list.len() {
+                let k = vm.from_public(list[i].key, depth + 1)?
+                let x = vm.from_public(list[i].value, depth + 1)?
+                vm.raw_set(t.bits, k, x)?
+            }
+            t
+        },
+        .Function => fail vm.throw_str("cannot pass a function into Lua"),
+    }
+}
+
+priv enum Act { Close, Run(Chunk), Call(str, Vec<Value>), Get(str), Set(str, Vec<Value>), Seed(u64), Collect }
+
+/// Does `act` with an engine that has nothing of the system but the clock. Only the first result is copied, unless `all`.
+priv fn Vm.does(mut vm: Vm, act: Act, all: bool) -> Vec<Value> needs { Sys, Host } fails { Error } {
+    let r = provide { std.sys.Fs.Empty, std.sys.Stdio.Null, std.sys.Env.Empty, std.sys.Process.Test, opp.Native.Off } { provide { Bridge } { try {
+        let out: Vec<Value> = []
+        let found = vm.act(act)?
+        let room = vm.state.room_left()
+        for i in 0..(if all { found.len() } else { std.num.min(found.len(), 1) }) { out.push(vm.state.to_public(found[i], 0, mut room)?) }
+        out
+    } } }
+    match r { .Ok(x) => x, .Err(_) => fail vm.failure() }
+}
+priv fn Vm.act(mut vm: Vm, act: Act) -> Vec<opp.Value> needs { opp.Sys } fails { opp.Throw } {
+    vm.state.box_reset()
+    match act {
+        .Close => {
+            vm.state.use_mode(opp.LUA51)?
+            vm.state.sandbox(vm.limits)
+            vm.state.lib.keep = true
+            []
+        },
+        .Run(c) => {
+            if vm.main == 0 || !std.bytes.eq(c.text, vm.last) {
+                let text = std.bytes.Bytes.new()
+                text.push_bytes(c.text)
+                let f = vm.state.load(move text, NAME, true, false, true)?
+                if vm.main != 0 { vm.state.unpin(vm.main - 1) }
+                vm.main = vm.state.pin(f) + 1
+                vm.last.clear()
+                vm.last.push_bytes(c.text)
+            }
+            let f = vm.state.main_fn(vm.state.clos[vm.state.gc.pins[vm.main - 1].bits].proto)
+            vm.state.call_by(f, [], opp.N_TOSTRING)?
+        },
+        .Call(name, args) => {
+            let f = vm.state.get_global(name)
+            if f.is_nil() { fail vm.state.throw_str("attempt to call global '$name' (a nil value)") }
+            let list = vm.state.from_list(args)?
+            vm.state.call_by(f, list, opp.N_TOSTRING)?
+        },
+        .Get(name) => [vm.state.get_global(name)],
+        .Set(name, list) => { let x = vm.state.from_list(list)?; vm.state.set_global(name, x[0]); [] },
+        .Seed(n) => {
+            let f = vm.state.field(vm.state.get_global("math").bits, "randomseed")
+            vm.state.call_by(f, [opp.Value.foreign(n.to_f64().to_bits())], opp.N_TOSTRING)?
+        },
+        .Collect => { vm.state.collect(std.num.max(vm.state.scratch(), vm.state.x.top)); vm.state.finalize(); [] },
+    }
+}
+
+/// The error that the engine has now, in at most 4 KB of text.
+priv fn Vm.failure(mut vm: Vm) -> Error {
+    let kind = if vm.state.lib.why != "" { ErrorKind.Limit } else { ErrorKind.Runtime }
+    let e = vm.state.err
+    let b = std.bytes.Bytes.new()
+    if vm.state.to_str(e).is_nil() { b.push_str(vm.state.to_text(e)) } else { let s = vm.state.to_str(e); b.push_bytes(vm.state.bytes(s)) }
+    let (who, text) = vm.state.lib.blame
+    if kind is .Runtime && who != 0 && std.bytes.eq(b, text) { kind = if who == 1 { .Syntax } else if who == 2 { .Runtime } else { .Host } }
+    vm.state.lib.blame = (0, "")
+    vm.state.err = opp.VNIL
+    let n = std.num.min(b.len(), 4096)
+    // Not through the middle of a character.
+    if n < b.len() { while n > 4092 && b.byte(n) & 0xc0 == 0x80 { n -= 1 } }
+    Error { kind, message: std.text.from_utf8_lossy(b.view_range(0, n)) }
+}
+
+priv fn first(move list: Vec<Value>) -> Value { for v in move list { return v }; .Nil }
+
+/// A state of its own, with random numbers that are the same each time until `set_seed`.
+pub fn Vm.new(options: Vm.Options = Vm.Options {}) -> Vm needs { Sys } fails { Error } {
+    let vm = Vm { state: opp.Vm.new(), limits: options.limits, last: std.bytes.Bytes.new(), main: 0 }
+    provide { Host.Null } { let _ = vm.does(.Close, false)?; let _ = vm.does(.Seed(0), false)? }
+    vm
+}
+/// For the runs after this.
+pub fn Vm.set_limits(mut vm: Vm, limits: opp.Limits) {
+    vm.limits = limits
+    vm.state.set_box(limits)
+}
+pub fn Vm.set_seed(mut vm: Vm, seed: u64) needs { Sys } { provide { Host.Null } { let _ = try vm.does(.Seed(seed), false) } }
+/// Adds a global function that calls `Host.call` with its name.
+pub fn Vm.register_fn(mut vm: Vm, name: str) fails { Error } {
+    let text = vm.state.str(name)
+    let f = vm.state.native_closure(opp.HOST, [text])
+    vm.state.set_global(name, f)
+}
+pub fn Vm.set_global(mut vm: Vm, name: str, value: Value) needs { Sys } fails { Error } { provide { Host.Null } { let _ = vm.does(.Set(name.clone(), [value.clone()]), false)? } }
+pub fn Vm.get_global(mut vm: Vm, name: str) -> Value needs { Sys } fails { Error } { provide { Host.Null } { first(vm.does(.Get(name.clone()), false)?) } }
+
+/// Runs a chunk; all of its results. Each run has all of the steps and time.
+pub fn Vm.run_all(mut vm: Vm, chunk: Chunk) -> Vec<Value> needs { Sys } fails { Error } { provide { Host.Null } { vm.does(.Run(chunk.clone()), true)? } }
+pub fn Vm.run_all_with_host(mut vm: Vm, chunk: Chunk) -> Vec<Value> needs { Sys, Host } fails { Error } { vm.does(.Run(chunk.clone()), true)? }
+/// Its first result, or nil.
+pub fn Vm.run(mut vm: Vm, chunk: Chunk) -> Value needs { Sys } fails { Error } { provide { Host.Null } { first(vm.does(.Run(chunk.clone()), false)?) } }
+pub fn Vm.run_with_host(mut vm: Vm, chunk: Chunk) -> Value needs { Sys, Host } fails { Error } { first(vm.does(.Run(chunk.clone()), false)?) }
+pub fn Vm.eval(mut vm: Vm, src: [u8]) -> Value needs { Sys } fails { Error } { vm.run(compile(src, vm.limits)?)? }
+pub fn Vm.eval_with_host(mut vm: Vm, src: [u8]) -> Value needs { Sys, Host } fails { Error } { vm.run_with_host(compile(src, vm.limits)?)? }
+/// Calls a global function; its first result, or nil.
+pub fn Vm.call(mut vm: Vm, name: str, args: [Value]) -> Value needs { Sys } fails { Error } { provide { Host.Null } { vm.call_with_host(name, args)? } }
+pub fn Vm.call_with_host(mut vm: Vm, name: str, args: [Value]) -> Value needs { Sys, Host } fails { Error } {
+    let list: Vec<Value> = []
+    for i in 0..args.len() { list.push(args[i].clone()) }
+    first(vm.does(.Call(name.clone(), move list), false)?)
+}
+
+/// The lines that `print` wrote since the last time. Until then they count as the script's memory.
+pub fn Vm.take_output(mut vm: Vm) -> Vec<str> {
+    vm.state.gc.outside = 0
+    std.mem.take(mut vm.state.lib.lines)
+}
+/// Frees what the scripts no longer use. That happens by itself, too, while they run.
+pub fn Vm.collect(mut vm: Vm) needs { Sys } { provide { Host.Null } { let _ = try vm.does(.Collect, false) } }
+
+/// Checks source text. Each byte of it is a step.
+pub fn compile(src: [u8], limits: opp.Limits = opp.Limits {}) -> Chunk fails { Error } {
+    if src.len() > limits.max_steps { fail Error { kind: .Limit, message: "stopped by the sandbox: more than ${limits.max_steps} steps" } }
+    if src.len() > limits.max_mem_bytes { fail Error { kind: .Limit, message: "stopped by the sandbox: more memory than ${limits.max_mem_bytes} bytes" } }
+    let text = std.bytes.Bytes.new()
+    text.push_bytes(src)
+    let s = opp.Strs.new()
+    opp.intern_words(mut s)
+    let st = opp.Store.new()
+    let msg = std.bytes.Bytes.new()
+    let copy = std.bytes.Bytes.new()
+    copy.push_bytes(src)
+    let name = s.intern(NAME)
+    let ok = if src.len() > 0 && src[0] == 27 { msg.push_str("attempt to load a binary chunk"); false }
+        else { try { opp.compile(mut s, mut st, mut copy, name, 0, opp.LUA51, mut msg)?; true } catch { opp.Refused { .. } => false } }
+    if !ok { fail Error { kind: .Syntax, message: std.text.from_utf8_lossy(msg) } }
+    Chunk { text: move text }
+}
+/// Runs source text in a state of its own; its first result.
+pub fn eval(src: [u8], limits: opp.Limits = opp.Limits {}) -> Value needs { Sys } fails { Error } { let vm = Vm.new(Vm.Options { limits })?; vm.eval(src)? }
+pub fn eval_with_host(src: [u8], limits: opp.Limits = opp.Limits {}) -> Value needs { Sys, Host } fails { Error } { let vm = Vm.new(Vm.Options { limits })?; vm.eval_with_host(src)? }

@@ -822,9 +822,14 @@ Started 2026-12-28. The interpreter, C modules, the FFI and callbacks work on AR
 
 `--sandbox` and `--steps` (`lua/box.blood`), with the limits of Blood's own `pkg/lua`.
 - Steps are counted through a bit in the hook mask (`HOOK_BOX`), so nothing is compiled and programs without a sandbox pay nothing. Whatever makes a new `Exec` or clears `hmask` has to keep that bit: coroutines and finalizers do.
-- A limit ends the process, so that nothing can catch it. For the interfaces for C and Blood it would have to unwind past every `pcall`, `__close` and `__gc` instead.
+- A limit is an ordinary error (`Vm.over`) that leaves no steps, so whatever catches it fails again at its next instruction; `Vm.call` fails at the end too if `lib.why` is set. Each outermost run starts anew (`box_reset`). The command line then ends with code 1.
+- Work in built-in functions counts as steps, 16 bytes or elements each (`Match.work`, `Vm.effort`), and what they make in buffers has to ask `Vm.fits`. **A new built-in function that loops over sizes that a script chooses needs one of them**: `load(os.date)` and
+  `table.sort` with a false `__len` took all memory until then. Time is only looked at between instructions.
+- No limit ends the compiler (`load`), so nothing in it may take time that grows with the square of the source. Chains of `elseif`, `or`, `break` and inner functions did, as in C Lua (`Comp.concat_jumps`, `Comp.leave_block`, `Comp.decide`).
+  Left: 32,767 labels and many blocks or jumps take about 6 s, as each is compared with all.
+- Blood's own `pkg/lua` (`d1a22ce`, 2 January 2027, and 0.0.30) held against 100 such programs, each stopped within 0.3 s, and the state worked after each. Compiling can take it to about 130 MB with its limit of 64.
+- `opp.sandbox` (`lua/sandbox.blood`) has the interface of Blood's `pkg/lua`, `opp_sandbox` is for C. Not as `pkg/lua`: no `hash_key`, as our string hash has no key, and the differences between it and Lua 5.1.
 - `BOX_GLOBALS` is a list of what stays. A new library function that reaches files or commands through a table that stays (`string`, `table`, ...) is not stopped by it.
-- Work in one built-in function is one step. Only the time limit (`opp_s_time_limit`) ends that.
 - `tests/sandbox.sh` tests it, also that nothing goes on after a limit.
 
 ## WebAssembly

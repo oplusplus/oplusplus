@@ -107,7 +107,7 @@ priv fn call(mut vm: opp.Vm, f: opp.Value, args: Vec<opp.Value>) -> Vec<opp.Valu
 
 /// Whether there is a sandbox, which has no `require`; then says so.
 priv fn no_modules(vm: opp.Vm, prog: str, what: str) -> bool needs { opp.Sys } {
-    if vm.lib.allowance == 0 { return false }
+    if vm.lib.limits is .None { return false }
     std.sys.Stdio.write_err_bytes("$prog: '$what' cannot be combined with '--sandbox'\n") ?? ()
     true
 }
@@ -141,7 +141,6 @@ priv fn run_file(mut vm: opp.Vm, prog: str, path: str, stdin: bool, args: bool, 
         } }
         // Such a first line asks for another mode, but not in O++.
         if args && vm.lib.asks.old && !vm.mode.old && !vm.mode.opp {
-            // Its library would bring back what the sandbox took away.
             if vm.boxed() { fail vm.throw_str("with --sandbox and -e, say --lua51 or --luajit as an option") }
             let mode = vm.lib.asks
             vm.use_mode(mode)?
@@ -361,14 +360,16 @@ pub fn main() -> u8 needs { std.sys.Host } {
         // As many slots as the `lua` program has in use, so that a stack overflow comes at the same depth.
         vm.x.top = 2
         if o.sandbox {
-            vm.lib.allowance = if o.steps == 0 { opp.BOX_STEPS } else { o.steps }
-            // What built-in functions do is one step, however long it takes: 10 seconds for all, or 1 for each million steps.
-            opp.native.Sys.time_limit(std.num.max(vm.lib.allowance / 1_000_000, 10).to_u32())
-        }
-        vm.limit_memory((if o.sandbox && o.memory == 0 { opp.BOX_MEMORY } else { o.memory }) << 20)
+            let d = opp.Limits {}
+            let steps = if o.steps == 0 { d.max_steps } else { o.steps }
+            // `enter_box` closes it once the language and `arg` are there.
+            vm.lib.limits = .Some(opp.Limits { max_steps: steps, max_mem_bytes: if o.memory == 0 { d.max_mem_bytes } else { o.memory << 20 }, max_seconds: std.num.max(steps / 1_000_000, d.max_seconds) })
+        } else { vm.limit_memory(o.memory << 20) }
         if std.sys.Stdio.is_tty(1) { vm.lib.files[1].how = 2 }
         let ok = session(mut vm, argv, o)
         vm.close()
+        // A finalizer reached a limit.
+        if ok && vm.lib.why != "" { let _ = vm.over(""); ok = report(mut vm, prog) }
         // Returning would free every object by itself first, and so would not using the state after this.
         opp.native.Sys.exit(if ok { 0 } else { 1 })
         if vm.mode.old { 0 } else { 1 }

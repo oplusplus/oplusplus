@@ -84,6 +84,17 @@ int main(void) {
   assert(opp_eval(P, S("local f = |a| -> a ?? 'none' return _VERSION, f(), ('a b'):split(' ')[2]"), S("=t")) == 3 && text_is(P, 1, "Lua 5.5") && text_is(P, 2, "none") && text_is(P, 3, "b") && opp_close(P) == 0);
   assert(opp_close(O) == 0 && opp_eval(L, S("return 4 / 2 .. ''"), S("=t")) == 1 && text_is(L, -1, "2.0")); opp_pop(L, 1);
 
+  uint64_t B = opp_open(); /* the sandbox, with functions of ours */
+  assert(opp_stopped(B) == 0 && opp_sandbox(B, 100000, 16 << 20, 0) == 0);
+  assert(opp_push_function(B, add, (uint64_t)&bias) == 0 && opp_set_global(B, S("add")) == 0);
+  assert(opp_eval(B, S("return io, require, debug, add(1, 2)"), S("=t")) == 4 && opp_type(B, 1) == 0 && opp_type(B, 2) == 0 && opp_type(B, 3) == 0 && opp_to_integer(B, 4) == 103);
+  opp_pop(B, 4);
+  assert(opp_eval(B, S("while true do pcall(function() while true do end end) end"), S("=t")) == -1 && opp_stopped(B) == 1); opp_pop(B, 1);
+  assert(opp_eval(B, S("pcall(string.rep, 'x', 1 << 30) return 1"), S("=t")) == -1 && opp_stopped(B) == 1); opp_pop(B, 1);
+  assert(opp_eval(B, S("error('mine')"), S("=t")) == -1 && opp_stopped(B) == 0); opp_pop(B, 1);
+  assert(opp_eval(B, S("for i = 1, 90000 do end return 7"), S("=t")) == 1 && opp_to_integer(B, 1) == 7 && opp_stopped(B) == 0);
+  assert(opp_lua51(B) == -1 && opp_close(B) == 0 && opp_sandbox(B, 0, 0, 0) == -1);
+
   uint64_t M = opp_open(); /* states are independent */
   opp_get_global(M, S("add")); assert(opp_type(M, 1) == 0 && opp_close(M) == 0);
   assert(opp_eval(L, S("setmetatable({}, {__gc = function() print('closed') end})"), S("=t")) == 0);

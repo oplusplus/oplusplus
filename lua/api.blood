@@ -6,32 +6,39 @@
 namespace opp
 
 /// Calls `f` and returns all its results. On failure `Vm.err` holds the error.
-pub fn Vm.call(mut vm: Vm, f: Value, args: [Value]) -> Vec<Value> needs { Sys } fails { Throw } {
+pub fn Vm.call(mut vm: Vm, f: Value, args: [Value]) -> Vec<Value> needs { Sys } fails { Throw } { vm.call_by(f, args, N_TRACE)? }
+
+/// `call`, with the error as built-in function `handler` gives it back.
+fn Vm.call_by(mut vm: Vm, f: Value, args: [Value], handler: u32) -> Vec<Value> needs { Sys } fails { Throw } {
+    vm.box_reset()
     let p = vm.scratch()
     let top = vm.x.top
     let n = args.len()
     vm.ensure(p + n + 3)?
-    let count = vm.check_run(p, f, args)?
+    let count = vm.check_run(p, f, args, handler)?
     let out: Vec<Value> = []
     for i in p + 1..p + count { out.push(vm.at(i)) }
     let ok = !vm.at(p).falsy()
     vm.x.top = top
+    // Also if something caught it on the way.
+    if vm.lib.why != "" { fail vm.over("") }
     if ok { return out }
     vm.err = if out.len() > 0 { out[0] } else { VNIL }
     fail Throw {}
 }
 
-/// `xpcall(f, <traceback handler>, args)` at slot `p`.
-fn Vm.check_run(mut vm: Vm, p: u64, f: Value, args: [Value]) -> u64 needs { Sys } fails { Throw } {
+/// `xpcall(f, <handler>, args)` at slot `p`.
+fn Vm.check_run(mut vm: Vm, p: u64, f: Value, args: [Value], handler: u32) -> u64 needs { Sys } fails { Throw } {
     vm.put(p, Value.obj(NAT, N_XPCALL))
     vm.put(p + 1, f)
-    vm.put(p + 2, Value.obj(NAT, N_TRACE))
+    vm.put(p + 2, Value.obj(NAT, handler))
     for i in 0..args.len() { vm.put(p + 3 + i, args[i]) }
     vm.call_at(p, args.len() + 2, -1)?
 }
 
 /// Compiles and runs `src`. `name` is what error messages call it: `@file`, `=label` or the text itself.
 pub fn Vm.eval(mut vm: Vm, src: [u8], name: str) -> Vec<Value> needs { Sys } fails { Throw } {
+    vm.box_reset()
     let text = std.bytes.Bytes.with_capacity(src.len())
     text.push_bytes(src)
     let f = vm.load(move text, name, true, false, true)?

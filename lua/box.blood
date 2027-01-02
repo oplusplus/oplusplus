@@ -1,36 +1,91 @@
-/// `opp --sandbox`: programs get no way to the system, and limits on steps, nested calls, tables and memory, with the numbers of
-/// Blood's own `pkg/lua`. Whoever reaches one ends the process, so that no `pcall`, coroutine or finalizer can go on after it.
-/// shortcut: for that reason it is only for the command-line program. To embed it, the error has to unwind everything instead.
+/// The sandbox of `opp --sandbox` and `opp.sandbox`: programs get no way to the system, and limits on steps, nested calls, tables,
+/// memory and time, with the numbers of Blood's own `pkg/lua`. Reaching one is an error that comes back before each instruction
+/// until the next run, so that no `pcall`, coroutine or finalizer can go on after it.
 namespace opp
 
 /// In `Exec.hmask`: the interpreter looks at `box_step` before each instruction, and nothing runs as machine code.
 pub const HOOK_BOX: u8 = 16
-/// The steps and megabytes that a program gets unless it is told otherwise, and what nobody can change.
-pub const BOX_STEPS: u64 = 10_000_000
-pub const BOX_MEMORY: u64 = 64
-priv const BOX_DEPTH: u64 = 200
-priv const BOX_TABLES: u64 = 262_144
+/// So many bytes that a pattern looks at, or elements that move, are one step.
+pub const WORK: u64 = 16
+
+/// What a program in a sandbox gets for each run. Time is only for what takes long in few steps.
+@derive(Copy, Eq)
+pub struct Limits {
+    pub max_steps: u64 = 10_000_000
+    pub max_depth: u64 = 200
+    pub max_tables: u64 = 262_144
+    pub max_mem_bytes: u64 = 67_108_864
+    pub max_seconds: u64 = 10
+}
 
 /// What stays of the globals, in all modes. All else goes, also what a later version adds.
 priv const BOX_GLOBALS: str = "_G _VERSION arg assert bit bit32 buffer collectgarbage coroutine error gcinfo getfenv getmetatable ipairs load loadstring math newproxy next os pairs pcall print rawequal rawget rawlen rawset select setfenv setmetatable string table tonumber tostring type typeof unpack utf8 vector warn xpcall"
 priv const BOX_OS: str = "clock date difftime time"
 
-/// Before each text that runs: if there is a sandbox, closes it, and gives that text all of its steps.
-pub fn Vm.enter_box(mut vm: Vm) needs { Sys } {
-    if vm.lib.allowance == 0 { return }
-    vm.lib.steps = vm.lib.allowance
-    if vm.boxed() { return }
-    // In the old modes the first call of `getfenv` loads library code, which is not text.
-    let f = vm.get_global("getfenv")
-    if !f.is_nil() { let _ = try { let _ = vm.call(f, [])?; true } catch { Throw { .. } => false } }
-    // In Luau the library's globals are behind those of the program.
-    let g = vm.globals
-    if vm.mode.luau { g = vm.in_meta(vm.t.v[g].meta, M_INDEX).bits.to_u32() }
-    vm.keep_only(g.to_u64(), BOX_GLOBALS)
-    vm.keep_only(vm.field(g.to_u64(), "os").bits, BOX_OS)
-    vm.x.hmask = HOOK_BOX
+/// Takes the system away from this state's programs, for good, and limits each `call` and `eval` from now on. Choose the language
+/// before, and add globals after. Called again it only changes the limits.
+pub fn Vm.sandbox(mut vm: Vm, l: Limits) needs { Sys } {
+    vm.set_box(l)
+    vm.enter_box()
 }
+fn Vm.set_box(mut vm: Vm, l: Limits) {
+    vm.lib.limits = .Some(l)
+    if vm.boxed() { vm.limit_memory(vm.lib.base.saturating_add(l.max_mem_bytes)) }
+}
+
+/// If there are limits, closes the sandbox and gives the program all of its steps.
+pub fn Vm.enter_box(mut vm: Vm) needs { Sys } {
+    if vm.lib.limits is .None { return }
+    if !vm.boxed() {
+        // In the old modes the first call of `getfenv` loads library code, which is not text.
+        let f = vm.get_global("getfenv")
+        if !f.is_nil() { let _ = try { let _ = vm.call(f, [])?; true } catch { Throw { .. } => false } }
+        // In Luau the library's globals are behind those of the program.
+        let g = vm.globals
+        if vm.mode.luau { g = vm.in_meta(vm.t.v[g].meta, M_INDEX).bits.to_u32() }
+        vm.keep_only(g.to_u64(), BOX_GLOBALS)
+        vm.keep_only(vm.field(g.to_u64(), "os").bits, BOX_OS)
+        vm.x.hmask = HOOK_BOX
+        vm.box_memory()
+    }
+    vm.box_reset()
+}
+/// Whether the last run ended at a limit.
+pub fn Vm.stopped(vm: Vm) -> bool { vm.lib.why != "" }
 pub fn Vm.boxed(vm: Vm) -> bool { vm.x.hmask & HOOK_BOX != 0 }
+
+/// The library's own memory is not the program's.
+fn Vm.box_memory(mut vm: Vm) {
+    let .Some(l) = vm.lib.limits else { return }
+    vm.collect(std.num.max(vm.scratch(), vm.x.top))
+    vm.lib.base = vm.memory()
+    vm.limit_memory(vm.lib.base.saturating_add(l.max_mem_bytes))
+}
+
+/// Gives a new run, which nothing else waits for, its steps and time.
+fn Vm.box_reset(mut vm: Vm) needs { Sys } {
+    let .Some(l) = vm.lib.limits else { return }
+    if !vm.boxed() || vm.depth != 0 { return }
+    vm.lib.why = ""
+    vm.lib.steps = std.num.min(l.max_steps, 1 << 50)
+    vm.lib.until = std.sys.Clock.now().saturating_add(l.max_seconds.saturating_mul(1_000_000_000))
+    vm.found.work = 0
+    vm.found.most = vm.lib.steps * WORK
+    // What a `print` left that failed.
+    if vm.lib.keep { vm.lib.files[1].wbuf.clear() }
+}
+
+/// What `print` wrote, from `from` on as its `tostring` may print too, goes to `lib.lines`, as the script's memory, and the host hears of it.
+pub const PRINTED: u32 = 0xffff
+fn Vm.keep_line(mut vm: Vm, a: Args, from: u64) needs { Sys } fails { Throw } {
+    let n = vm.lib.files[1].wbuf.len() - from
+    let line = std.text.from_utf8_lossy(vm.lib.files[1].wbuf.view_range(from, from + n - 1))
+    vm.lib.files[1].wbuf.truncate(from)
+    vm.fits(n + 32, vm.x.top)?
+    vm.gc.outside += n + 32
+    vm.lib.lines.push(move line)
+    let _ = Host.call(mut vm, PRINTED, a)
+}
 
 fn Vm.keep_only(mut vm: Vm, t: u64, names: str) {
     let kept = std.text.split(names, " ")
@@ -47,14 +102,20 @@ fn Vm.keep_only(mut vm: Vm, t: u64, names: str) {
 }
 
 /// Before each instruction of a program in a sandbox, in frame `fi`.
-pub fn Vm.box_step(mut vm: Vm, fi: u64) needs { Sys } {
-    vm.spend(1)
-    if fi >= BOX_DEPTH { vm.box_stop("more than $BOX_DEPTH nested calls") }
-    if vm.t.v.len() > BOX_TABLES && vm.tables() > BOX_TABLES {
+pub fn Vm.box_step(mut vm: Vm, fi: u64) needs { Sys } fails { Throw } {
+    let .Some(l) = vm.lib.limits else { return }
+    let work = vm.found.work / WORK
+    vm.found.work = 0
+    vm.spend(1 + work)?
+    vm.found.most = vm.lib.steps * WORK
+    if fi >= l.max_depth { fail vm.over("more than ${l.max_depth} nested calls") }
+    if vm.t.v.len() > l.max_tables && vm.tables() > l.max_tables {
         // Some may be garbage.
         vm.collect(std.num.max(vm.scratch(), vm.x.top))
-        if vm.tables() > BOX_TABLES { vm.box_stop("more than $BOX_TABLES tables") }
+        if vm.tables() > l.max_tables { fail vm.over("more than ${l.max_tables} tables") }
     }
+    vm.lib.turn += 1
+    if vm.lib.turn & 15 == 0 && std.sys.Clock.now() > vm.lib.until { fail vm.over("more than ${l.max_seconds} seconds") }
 }
 fn Vm.tables(vm: Vm) -> u64 {
     let n = vm.t.v.len()
@@ -62,21 +123,41 @@ fn Vm.tables(vm: Vm) -> u64 {
     n
 }
 /// Takes `n` steps off what is left, in a sandbox.
-pub fn Vm.spend(mut vm: Vm, n: u64) needs { Sys } {
+pub fn Vm.spend(mut vm: Vm, n: u64) fails { Throw } {
     if !vm.boxed() { return }
-    if n > vm.lib.steps { vm.box_stop("more than ${vm.lib.allowance} steps") }
+    if n > vm.lib.steps { fail vm.over_steps() }
     vm.lib.steps -= n
 }
+/// Counts work in a built-in function that `n` stands for, before it is done. Outside of a sandbox any amount is fine.
+@inline
+pub fn Vm.effort(mut vm: Vm, n: u64) fails { Throw } {
+    if !vm.boxed() { return }
+    if n > vm.found.most - std.num.min(vm.found.work, vm.found.most) { fail vm.over_steps() }
+    vm.found.work += n
+}
+pub fn Vm.over_steps(mut vm: Vm) -> Throw {
+    let n = if vm.lib.limits is .Some(l) { l.max_steps } else { 0 }
+    vm.over("more than $n steps")
+}
+pub fn Vm.over_memory(mut vm: Vm) -> Throw {
+    let n = if vm.lib.limits is .Some(l) { l.max_mem_bytes } else { 0 }
+    vm.over("more memory than ${if n >= 1 << 20 { "${n >> 20} MB" } else { "$n bytes" }}")
+}
 
-/// Ends the process, as the program wanted `what`.
+/// The error that `what` is too much. The program gets no further step, so whatever catches this fails again.
 @inline(never)
-pub fn Vm.box_stop(mut vm: Vm, what: str) needs { Sys } {
-    vm.flush_all()
-    vm.buf.clear()
-    vm.buf.push_str("opp: ")
-    let n = vm.x.frames.len()
-    if n > 0 && vm.x.frames[n - 1].kind == K_LUA { vm.push_where(vm.x.frames[n - 1]) }
-    vm.buf.push_str("stopped by the sandbox: $what\n")
-    std.sys.Stdio.write_err_bytes(vm.buf) ?? ()
-    std.sys.Process.exit(1)
+pub fn Vm.over(mut vm: Vm, what: str) -> Throw {
+    if vm.lib.why == "" {
+        vm.buf.clear()
+        let n = vm.x.frames.len()
+        if n > 0 && vm.x.frames[n - 1].kind == K_LUA { vm.push_where(vm.x.frames[n - 1]) }
+        vm.buf.push_str("stopped by the sandbox: $what")
+        vm.lib.why = std.text.from_utf8_lossy(vm.buf)
+    }
+    vm.lib.steps = 0
+    vm.found.most = 0
+    vm.err = vm.str(vm.lib.why)
+    // No message handler sees it.
+    vm.handled = true
+    Throw {}
 }

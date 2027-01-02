@@ -152,6 +152,9 @@ fn Vm.b_load(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
             if s.is_nil() { let e = vm.str(b"reader function must return a string"); return vm.ret2(a, VNIL, e) }
             if vm.s.len(s.bits) == 0 { break }
             src.push_bytes(vm.bytes(s))
+            // A built-in reader takes no steps.
+            vm.effort(256)?
+            vm.fits(src.len(), vm.x.top)?
         }
     }
     let binary = src.len() > 0 && src.byte(0) == 27
@@ -269,6 +272,13 @@ fn Vm.b_xpcall(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
 }
 
 fn Vm.b_print(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
+    let from = vm.lib.files[1].wbuf.len()
+    vm.print_line(a)?
+    if vm.lib.keep { vm.keep_line(a, from)? } else { let _ = vm.flush_file(1) }
+    0
+}
+/// Puts what `print` writes behind what standard output has not written yet.
+fn Vm.print_line(mut vm: Vm, a: Args) needs { Sys } fails { Throw } {
     // The older versions call the global `tostring`, which a program can have replaced.
     let own = if vm.mode.old && !vm.mode.luau { vm.field(vm.globals.to_u64(), "tostring") } else { Value { bits: 0, tag: ABSENT } }
     if own.tag == NAT && own.bits == N_TOSTRING.to_u64() { own = Value { bits: 0, tag: ABSENT } }
@@ -276,12 +286,11 @@ fn Vm.b_print(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
         let s = if own.tag == ABSENT { vm.tostring(vm.arg(a, i))? } else { vm.call1(own, vm.arg(a, i), VNIL)? }
         if s.is_num() { s = vm.to_str(s) }
         if s.tag != STR { fail vm.error("'tostring' must return a string to 'print'") }
+        vm.fits(vm.lib.files[1].wbuf.len() + vm.s.len(s.bits), vm.x.top)?
         if i > 1 { vm.lib.files[1].wbuf.push_byte('\t') }
         vm.lib.files[1].wbuf.push_bytes(vm.s.view(s.bits))
     }
     vm.lib.files[1].wbuf.push_byte('\n')
-    let _ = vm.flush_file(1)
-    0
 }
 
 fn Vm.b_warn(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
@@ -475,6 +484,7 @@ pub fn Vm.t_insert(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     if vm.mode.luau && (pos < 1 || pos >= e) { vm.seq_set(t, pos, v)?; return 0 }
     if vm.plain(t) && pos >= 1 && pos < e && e.to_u64() <= vm.t.v[t.bits].slots() + 1 {
         // Everything moves within the array part.
+        vm.effort((e - pos).to_u64())?
         vm.t.changed(mut vm.gc, t.bits)
         vm.t.hold(v)
         let last = vm.t.v[t.bits].at((e - 2).to_u64())
@@ -485,6 +495,7 @@ pub fn Vm.t_insert(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
         return 0
     }
     let i = e
+    if e > pos { vm.effort(e.to_u64().wrapping_sub(pos.to_u64()))? }
     while i > pos {
         let w = vm.seq_get(t, i - 1)?
         vm.seq_set(t, i, w)?
@@ -505,6 +516,7 @@ pub fn Vm.t_remove(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
         let v = vm.t.v[t.bits].at((pos - 1).to_u64())
         // What moves down could get behind the place up to which the collector has looked.
         if pos < size {
+            vm.effort((size - pos).to_u64())?
             vm.t.changed(mut vm.gc, t.bits)
             vm.t.v[t.bits].shift((pos - 1).to_u64(), pos.to_u64(), (size - pos).to_u64())
         }
@@ -513,6 +525,7 @@ pub fn Vm.t_remove(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     }
     let v = vm.seq_get(t, pos)?
     let _ = vm.push(v)
+    if pos < size { vm.effort(size.to_u64().wrapping_sub(pos.to_u64()))? }
     while pos < size {
         let w = vm.seq_get(t, pos + 1)?
         vm.seq_set(t, pos, w)?
@@ -547,6 +560,7 @@ fn Vm.t_move(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
         if !(f > 0 || e < most.wrapping_add(f)) { fail vm.arg_error(3, "too many elements to move") }
         let n = e - f + 1
         if t > most - n + 1 { fail vm.arg_error(4, "destination wrap around") }
+        vm.effort(n.to_u64())?
         if vm.mode.luau { vm.l_move(src.bits, dst.bits, f, n, t)?; return vm.ret(a, dst) }
         if t > e || t <= f || (ti != 1 && !vm.is_equal(src, dst)?) {
             if f > 0 && t > 0 && vm.plain(src) && vm.plain(dst) && vm.t.copy_list(mut vm.gc, src.bits, dst.bits, f.to_u64() - 1, n.to_u64(), t.to_u64() - 1) { return vm.ret(a, dst) }
@@ -632,6 +646,8 @@ fn Vm.t_sort(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
     if n >= 0x7fffffff { fail vm.arg_error(1, "array too big") }
     let f = if vm.arg(a, 2).none_or_nil() { VNIL } else { vm.need_func(a, 2)? }
     // The values are sorted in a table of their own, which keeps them alive during calls.
+    vm.effort(n.to_u64())?
+    vm.fits(n.to_u64() * VAL_COST, vm.x.top)?
     let w = vm.t.alloc()
     vm.x.top = a.base + 2
     let _ = vm.push(Value.obj(TAB, w))

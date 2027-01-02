@@ -87,6 +87,8 @@ pub struct Var {
     /// It is assigned to after its declaration; an inner function uses it.
     pub set: bool
     pub taken: bool
+    /// How many inner functions there were before it: none of those has it.
+    pub kids: u32
     /// Declared with LuaJIT's `const`.
     pub named_const: bool
     /// Its `NOTE_LOCAL`, or 0.
@@ -285,13 +287,21 @@ priv fn Comp.jump_of(c: Comp, pc: i64) -> i64 {
 
 priv fn Comp.fix_jump(mut c: Comp, pc: i64, dest: i64) { c.put(pc, mkx(OP_JMP, 0, dest - (pc + 1))) }
 
+/// Goes along both lists at once, so that it takes no longer than the shorter one: thousands of `elseif` or `or` make a long one,
+/// one jump at a time. The order makes no difference to the code.
 pub fn Comp.concat_jumps(mut c: Comp, l1: i64, l2: i64) -> i64 {
     if l2 == NO_JUMP { return l1 }
     if l1 == NO_JUMP { return l2 }
-    let list = l1
-    while c.jump_of(list) != NO_JUMP { list = c.jump_of(list) }
-    c.fix_jump(list, l2)
-    l1
+    let a = l1
+    let b = l2
+    loop {
+        let x = c.jump_of(a)
+        if x == NO_JUMP { c.fix_jump(a, l2); return l1 }
+        let y = c.jump_of(b)
+        if y == NO_JUMP { c.fix_jump(b, l1); return l2 }
+        a = x
+        b = y
+    }
 }
 
 pub fn Comp.jump(mut c: Comp) -> i64 { c.emit(mkx(OP_JMP, 0, NO_JUMP)) }

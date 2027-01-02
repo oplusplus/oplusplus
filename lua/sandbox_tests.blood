@@ -1,0 +1,123 @@
+/// `opp.sandbox` as a program uses it. What scripts must not get around is in `tests/sandbox.sh`.
+namespace opp.sandbox
+
+priv layer TestHost: Host needs { std.sys.Clock } {
+    fn call(name: str, args: [Value]) -> Vec<Value> fails { Error } {
+        if name == "add" {
+            let .Some(a) = Value.as_num(args[0]) else { fail Error.host("a number, please") }
+            return [.Num(a + (Value.as_num(args[1]) ?? 0.0)), Value.from_str("added")]
+        }
+        if name == "stop" { fail Error { kind: .Limit, message: "no more calls" } }
+        if name == "wait" { std.sys.Clock.sleep(std.time.Duration { ns: 1_200_000_000 }); return [] }
+        if name == "echo" { return [args[0].clone()] }
+        fail Error.host("what is '$name'?")
+    }
+    fn print(line: str) { assert line.len() < 100 }
+}
+
+priv fn refuses(r: Result<Value, Error>, kind: ErrorKind, text: str) needs { std.test.Asserts } {
+    match r {
+        .Ok(_) => std.r#test.fail_msg("no error, wanted $text"),
+        .Err(e) => if e.kind != kind || !std.text.contains(e.message, text) { std.r#test.fail_msg("wanted $text, got ${e.message}") },
+    }
+}
+priv fn few(steps: u64) -> opp.Limits { opp.Limits { max_steps: steps } }
+
+test "values, chunks that run again, and calls" {
+    provide { std.os.Libc, std.sys.Clock.Live } {
+        assert eval("return 2 + 3 * 4")? == .Num(14.0)
+        assert eval("")? == .Nil && eval("return function() end")? == .Function && eval("return 'a\\0b'")? == .Str(['a', 0, 'b'])
+        let t = eval("return { 10, { x = true }, name = 'n' }")?
+        let .Some(name) = Value.get_view(t, "name") else { assert false; return }
+        assert name == Value.from_str("n") && Value.get_view(t, "none") is .None
+        let vm = Vm.new()?
+        vm.set_global("step", Value.from_i64(5))?
+        let inc = compile("count = (count or 0) + step return count, 'more'")?
+        assert vm.run(inc)? == .Num(5.0) && vm.run(inc)? == .Num(10.0)
+        assert vm.eval("return count * 2")? == .Num(20.0) && vm.run(inc)? == .Num(15.0)
+        assert vm.run_all(inc)?.len() == 2 && vm.get_global("count")? == .Num(20.0)
+        let _ = vm.eval("function greet(t, n) return (t.who .. '!'):rep(n) end")?
+        assert vm.call("greet", [.Table([Entry { key: Value.from_str("who"), value: Value.from_str("hi") }]), Value.from_i64(2)])? == Value.from_str("hi!hi!")
+        refuses(try vm.call("nobody", []), .Runtime, "global 'nobody'")
+        refuses(try vm.call("greet", [.Function]), .Runtime, "cannot pass a function")
+        // Two states have nothing in common, and the same random numbers.
+        let other = Vm.new()?
+        assert other.get_global("count")? == .Nil
+        assert other.eval("return math.random(1e6)")? == eval("return math.random(1e6)")?
+    }
+}
+
+test "errors have a kind, and the state goes on after them" {
+    provide { std.os.Libc, std.sys.Clock.Live } {
+        refuses(try eval("if then"), .Syntax, "script:1:")
+        refuses(try eval("\x1bLua"), .Syntax, "binary chunk")
+        refuses(try eval("return load('x =')() "), .Runtime, "call")
+        refuses(try eval("error('boom')"), .Runtime, "script:1: boom")
+        refuses(try eval("error({})"), .Runtime, "table")
+        refuses(try eval("error(('é'):rep(5000), 0)"), .Runtime, "é")
+        refuses(try eval("local t = {} t.t = t return t"), .Runtime, "contains itself")
+        assert eval("local t = {} t.t = t return 7, t")? == .Num(7.0)
+        assert eval("return io == nil and package == nil and debug == nil and require == nil and os.execute == nil and dofile == nil")? == .Bool(true)
+        let vm = Vm.new(Vm.Options { limits: few(20_000) })?
+        for _i in 0..3 {
+            refuses(try vm.eval("x = 1 pcall(function() while true do end end) x = 2"), .Limit, "more than 20000 steps")
+            assert vm.eval("return x")? == .Num(1.0)
+        }
+    }
+}
+
+test "every limit ends the run, whatever the script does about it" {
+    provide { std.os.Libc, std.sys.Clock.Live } {
+        for src in ["while true do pcall(error) end", "while true do xpcall(function() while true do end end, print) end",
+                    "local f = coroutine.wrap(function() while true do pcall(coroutine.yield) end end) while true do f() end",
+                    "setmetatable({}, { __gc = function() while true do end end }) local p = newproxy(true) getmetatable(p).__gc = function() while true do end end p = nil collectgarbage() return 1",
+                    "return pcall(string.find, ('a'):rep(3000), ('.-'):rep(9) .. 'b')", "return pcall(string.find, ('a'):rep(100000), 'a-b')",
+                    "return pcall(string.find, ('('):rep(100000), '%b()')", "return ('x'):rep(50000):gsub('.-y', '')",
+                    "local t = {} for i = 1, 20000 do t[i] = i end for i = 1, 20000 do table.insert(t, 1, i) end"] {
+            refuses(try eval(src, few(200_000)), .Limit, "more than 200000 steps")
+        }
+        refuses(try eval("local function f(n) return 1 + f(n + 1) end return pcall(f, 0)"), .Limit, "nested calls")
+        refuses(try eval("local t = {} for i = 1, 50 do t[i] = {} end", opp.Limits { max_tables: 40 }), .Limit, "more than 40 tables")
+        let small = opp.Limits { max_mem_bytes: 1 << 20 }
+        for src in ["return pcall(string.rep, 'x', 2^21)", "local s = 'x' while true do s = s .. s end", "return (('x'):rep(1000):gsub('.+', ('%0'):rep(100000)))",
+                    "for i = 1, 1e5 do print('0123456789') end", "local t = {} for i = 1, 60 do t = { t, t } end return t", "local t = {} while true do t[#t + 1] = { #t } end"] {
+            refuses(try eval(src, small), .Limit, "more memory than 1 MB")
+        }
+        refuses(try eval("while true do end", opp.Limits { max_steps: 1 << 50, max_seconds: 1 }), .Limit, "more than 1 seconds")
+        refuses(try eval("return 1", few(0)), .Limit, "more than 0 steps")
+        // What is garbage does not count, also over many runs, and a state can go on after running out.
+        let vm = Vm.new(Vm.Options { limits: small })?
+        for _i in 0..20 { assert vm.eval("for i = 1, 20000 do local t = { i } end return 1")? == .Num(1.0) }
+        refuses(try vm.eval("local t = {} while true do t[#t + 1] = { #t } end"), .Limit, "more memory")
+        assert vm.eval("return #('x'):rep(500000)")? == .Num(500000.0)
+        vm.set_limits(few(1000))
+        refuses(try vm.eval("for i = 1, 1000 do end"), .Limit, "more than 1000 steps")
+    }
+}
+
+test "host functions and what print writes" {
+    provide { std.os.Libc, std.sys.Clock.Live } {
+        let vm = Vm.new()?
+        for name in ["add", "stop", "wait", "echo", "what"] { vm.register_fn(name)? }
+        refuses(try vm.eval("return add(1, 2)"), .Host, "no host registered")
+        provide { TestHost } {
+            assert vm.eval_with_host("local f = add add = nil local a, b = f(1, 2) return a .. b")? == Value.from_str("3added")
+            assert vm.call_with_host("echo", [Value.from_str("x")])? == Value.from_str("x")
+            assert vm.eval_with_host("return echo({ 1, { 2 } })[2][1]")? == .Num(2.0)
+            refuses(try vm.eval_with_host("what()"), .Host, "what is 'what'?")
+            assert vm.eval_with_host("return select(2, pcall(what))")? == Value.from_str("what is 'what'?")
+            refuses(try vm.eval_with_host("pcall(stop) return 1"), .Limit, "no more calls")
+            // Copies for the host are work, too.
+            refuses(try vm.eval_with_host("local s = ('x'):rep(1e6) while true do echo(s) end"), .Limit, "more than 10000000 steps")
+            // Time that the host takes is its own.
+            vm.set_limits(opp.Limits { max_seconds: 1 })
+            assert vm.eval_with_host("wait() for i = 1, 1000 do end return 1")? == .Num(1.0)
+            let _ = vm.eval_with_host("print('a', 1, nil) print()")?
+        }
+        let _ = vm.eval("local own = tostring tostring = function(x) if x == 2 then print('inner') end return '<' .. own(x) .. '>' end print(1, 2)")?
+        let lines = vm.take_output()
+        assert lines.len() == 4 && lines[0] == "a\t1\tnil" && lines[1] == ""
+        assert lines[2] == "<inner>" && lines[3] == "<1>\t<2>"
+        assert vm.take_output().is_empty()
+    }
+}

@@ -324,12 +324,14 @@ fn Vm.l_base(mut vm: Vm, op: u32, a: Args) -> u64 needs { Sys } fails { Throw } 
             let from: u64 = 0
             let count: i64 = 0
             let at: u64 = 0
+            vm.effort(len.saturating_mul(n / 32))?
             while at + std.num.max(n, 1) <= len {
                 if n > 0 && !std.bytes.eq(vm.s.view(s.bits)[at..at + n], vm.s.view(sep.bits)) { at += 1; continue }
                 if n == 0 { at += 1 }
                 let part = vm.s.substring(mut vm.buf, s.bits, from, at)
                 count += 1
                 vm.t.fresh += vm.t.v[t].set_int(count, part)
+                if count & 1023 == 0 { vm.fits(0, vm.x.top)? }
                 at += n
                 from = at
             }
@@ -1074,6 +1076,7 @@ fn Vm.l_date(mut vm: Vm, a: Args) -> u64 needs { Sys } fails { Throw } {
         if c != '%' || i == fmt.len() { out.push_byte(c); continue }
         if std.bytes.find_byte_opt(b"aAbBcdHIjmMpSUwWxXyYzZ%", fmt.byte(i)) is .None { fail vm.arg_error(1, "invalid conversion specifier") }
         push_date(mut out, fmt.byte(i), x, utc, t)
+        vm.fits(out.len(), vm.x.top)?
         i += 1
     }
     vm.ret_str(a, out)

@@ -127,7 +127,7 @@ priv fn Comp.own_name(mut c: Comp, name: u32) -> u32 { if c.mode.old && name == 
 
 pub fn Comp.new_var(mut c: Comp, name0: u32, kind: u8) -> i64 {
     let name = c.own_name(name0)
-    c.vars.push(Var { name, kind, reg: 0, info: 0, v: VNIL, set: false, taken: false, named_const: false, note: 0 })
+    c.vars.push(Var { name, kind, reg: 0, info: 0, v: VNIL, set: false, taken: false, kids: c.f.p.kids.len().to_u32(), named_const: false, note: 0 })
     c.vars.len().to_i64() - 1 - c.f.first_var
 }
 
@@ -180,7 +180,7 @@ priv fn Comp.remove_vars(mut c: Comp, level: i64) {
 
 /// The scope of `v`, which inner functions use, ends here: whether it was ever assigned to is known now.
 priv fn Comp.decide(mut c: Comp, v: Var) {
-    for k in 0..c.f.p.kids.len() {
+    for k in v.kids.to_u64()..c.f.p.kids.len() {
         let kid = c.f.p.kids[k]
         c.st.decide(kid, v.reg, v.set)
     }
@@ -399,8 +399,7 @@ pub fn Comp.adjust_assign(mut c: Comp, nvars: i64, nexps: i64, mut e: Exp) fails
 
 // Labels and gotos.
 
-priv fn Comp.close_goto(mut c: Comp, g: u64, label: Label, up: bool) {
-    let gt = c.gotos[g]
+priv fn Comp.close_goto(mut c: Comp, gt: Label, label: Label, up: bool) {
     let pc = gt.pc
     if gt.close || (label.nact < gt.nact && up) {
         c.f.p.code[(pc + 1).to_u64()] = c.f.p.code[pc.to_u64()]
@@ -408,7 +407,6 @@ priv fn Comp.close_goto(mut c: Comp, g: u64, label: Label, up: bool) {
         pc += 1
     }
     c.patch(pc, label.pc)
-    let _ = c.gotos.remove_copy(g) ?? gt
 }
 
 priv fn Comp.find_label(c: Comp, name: u32, from: u64) -> Option<u64> {
@@ -454,17 +452,20 @@ pub fn Comp.leave_block(mut c: Comp) fails { Refused } {
     }
     c.remove_vars(b.nact)
     if b.looping == 2 { c.new_label(c.brk, 0, false) }
-    let i = b.first_goto
-    while i < c.gotos.len() {
+    // Those that stay move to the front.
+    let left = b.first_goto
+    for i in b.first_goto..c.gotos.len() {
         if c.find_label(c.gotos[i].name, b.first_label) is .Some(l) {
-            c.close_goto(i, c.labels[l], b.upval)
+            c.close_goto(c.gotos[i], c.labels[l], b.upval)
         } else {
             if b.upval && c.gotos[i].top > level { c.gotos[i].close = true }
             c.gotos[i].nact = b.nact
             c.gotos[i].top = level
-            i += 1
+            c.gotos[left] = c.gotos[i]
+            left += 1
         }
     }
+    c.gotos.truncate(left)
     c.labels.truncate(b.first_label)
     if last == 0 && b.first_goto < c.gotos.len() {
         let gt = c.gotos[b.first_goto]
@@ -1499,6 +1500,8 @@ priv fn Comp.label_stat(mut c: Comp, name: u32, line: i64) fails { Refused } {
         if c.mode.binary { fail c.semantic("duplicate label '${c.show(name)}'") }
         fail c.semantic("label '${c.show(name)}' already defined on line ${c.labels[i].line}")
     }
+    // As in C Lua. Each label is compared with all before it.
+    c.limit(c.labels.len().to_i64() + 1, 32767, "labels/gotos")?
     c.new_label(name, line, c.block_follow(false))
 }
 

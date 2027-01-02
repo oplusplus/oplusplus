@@ -8,7 +8,7 @@ Blood also has a small Lua of its own, `pkg/lua`, which is slower but needs no F
 
 Depend on the `lua/` folder of the [repository](https://github.com/oplusplus/oplusplus), which is package `opp`.
 
-With Blood 0.0.30, say `allow_ffi: true` on that dependency, and also provide `std.os.Libc`. O++ uses it only for the files that `io` opens. Programs written for O++ 0.7.1 and older have to add both.
+With Blood 0.0.30, say `allow_ffi: true` on that dependency, declare `ffi: Ffi {}` in your own `package.blood`, and also provide `std.os.Libc`. O++ uses it only for the files that `io` opens. Programs written for O++ 0.7.1 and older have to add both.
 
 ```blood
 let vm = opp.Vm.new()
@@ -48,6 +48,29 @@ priv layer MyHost: opp.Host {
 ## Interpret or compile
 
 Provide `opp.Native.Off` to only interpret. For machine code, also depend on `native/` (package `opp.native`) and provide `opp.native.X64`. [`native/package.blood`](https://github.com/oplusplus/oplusplus/blob/main/native/package.blood) says what your program has to allow for that, and the `cli/` folder shows it in use.
+
+## Sandbox
+
+For scripts that you haven't written yourself, in a version newer than 0.8. `opp.sandbox` has the names of Blood's own [`pkg/lua`](https://github.com/anomalyco/blood/tree/dev/pkg/lua): values are plain data, and errors have a kind.
+
+```blood
+provide { std.os.Libc, std.sys.Clock.Live, MyHost } {
+    let vm = opp.sandbox.Vm.new()?
+    vm.register_fn("double")?
+    let r = vm.eval_with_host("print('hi') return double(21)")?   // r.as_i64() == .Some(42)
+    let lines = vm.take_output()                                  // ["hi"]
+}
+```
+
+`MyHost` is a layer for `opp.sandbox.Host`, which gets calls by name. Without functions of your own, use `vm.eval`. [`lua/sandbox_tests.blood`](https://github.com/oplusplus/oplusplus/blob/main/lua/sandbox_tests.blood) shows all of it.
+
+- Scripts are Lua 5.1, can't reach the system, and have the [same limits as with `--sandbox`](/docs/command-line/#sandbox). Change them with `opp.Limits`.
+- A script can't catch a limit. Your program gets an error of the kind `.Limit` and can go on using `vm`.
+- `compile` and `vm.run` run a script more than once, and `vm.call` calls one of its functions.
+
+**If you come from `pkg/lua`:** you still need `allow_ffi: true` and the layers above. `Vm.Options` has no `hash_key`, so a script can slow itself down with strings that collide, up to its time limit. Error messages have the script's name and line in front.
+
+For another language, or values that aren't copied, call `vm.sandbox(opp.Limits {})` on an `opp.Vm`. Choose the language before and add your functions after. `vm.stopped()` says whether the last run ended at a limit.
 
 ## Useful settings
 

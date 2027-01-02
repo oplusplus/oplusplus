@@ -1610,7 +1610,7 @@ pub fn Vm.main_fn(mut vm: Vm, id: u32) -> Value {
 pub fn Vm.load(mut vm: Vm, move src: std.bytes.Bytes, name: [u8], text: bool, binary: bool, verify: bool) -> Value needs { Sys } fails { Throw } {
     let size = src.len()
     let is_bin = size > 0 && src.byte(0) == 27
-    vm.spend(size)
+    vm.spend(size)?
     if (is_bin && (!binary || vm.boxed())) || (!is_bin && !text) {
         let what = if is_bin { "binary" } else { "text" }
         let mode = if text || vm.boxed() { "t" } else if binary { "b" } else { "" }

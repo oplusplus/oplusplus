@@ -22,13 +22,22 @@ pub struct Lib {
     pub old_bufs: Vec<u64>
     /// The folder of the program, where O++ looks for modules in the end.
     pub home: str
-    /// In a sandbox (`box.blood`) the steps that each text gets, else 0, and how many are left.
-    pub allowance: u64
+    /// The sandbox (`box.blood`), if there is one; then the steps and the time that are left, and which limit was reached.
+    pub limits: Option<Limits>
     pub steps: u64
+    pub until: u64
+    turn: u64
+    /// Memory in use when the sandbox was closed.
+    base: u64
+    pub why: str
+    /// For `opp.sandbox`: lines that `print` wrote, and the last error of a host function with its kind.
+    pub lines: Vec<str>
+    pub keep: bool
+    pub blame: (u32, str)
 }
 
 pub fn Lib.new() -> Lib {
-    Lib { moved: (0, 0), warn_on: false, warn_more: false, files: [], free_files: [], file_meta: 0, input: VNIL, output: VNIL, started: 0, asks: LUA55, old_bufs: [], home: ".", allowance: 0, steps: 0 }
+    Lib { moved: (0, 0), warn_on: false, warn_more: false, files: [], free_files: [], file_meta: 0, input: VNIL, output: VNIL, started: 0, asks: LUA55, old_bufs: [], home: ".", limits: .None, steps: 0, until: 0, turn: 0, base: 0, why: "", lines: [], keep: false, blame: (0, "") }
 }
 
 @inline(always)
@@ -414,7 +423,10 @@ pub fn Vm.native(mut vm: Vm, id: u32, a: Args) -> u64 needs { Sys } fails { Thro
             if id >= N_FFI && id < N_FFI + 30 { return vm.ffi(a, id - N_FFI)? }
             if id >= C_FIRST { return vm.run_c(a, id - C_FIRST)? }
             if id < HOST { fail vm.error("unknown native") }
+            let since = if vm.boxed() { std.sys.Clock.now() } else { 0 }
             let r = Host.call(mut vm, id - HOST, a)
+            // The host's own time is not the program's.
+            if vm.boxed() { vm.lib.until = vm.lib.until.saturating_add(std.sys.Clock.now() - since) }
             if r < 0 { fail Throw {} }
             r.to_u64()
         }

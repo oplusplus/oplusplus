@@ -1,14 +1,16 @@
 #!/bin/bash
 # sandbox.sh OPP...: what `--sandbox` takes away, in each language, and that nothing goes on after a limit. The cases run side by side.
+# Macs have no `timeout`, and a bash without `wait -n`.
+command -v timeout > /dev/null || timeout() { shift 2; perl -e 'alarm shift; exec @ARGV' "$@"; }
 dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT; n=0; unset LUA_INIT LUA_INIT_5_5
 # is WANT ARGS...: the output (standard error too) has WANT in it, and the exit code is 0, or 1 after a limit. SURVIVED must never be there.
 is() {
-  n=$((n + 1)); while [ "$(jobs -rp | wc -l)" -ge "${JOBS:-6}" ]; do wait -n; done
-  (ulimit -v 8000000; want=$1; shift; got=$(timeout -k 1 50 "$@" 2>&1 < /dev/null); c=$?
+  n=$((n + 1)); while [ "$(jobs -rp | wc -l)" -ge "${JOBS:-6}" ]; do wait -n 2> /dev/null || sleep 0.05; done
+  (ulimit -v 8000000 2> /dev/null; want=$1; shift; got=$(timeout -k 1 50 "$@" 2>&1 < /dev/null); c=$?; got=${got//$'\r'/}
    case $want in "stopped"*) code=1 ;; *) code=0 ;; esac
    [[ $got = *"$want"* && $got != *SURVIVED* && $c = $code ]] || printf 'FAIL %s\n  wanted %s and %s, got %s: %s\n' "$*" "$code" "$want" "$c" "${got:0:300}" > "$dir/$n") &
 }
-steps='stopped by the sandbox: more than 10000000 steps' time='stopped by the sandbox: too much time'
+steps='stopped by the sandbox: more than 10000000 steps' time='stopped by the sandbox: more than 10 seconds'
 for b; do
   b=$(realpath "$b")
   # The names that are left.
@@ -64,10 +66,33 @@ L
   is "fine" "$b" --sandbox -e 'for i = 1, 1000000 do local t = { i } end print("fine")'
   for m in "" --lua51 --luau; do is "stopped by the sandbox: more memory than 64 MB" "$b" --sandbox $m -e 'pcall(function() local s = "x" while true do s = s .. s end end) print("SURVIVED")'; done
   is "stopped by the sandbox: more memory than 8 MB" "$b" --sandbox -m 8 -e 'pcall(string.rep, "x", 1 << 24) print("SURVIVED")'
-  # One step of a built-in function that does not end.
-  is "$time" "$b" --sandbox -e 'pcall(string.find, ("a"):rep(200000), (".-"):rep(6) .. "b") print("SURVIVED")'
-  is "$time" "$b" --sandbox -e 'pcall(table.move, {}, 1, 1 << 60, 2) print("SURVIVED")'
-  is "$time" "$b" --sandbox -e 'local t = {} for i = 1, 1000000 do t[i] = i end while true do table.insert(t, 1, 0) table.remove(t, 1) end print("SURVIVED")'
+  # Much work in one built-in function is many steps, and what it makes is the program's memory.
+  while read -r code; do is "$steps" "$b" --sandbox -e "pcall(function() $code end) print('SURVIVED')"; done <<'L'
+string.find(("a"):rep(200000), (".-"):rep(6) .. "b")
+string.find(("a"):rep(1000000), "a-b")
+string.find(("("):rep(1000000), "%b()")
+table.move({}, 1, 1 << 60, 2)
+table.insert(setmetatable({}, { __len = function() return 1 << 60 end }), 1, 1)
+table.remove(setmetatable({}, { __len = function() return 1 << 60 end }), 1)
+table.sort(setmetatable({}, { __len = function() return (1 << 31) - 2 end }))
+local t = {} for i = 1, 1000000 do t[i] = i end while true do table.insert(t, 1, 0) table.remove(t, 1) end
+load(os.date)
+L
+  while read -r code; do is "stopped by the sandbox: more memory than 64 MB" "$b" --sandbox -e "pcall(function() $code end) print('SURVIVED')"; done <<'L'
+local s = ("x"):rep(20000000) load(function() return s end)
+os.date(("%c"):rep(20000000))
+local s = ("x"):rep(20000000) s:gsub("x*", ("%0"):rep(1000000))
+L
+  is "stopped by the sandbox: more than 1000 steps" "$b" --luau --steps 1000 -e 'pcall(string.split, ("a"):rep(100000), ("a"):rep(50000) .. "b") print("SURVIVED")'
+  is "$time" "$b" --sandbox -e 'local s = ("x"):rep(20000000) while true do pcall(string.reverse, s) end'
+  is "$steps" "$b" --sandbox -e 'pcall(string.find, ("x"):rep(20000000), "[" .. ("ab"):rep(100000) .. "]") while true do end'
+  # No limit ends the compiler, so its time must not grow with the square of the source.
+  while read -r code; do is "fine" "$b" --sandbox -e "local n = 200000 assert(load($code)) print('fine')"; done <<'L'
+"local x if x then " .. ("elseif x then "):rep(n) .. "end"
+"local a return " .. ("a and a or "):rep(n) .. "a"
+"while true do " .. ("if x then break end "):rep(n) .. "end"
+("do local a f = function() return a end end "):rep(100000)
+L
 done
 wait
 cat "$dir"/[0-9]* 2> /dev/null && exit 1
