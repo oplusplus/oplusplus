@@ -5,11 +5,11 @@ priv const VERSION: str = "Lua 5.5.1  O++ 0.8, compatible with Lua.org, PUC-Rio"
 /// What `-v` prints in the other modes.
 priv const VERSION_51: str = "Lua 5.1  O++ 0.8, compatible with Lua.org, PUC-Rio"
 priv const VERSION_JIT: str = "LuaJIT 2.1  O++ 0.8, compatible with luajit.org"
-priv const USAGE: str = "Available options are:\n  -e stat   execute string 'stat'\n  -i        enter interactive mode after executing 'script'\n  -l mod    require library 'mod' into global 'mod'\n  -l g=mod  require library 'mod' into global 'g'\n  -m size   let scripts use about 'size' megabytes of memory\n  --res size  reserve about 'size' megabytes of addresses, instead of 240\n  --no-res  reserve none\n  -v        show version information\n  -E        ignore environment variables\n  -joff     only interpret\n  --opp     run programs written for O++; for files that end in .opp it is not needed\n  --lua51   run programs written for Lua 5.1\n  --luau    run programs written for Luau; for files that end in .luau it is not needed\n  --luajit  run programs written for LuaJIT; then there are also:\n  -b ...    save bytecode, see -b alone\n  -j cmd    on, off, flush, or p=options for a profile\n  -O[opt]   accepted, without effect\n  -W        turn warnings on\n  --        stop handling options\n  -         stop handling options and execute stdin\nor, for programs in O++ and Lua 5.5:\n  --check [path]...  find mistakes without running them\n  --test [path]...   run the tests in *_test.opp and *_test.lua files\n  --fmt path...      set the spacing"
+priv const USAGE: str = "Available options are:\n  -e stat   execute string 'stat'\n  -i        enter interactive mode after executing 'script'\n  -l mod    require library 'mod' into global 'mod'\n  -l g=mod  require library 'mod' into global 'g'\n  -m size   let scripts use about 'size' megabytes of memory\n  --res size  reserve about 'size' megabytes of addresses, instead of 240\n  --no-res  reserve none\n  -v        show version information\n  -E        ignore environment variables\n  -joff     only interpret\n  --sandbox  keep programs from files, commands and the like, and stop them at limits: see --steps and -m\n  --steps n  the same, but 'n' instructions may run instead of 10000000\n  --opp     run programs written for O++; for files that end in .opp it is not needed\n  --lua51   run programs written for Lua 5.1\n  --luau    run programs written for Luau; for files that end in .luau it is not needed\n  --luajit  run programs written for LuaJIT; then there are also:\n  -b ...    save bytecode, see -b alone\n  -j cmd    on, off, flush, or p=options for a profile\n  -O[opt]   accepted, without effect\n  -W        turn warnings on\n  --        stop handling options\n  -         stop handling options and execute stdin\nor, for programs in O++ and Lua 5.5:\n  --check [path]...  find mistakes without running them\n  --test [path]...   run the tests in *_test.opp and *_test.lua files\n  --fmt path...      set the spacing"
 
 /// What the arguments ask for; `script` is the script's index, or 0. `asked` is the last option for a language, and `clash` says
 /// that the one at `script` can't go with it. `jit_at` is the index of the first option that only LuaJIT has, or 0.
-priv struct Options { script: u64, bad: bool, i: bool, v: bool, e: bool, no_env: bool, exec: bool, memory: u64, reserve: u64, mode: opp.Mode, asked: str, clash: bool, jit_at: u64, tool: bool }
+priv struct Options { script: u64, bad: bool, i: bool, v: bool, e: bool, no_env: bool, exec: bool, memory: u64, reserve: u64, mode: opp.Mode, asked: str, clash: bool, jit_at: u64, tool: bool, sandbox: bool, steps: u64 }
 
 /// Chooses O++, which refuses the options of LuaJIT that its name had let through.
 priv fn choose_opp(mut o: Options) {
@@ -18,7 +18,7 @@ priv fn choose_opp(mut o: Options) {
 }
 
 priv fn read_options(argv: Vec<str>) -> Options {
-    let o = Options { script: 0, bad: false, i: false, v: false, e: false, no_env: false, exec: false, memory: 0, reserve: opp.usual_reserve(), mode: opp.LUA55, asked: "", clash: false, jit_at: 0, tool: false }
+    let o = Options { script: 0, bad: false, i: false, v: false, e: false, no_env: false, exec: false, memory: 0, reserve: opp.usual_reserve(), mode: opp.LUA55, asked: "", clash: false, jit_at: 0, tool: false, sandbox: false, steps: 0 }
     // A link with such a name stands in for that program.
     let parts = std.text.split(argv[0], "/")
     o.mode = opp.mode_for(parts[parts.len() - 1])
@@ -44,6 +44,15 @@ priv fn read_options(argv: Vec<str>) -> Options {
                 }
                 if argv[i] == "--check" || argv[i] == "--test" || argv[i] == "--fmt" { o.tool = true; return o }
                 if argv[i] == "--no-res" { o.reserve = 0; i += 1; continue }
+                if argv[i] == "--sandbox" { o.sandbox = true; o.no_env = true; i += 1; continue }
+                if argv[i] == "--steps" {
+                    o.sandbox = true
+                    o.no_env = true
+                    o.steps = if i + 1 < argv.len() { std.num.parse_u64(argv[i + 1]) ?? 0 } else { 0 }
+                    if o.steps == 0 || o.steps > 1 << 40 { o.bad = true; return o }
+                    i += 2
+                    continue
+                }
                 if argv[i] == "--res" {
                     let size = if i + 1 < argv.len() { std.num.parse_u64(argv[i + 1]) ?? 0 } else { 0 }
                     if size == 0 || size > 1 << 40 { o.bad = true; return o }
@@ -96,6 +105,13 @@ priv fn call(mut vm: opp.Vm, f: opp.Value, args: Vec<opp.Value>) -> Vec<opp.Valu
     vm.call(f, args)?
 }
 
+/// Whether there is a sandbox, which has no `require`; then says so.
+priv fn no_modules(vm: opp.Vm, prog: str, what: str) -> bool needs { opp.Sys } {
+    if vm.lib.allowance == 0 { return false }
+    std.sys.Stdio.write_err_bytes("$prog: '$what' cannot be combined with '--sandbox'\n") ?? ()
+    true
+}
+
 /// Prints the error in `vm.err`; always false.
 priv fn report(mut vm: opp.Vm, prog: str) -> bool needs { opp.Sys } {
     vm.flush_all()
@@ -111,6 +127,7 @@ priv fn report(mut vm: opp.Vm, prog: str) -> bool needs { opp.Sys } {
 priv fn run_text(mut vm: opp.Vm, prog: str, src: [u8], name: str) -> bool needs { opp.Sys } {
     let text = std.bytes.Bytes.new()
     text.push_bytes(src)
+    vm.enter_box()
     let ok = try { let f = vm.load(move text, name, true, false, true)?; let _ = call(mut vm, f, [])?; true } catch { opp.Throw { .. } => false }
     if ok { true } else { report(mut vm, prog) }
 }
@@ -124,10 +141,13 @@ priv fn run_file(mut vm: opp.Vm, prog: str, path: str, stdin: bool, args: bool, 
         } }
         // Such a first line asks for another mode, but not in O++.
         if args && vm.lib.asks.old && !vm.mode.old && !vm.mode.opp {
+            // Its library would bring back what the sandbox took away.
+            if vm.boxed() { fail vm.throw_str("with --sandbox and -e, say --lua51 or --luajit as an option") }
             let mode = vm.lib.asks
             vm.use_mode(mode)?
             if env { vm.use_env() }
         }
+        vm.enter_box()
         let name = if stdin { "=stdin" } else if vm.mode.luau { "@${opp.normal_path(path)}" } else { "@$path" }
         let f = vm.load(move src, name, true, true, true)?
         let list: Vec<opp.Value> = []
@@ -144,6 +164,7 @@ priv fn run_file(mut vm: opp.Vm, prog: str, path: str, stdin: bool, args: bool, 
 }
 
 priv fn require(mut vm: opp.Vm, prog: str, what: str) -> bool needs { opp.Sys } {
+    if no_modules(vm, prog, "-l") { return false }
     let global = what.clone()
     let module = what.clone()
     if std.text.contains(what, "=") {
@@ -180,6 +201,7 @@ priv fn read_prompt(mut vm: opp.Vm, first: bool) -> Option<std.bytes.Bytes> need
 priv fn repl(mut vm: opp.Vm) needs { opp.Sys } {
     loop {
         let .Some(first) = read_prompt(mut vm, true) else { break }
+        vm.enter_box()
         let src = first
         // An expression first, then statements, over as many lines as it takes.
         let as_expr = std.bytes.Bytes.new()
@@ -221,6 +243,7 @@ priv fn repl(mut vm: opp.Vm) needs { opp.Sys } {
 
 /// Calls function `name` of module `module` with the values in `args`.
 priv fn command(mut vm: opp.Vm, prog: str, module: str, name: str, args: Vec<str>) -> bool needs { opp.Sys } {
+    if no_modules(vm, prog, "an option of LuaJIT") { return false }
     let ok = try {
         let f = vm.get_global("require")
         let m = vm.str(module)
@@ -287,7 +310,7 @@ priv fn session(mut vm: opp.Vm, argv: Vec<str>, o: Options) -> bool needs { opp.
         let a = std.bytes.of_str(argv[i])
         if a.len() > 1 && a[1] == 'W' { vm.lib.warn_on = true }
         if a == b"-joff" { vm.jit.off = true }
-        if a == b"-m" || a == b"--res" { i += 1 }
+        if a == b"-m" || a == b"--res" || a == b"--steps" { i += 1 }
         if o.mode.binary && a.len() > 1 && a[1] == 'b' {
             let args: Vec<str> = if a.len() > 2 { ["-${std.text.from_utf8_lossy(a[2..a.len()])}"] } else { [] }
             for k in i + 1..argv.len() { args.push(argv[k].clone()) }
@@ -327,7 +350,7 @@ pub fn main() -> u8 needs { std.sys.Host } {
         if o.tool { opp.native.Sys.exit(tool(argv).to_i32()); return 0 }
         if o.bad {
             let a = argv[o.script]
-            let need = std.text.starts_with(a, "-e") || std.text.starts_with(a, "-l") || a == "-m" || a == "--res"
+            let need = std.text.starts_with(a, "-e") || std.text.starts_with(a, "-l") || a == "-m" || a == "--res" || a == "--steps"
             std.sys.Stdio.eprintln(if o.clash { "$prog: '$a' cannot be combined with '${o.asked}'" } else if need { "$prog: '$a' needs argument" } else { "$prog: unrecognized option '$a'" })
             std.sys.Stdio.eprintln("usage: $prog [options] [script [args]]\n$USAGE")
             return 1
@@ -337,7 +360,12 @@ pub fn main() -> u8 needs { std.sys.Host } {
         opp.native.Sys.keep_malloc(0)
         // As many slots as the `lua` program has in use, so that a stack overflow comes at the same depth.
         vm.x.top = 2
-        vm.limit_memory(o.memory << 20)
+        if o.sandbox {
+            vm.lib.allowance = if o.steps == 0 { opp.BOX_STEPS } else { o.steps }
+            // What built-in functions do is one step, however long it takes: 10 seconds for all, or 1 for each million steps.
+            opp.native.Sys.time_limit(std.num.max(vm.lib.allowance / 1_000_000, 10).to_u32())
+        }
+        vm.limit_memory((if o.sandbox && o.memory == 0 { opp.BOX_MEMORY } else { o.memory }) << 20)
         if std.sys.Stdio.is_tty(1) { vm.lib.files[1].how = 2 }
         let ok = session(mut vm, argv, o)
         vm.close()

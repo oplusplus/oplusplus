@@ -1,0 +1,82 @@
+/// `opp --sandbox`: programs get no way to the system, and limits on steps, nested calls, tables and memory, with the numbers of
+/// Blood's own `pkg/lua`. Whoever reaches one ends the process, so that no `pcall`, coroutine or finalizer can go on after it.
+/// shortcut: for that reason it is only for the command-line program. To embed it, the error has to unwind everything instead.
+namespace opp
+
+/// In `Exec.hmask`: the interpreter looks at `box_step` before each instruction, and nothing runs as machine code.
+pub const HOOK_BOX: u8 = 16
+/// The steps and megabytes that a program gets unless it is told otherwise, and what nobody can change.
+pub const BOX_STEPS: u64 = 10_000_000
+pub const BOX_MEMORY: u64 = 64
+priv const BOX_DEPTH: u64 = 200
+priv const BOX_TABLES: u64 = 262_144
+
+/// What stays of the globals, in all modes. All else goes, also what a later version adds.
+priv const BOX_GLOBALS: str = "_G _VERSION arg assert bit bit32 buffer collectgarbage coroutine error gcinfo getfenv getmetatable ipairs load loadstring math newproxy next os pairs pcall print rawequal rawget rawlen rawset select setfenv setmetatable string table tonumber tostring type typeof unpack utf8 vector warn xpcall"
+priv const BOX_OS: str = "clock date difftime time"
+
+/// Before each text that runs: if there is a sandbox, closes it, and gives that text all of its steps.
+pub fn Vm.enter_box(mut vm: Vm) needs { Sys } {
+    if vm.lib.allowance == 0 { return }
+    vm.lib.steps = vm.lib.allowance
+    if vm.boxed() { return }
+    // In the old modes the first call of `getfenv` loads library code, which is not text.
+    let f = vm.get_global("getfenv")
+    if !f.is_nil() { let _ = try { let _ = vm.call(f, [])?; true } catch { Throw { .. } => false } }
+    // In Luau the library's globals are behind those of the program.
+    let g = vm.globals
+    if vm.mode.luau { g = vm.in_meta(vm.t.v[g].meta, M_INDEX).bits.to_u32() }
+    vm.keep_only(g.to_u64(), BOX_GLOBALS)
+    vm.keep_only(vm.field(g.to_u64(), "os").bits, BOX_OS)
+    vm.x.hmask = HOOK_BOX
+}
+pub fn Vm.boxed(vm: Vm) -> bool { vm.x.hmask & HOOK_BOX != 0 }
+
+fn Vm.keep_only(mut vm: Vm, t: u64, names: str) {
+    let kept = std.text.split(names, " ")
+    let gone: Vec<Value> = []
+    let pos: u64 = 0
+    while vm.t.v[t].seek(pos) is .Some(at) {
+        pos = at + 1
+        let k = vm.t.v[t].key_at(at)
+        let keep = false
+        if k.tag == STR { for name in kept { if vm.text(k.bits.to_u32()) == name { keep = true } } }
+        if !keep { gone.push(k) }
+    }
+    for k in gone { vm.t.fresh += vm.t.v[t].set(k, VNIL) }
+}
+
+/// Before each instruction of a program in a sandbox, in frame `fi`.
+pub fn Vm.box_step(mut vm: Vm, fi: u64) needs { Sys } {
+    vm.spend(1)
+    if fi >= BOX_DEPTH { vm.box_stop("more than $BOX_DEPTH nested calls") }
+    if vm.t.v.len() > BOX_TABLES && vm.tables() > BOX_TABLES {
+        // Some may be garbage.
+        vm.collect(std.num.max(vm.scratch(), vm.x.top))
+        if vm.tables() > BOX_TABLES { vm.box_stop("more than $BOX_TABLES tables") }
+    }
+}
+fn Vm.tables(vm: Vm) -> u64 {
+    let n = vm.t.v.len()
+    for k in 0..5 { n -= vm.t.free[k].len() }
+    n
+}
+/// Takes `n` steps off what is left, in a sandbox.
+pub fn Vm.spend(mut vm: Vm, n: u64) needs { Sys } {
+    if !vm.boxed() { return }
+    if n > vm.lib.steps { vm.box_stop("more than ${vm.lib.allowance} steps") }
+    vm.lib.steps -= n
+}
+
+/// Ends the process, as the program wanted `what`.
+@inline(never)
+pub fn Vm.box_stop(mut vm: Vm, what: str) needs { Sys } {
+    vm.flush_all()
+    vm.buf.clear()
+    vm.buf.push_str("opp: ")
+    let n = vm.x.frames.len()
+    if n > 0 && vm.x.frames[n - 1].kind == K_LUA { vm.push_where(vm.x.frames[n - 1]) }
+    vm.buf.push_str("stopped by the sandbox: $what\n")
+    std.sys.Stdio.write_err_bytes(vm.buf) ?? ()
+    std.sys.Process.exit(1)
+}

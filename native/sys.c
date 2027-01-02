@@ -235,6 +235,42 @@ int32_t opp_s_deadline(uint64_t *state, uint32_t stop, uint32_t limit, uint32_t 
   if (!ms && was) struck = 0;
   return was;
 }
+/* For `opp --sandbox`: ends the process after `s` seconds of processor time, or on Windows of any time. Whatever it is doing then, such as
+   matching a pattern in one endless step, so what it has printed last may be lost. */
+#ifdef _WIN32
+static VOID CALLBACK on_end(PVOID p, BOOLEAN fired) {
+  (void)p, (void)fired;
+  static const char m[] = "opp: stopped by the sandbox: too much time\n";
+  DWORD n;
+  WriteFile(GetStdHandle(STD_ERROR_HANDLE), m, sizeof m - 1, &n, NULL);
+  TerminateProcess(GetCurrentProcess(), 1);
+}
+#else
+static void on_end(int s) {
+  (void)s;
+  static const char m[] = "opp: stopped by the sandbox: too much time\n";
+  ssize_t n = write(2, m, sizeof m - 1);
+  (void)n;
+  _exit(1);
+}
+#endif
+void opp_s_time_limit(uint32_t s) {
+#ifdef _WIN32
+  static HANDLE timer;
+  if (timer) DeleteTimerQueueTimer(NULL, timer, INVALID_HANDLE_VALUE);
+  timer = NULL;
+  CreateTimerQueueTimer(&timer, NULL, on_end, NULL, s * 1000, 0, 0);
+#else
+  struct sigaction a;
+  memset(&a, 0, sizeof a);
+  a.sa_handler = on_end;
+  sigaction(SIGPROF, &a, NULL);
+  struct itimerval t;
+  memset(&t, 0, sizeof t);
+  t.it_value.tv_sec = s;
+  setitimer(ITIMER_PROF, &t, NULL);
+#endif
+}
 /* Why the state was halted: how many samples are due, plus 2^31 for Ctrl-C. */
 uint32_t opp_s_halted(void) {
   unsigned n = ticks, c = struck;

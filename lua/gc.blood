@@ -123,6 +123,7 @@ fn Vm.make_room(mut vm: Vm, n: u64, top: u64) needs { Sys } fails { Throw } {
         vm.collect(top)
     }
     if vm.memory() + n <= vm.gc.max { return }
+    if vm.boxed() { vm.box_stop("more memory than ${vm.gc.max >> 20} MB") }
     vm.err = vm.str(b"not enough memory")
     // As in the reference, no message handler sees it.
     vm.handled = true
@@ -829,7 +830,8 @@ pub fn Vm.finalize(mut vm: Vm) needs { Sys } {
     if vm.gc.busy { return }
     vm.gc.busy = true
     let hooks = vm.x.hmask
-    vm.x.hmask = 0
+    // Steps count in finalizers too.
+    vm.x.hmask = hooks & HOOK_BOX
     while vm.gc.ready.len() > 0 {
         let v = vm.gc.ready.pop() ?? VNIL
         if v.tag == TAB { vm.t.v[v.bits].bits &= ~T_FIN } else { vm.uds[v.bits].fin = false }

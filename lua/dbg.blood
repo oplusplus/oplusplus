@@ -261,6 +261,7 @@ pub fn Vm.defined_error(mut vm: Vm, kb: u64, k: u64) -> Throw {
 /// Before each instruction while a hook is set: count and line events.
 @inline(never)
 pub fn Vm.trace(mut vm: Vm, fi: u64) needs { Sys } fails { Throw } {
+    if vm.boxed() { vm.box_step(fi) }
     if vm.x.in_hook { return }
     let pc = vm.x.frames[fi].pc
     if i_op(vm.code[pc]) == OP_VARARGPREP { return }

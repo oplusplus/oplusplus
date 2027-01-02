@@ -1,6 +1,6 @@
 ---
 title: Compared with other Luas
-description: How fast O++ is next to LuaJIT, Luau and standard Lua, as normal programs and as WebAssembly.
+description: How fast O++ is next to LuaJIT, Luau, standard Lua and Blood's own Lua, as normal programs and as WebAssembly.
 ---
 
 The [front page](/#benchmarks) shows O++ against one other engine at a time, for each benchmark. This page compares more engines, on average.
@@ -20,6 +20,30 @@ The front page has the current numbers against standard Lua, LuaJIT and Luau. Th
 | Lua 5.1 | none | 1.0× |
 
 This was measured once, on x86-64 in December 2026, with a version between 0.4 and 0.4.1. O++ hadn't been tuned for these programs then. It has since been tuned on a few of them, so repeating it wouldn't be a fair test.
+
+## Blood's own Lua
+
+[Blood](https://github.com/anomalyco/blood), the language that O++ is written in, comes with a small Lua 5.1 interpreter for scripts that you don't trust: [`pkg/lua`](https://github.com/anomalyco/blood/tree/dev/pkg/lua). It always counts steps and limits memory, as O++ does with [`--sandbox`](/docs/command-line/#sandbox).
+
+Speed on eight small programs, where `pkg/lua` counts as 1:
+
+| Program | O++ | O++ (interpreter) | O++ `--sandbox` |
+|---|---:|---:|---:|
+| fields and methods | 552× | 8.6× | 2.4× |
+| sieve | 86× | 4.4× | 1.5× |
+| closures | 79× | 3.2× | 0.7× |
+| mandelbrot | 73× | 4.3× | 1.0× |
+| fib | 70× | 3.3× | 0.8× |
+| word count | 6.5× | 5.7× | 2.0× |
+| sort with a function | 4.4× | 2.1× | 1.3× |
+| strings | 4.0× | 2.8× | 1.5× |
+| **Average** (geometric mean) | **35×** | **3.9×** | **1.3×** |
+
+O++'s compiler gains most in short loops and calls, and least where built-in functions do the work. In the sandbox O++ only interprets and counts each instruction, so it is slower than `pkg/lua` in two of the eight.
+
+Speed isn't all that counts here. `pkg/lua` has no `unsafe` code and makes no machine code, so there is less to trust. Its test program is also smaller, 0.5 MB instead of 4.3 MB. It has no coroutines, and frees memory only between runs.
+
+We wrote these programs for this comparison, and they are too small to stand for real ones. It was measured once, in January 2027 on an Intel Core i7-13620H: processor time without starting, the median of four runs. O++ was a version after 0.8 in Lua 5.1 mode, and `pkg/lua` the one in Blood 0.0.30. Both were built with `--opt 3`, without the tuning that O++'s downloads get, and the limits were raised so that no program reached them.
 
 ## WebAssembly
 

@@ -818,6 +818,15 @@ Started 2026-12-28. The interpreter, C modules, the FFI and callbacks work on AR
 - `a and b or c` must not become `a and b ?? c`: that is `false` if `a` is.
 - With `--opp` in front of a script, `arg[-1]` is the option. Programs that start themselves again by that fail. To run real projects in O++, make a build in which `LUA55` has `opp: true`.
 
+## Sandbox
+
+`--sandbox` and `--steps` (`lua/box.blood`), with the limits of Blood's own `pkg/lua`.
+- Steps are counted through a bit in the hook mask (`HOOK_BOX`), so nothing is compiled and programs without a sandbox pay nothing. Whatever makes a new `Exec` or clears `hmask` has to keep that bit: coroutines and finalizers do.
+- A limit ends the process, so that nothing can catch it. For the interfaces for C and Blood it would have to unwind past every `pcall`, `__close` and `__gc` instead.
+- `BOX_GLOBALS` is a list of what stays. A new library function that reaches files or commands through a table that stays (`string`, `table`, ...) is not stopped by it.
+- Work in one built-in function is one step. Only the time limit (`opp_s_time_limit`) ends that.
+- `tests/sandbox.sh` tests it, also that nothing goes on after a limit.
+
 ## WebAssembly
 
 The playground's module (`web/`). `web/opp.mjs` runs it as `opp`, in Node or in a browser, and `tests/web.sh` tests it against the normal build's interpreter (also on GitHub, job `web`).

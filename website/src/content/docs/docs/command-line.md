@@ -26,6 +26,8 @@ Only in O++:
 | Option | What it does |
 |---|---|
 | `-m size` | lets scripts use about `size` megabytes of memory |
+| `--sandbox` | runs a program [without access to the system, and with limits](#sandbox) |
+| `--steps n` | the same, but `n` instructions may run instead of 10 million |
 | `--res size` | reserves about `size` megabytes of addresses, instead of 240 |
 | `--no-res` | reserves none at the start |
 | `--opp` | runs [O++ programs](#o-programs), as files that end in `.opp` do without it. From 0.8 on |
@@ -80,6 +82,32 @@ opp -m 64 script.lua
 A script that needs more gets the error `not enough memory`. It can catch that with `pcall` and carry on. There is no limit unless you set one.
 
 The limit counts what scripts hold, so the process as a whole takes somewhat more.
+
+## Sandbox
+
+```sh
+opp --sandbox script.lua
+opp --steps 100000000 -m 256 script.lua
+```
+
+For scripts that you haven't written yourself. It works in every language and needs a version newer than 0.8.
+
+- **What is gone:** `io`, `require` and `package`, `debug`, `dofile`, `loadfile`, and LuaJIT's `jit` and `ffi`. `os` only has `clock`, `date`, `difftime` and `time`. `load` takes source text, but no bytecode. Environment variables such as `LUA_INIT` are ignored.
+- **What is left:** the rest of the language and its libraries, `print`, and the script's arguments.
+
+| Limit | Default | Change it with |
+|---|---|---|
+| Instructions | 10 million | `--steps` |
+| Memory | 64 MB | `-m` |
+| Nested calls | 200 | |
+| Tables at the same time | 262,144 | |
+| Processor time | 10 seconds, or 1 for each million steps if that is more | `--steps` |
+
+At a limit the program ends with a message and exit code 1. Scripts can't catch that. The time limit is for single calls that take very long, such as a pattern with many repetitions. If it ends the program, the last lines that were printed may be missing. On Windows it counts all time that passes.
+
+Programs are only interpreted there, as each instruction is counted. So `--sandbox` is slower than usual.
+
+This protects you from mistakes and careless scripts. Against someone who attacks O++ itself, also use what your system has, such as a container or a user without rights.
 
 ## Reserve addresses
 

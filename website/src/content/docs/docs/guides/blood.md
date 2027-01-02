@@ -4,6 +4,8 @@ description: Run Lua in a Blood program and give it functions to call.
 sidebar: { order: 3 }
 ---
 
+Blood also has a small Lua of its own, `pkg/lua`, which is slower but needs no FFI: [how they compare](/docs/comparison/#bloods-own-lua).
+
 Depend on the `lua/` folder of the [repository](https://github.com/oplusplus/oplusplus), which is package `opp`.
 
 With Blood 0.0.30, say `allow_ffi: true` on that dependency, and also provide `std.os.Libc`. O++ uses it only for the files that `io` opens. Programs written for O++ 0.7.1 and older have to add both.

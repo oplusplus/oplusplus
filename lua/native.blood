@@ -22,10 +22,13 @@ pub struct Lib {
     pub old_bufs: Vec<u64>
     /// The folder of the program, where O++ looks for modules in the end.
     pub home: str
+    /// In a sandbox (`box.blood`) the steps that each text gets, else 0, and how many are left.
+    pub allowance: u64
+    pub steps: u64
 }
 
 pub fn Lib.new() -> Lib {
-    Lib { moved: (0, 0), warn_on: false, warn_more: false, files: [], free_files: [], file_meta: 0, input: VNIL, output: VNIL, started: 0, asks: LUA55, old_bufs: [], home: "." }
+    Lib { moved: (0, 0), warn_on: false, warn_more: false, files: [], free_files: [], file_meta: 0, input: VNIL, output: VNIL, started: 0, asks: LUA55, old_bufs: [], home: ".", allowance: 0, steps: 0 }
 }
 
 @inline(always)
