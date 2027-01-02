@@ -85,8 +85,10 @@ priv fn Match.go(mut m: Match, s: [u8], p: [u8], si0: u64, pi0: u64) -> Option<u
                 let l = m.closed(d)?
                 let from = m.from[l]
                 let n = m.len[l].to_u64()
+                // `n` is no length for a capture that is a position.
+                if s.len() - si < n { return .None }
                 m.work += n
-                if s.len() - si < n || !std.bytes.eq(s[from..from + n], s[si..si + n]) { return .None }
+                if !std.bytes.eq(s[from..from + n], s[si..si + n]) { return .None }
                 si += n
                 pi += 2
                 continue
@@ -588,8 +590,10 @@ priv fn Match.go_on(mut m: Match, s: [u8], g: Plan, si0: u64, k0: u64) -> Option
             let l = m.closed(x.c)?
             let from = m.from[l]
             let n = m.len[l].to_u64()
+            // `n` is no length for a capture that is a position.
+            if s.len() - si < n { return .None }
             m.work += n
-            if s.len() - si < n || !std.bytes.eq(s[from..from + n], s[si..si + n]) { return .None }
+            if !std.bytes.eq(s[from..from + n], s[si..si + n]) { return .None }
             si += n
         }
     }

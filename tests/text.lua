@@ -43,3 +43,6 @@ assert(sum == 450)
 f = assert(io.open(name))
 assert(not pcall(function() for line in f:lines() do f:close() end end))
 os.remove(name)
+
+-- A capture that is a position has no text to come again: the first tries and the translated pattern.
+for _ = 1, 5 do print(("aXa"):find("()%1"), ("aa"):match("(a)()%1"), ("aa"):match("(a)()%2"), (("abab"):gsub("(a)()%2", "x"))) end
