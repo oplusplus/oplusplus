@@ -115,7 +115,7 @@ pub fn Vm.box_step(mut vm: Vm, fi: u64) needs { Sys } fails { Throw } {
         if vm.tables() > l.max_tables { fail vm.over("more than ${l.max_tables} tables") }
     }
     vm.lib.turn += 1
-    if vm.lib.turn & 15 == 0 && std.sys.Clock.now() > vm.lib.until { fail vm.over("more than ${l.max_seconds} seconds") }
+    if vm.lib.turn & 63 == 0 && std.sys.Clock.now() > vm.lib.until { fail vm.over("more than ${l.max_seconds} seconds") }
 }
 fn Vm.tables(vm: Vm) -> u64 {
     let n = vm.t.v.len()
